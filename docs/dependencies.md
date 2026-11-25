@@ -22,5 +22,7 @@ Pourquoi ces choix :
   dépendance au compilateur de shaders pour compiler le projet.
 
 Outils vérifiés dans l'environnement de développement de cette version : GCC 13.3, Clang 18.1, CMake 3.28,
-Ninja 1.11, Qt 6.4.2, Mesa 25.2 (llvmpipe, Vulkan 1.4). La chaîne Windows (MSVC 2022 + Qt 6.8.3) est
-compilée et testée par le workflow `.github/workflows/ci.yml`.
+Ninja 1.11, Qt 6.4.2, Mesa 25.2 (llvmpipe, Vulkan 1.4), MinGW-w64 GCC 13 (compilation croisée Windows,
+`cmake/toolchains/mingw-w64-x86_64.cmake`). La chaîne Windows de référence (MSVC 2022 + Qt 6.8.3, installé
+par `aqtinstall`) est décrite dans `.github/workflows/ci.yml` ; elle n'a pas encore pu être exécutée
+(voir [limitations.md](limitations.md)).

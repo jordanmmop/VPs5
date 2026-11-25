@@ -1,0 +1,111 @@
+# Architecture de PS5 Virtual (v0.1.0)
+
+## 1. Analyse de l'environnement (étape 1)
+
+Cette première version a été développée dans un **conteneur Linux** (Ubuntu 24.04, Xeon 4 threads avec
+AVX2/AVX-512, 16 Go, pas de GPU physique — Vulkan logiciel Mesa llvmpipe 1.4 sous Xvfb). Le poste Windows
+de l'utilisateur n'était pas accessible : son analyse se fait avec `scripts/check-env.ps1` (puis
+`ps5v-cli sysinfo`). La chaîne Windows (MSVC 2022 + Qt 6.8 LTS) est vérifiée par la CI GitHub Actions.
+
+| Élément | Constaté ici | À vérifier sur le poste Windows |
+|---|---|---|
+| Compilateur C++20 | GCC 13.3, Clang 18.1 | MSVC 19.3x (VS 2022) via `vswhere` |
+| CMake / Ninja | 3.28 / 1.11 | ≥ 3.21 |
+| Qt 6 | 6.4.2 (Vulkan activé) | 6.8 LTS `msvc2022_64` recommandé |
+| Vulkan | chargeur 1.3.275, llvmpipe | pilote GPU (vulkan-1.dll) |
+| Manettes | SDL 3.4.18 compilé, aucune manette | Xbox / DualSense réelles |
+
+## 2. Principes
+
+1. **Séparer l'infrastructure de la cible.** Ce qui est indépendant du matériel émulé (mémoire paginée,
+   ordonnanceur, interruptions, exécution cadencée, rendu, entrées, diagnostic, tests) est construit et
+   validé d'abord sur une machine expérimentale entièrement spécifiée (PVX-1, [pvx1-isa.md](pvx1-isa.md)).
+2. **Cœur sans Qt.** Tout `src/core`, `src/emulator`, `src/storage`, `src/compatibility`, `src/input`,
+   `src/graphics` (hors `qt/`) compile sans Qt : testable en ligne de commande et réutilisable.
+3. **Aucune donnée inventée.** Chaque chiffre affiché provient d'une mesure (horloges `steady_clock`,
+   `GetProcessTimes`/`getrusage`, compteurs de la machine, requêtes timestamp Vulkan). Les statuts de
+   fonctionnalités sont tenus dans `FeatureRegistry`, et un test empêche de déclarer « implémentée » une
+   fonctionnalité PS5.
+4. **Erreurs explicites.** Fautes CPU décrites (vecteur, PC, instruction, adresse), erreurs d'assemblage
+   avec numéro de ligne, fichiers non pris en charge identifiés et refusés, repli logiciel du rendu.
+
+## 3. Modules
+
+```
+                         ┌──────────────────────── src/app ────────────────────────┐
+                         │  PS5Virtual (Qt)                      ps5v-cli           │
+                         └───────┬────────────────────────────────────┬────────────┘
+                 src/frontend    │  EmulatorBridge (QTimer, GUI)     │
+                 pages, config   │                                    │
+          ┌──────────────────────┼──────────────┬─────────────────────┼──────────┐
+   src/graphics/qt        src/input       src/storage          src/compatibility
+   Vulkan / logiciel      SDL3            bibliothèque         FeatureRegistry, FileProbe
+          │                     │              │
+   src/graphics (sonde Vulkan, FrameStats)     │
+                                               ▼
+                         src/emulator/system : ExecutionController (thread, cadence)
+                                               │
+                                     Machine (mono-thread)
+        ┌──────────────┬───────────────┬───────┴────────┬──────────────┬──────────────┐
+     cpu/ PVX-1     memory/          interrupts/      scheduler/      devices        diagnostics/
+     interpréteur   GuestMemory      contrôleur 16    événements      console,       HostMetrics,
+     assembleur     pages 4 Kio      lignes           par cycles      minuteur,      MachineReport
+     désassembleur  R/W/X + MMIO                                      vidéo, manette
+                                               │
+                                         src/core : Logger, Config, Result<T>
+```
+
+### Mémoire (`emulator/memory/GuestMemory`)
+Espace d'adressage 32 bits, table des pages à deux niveaux (1024 × 1024 pages de 4 Kio, niveaux 2 alloués
+à la demande). Chaque page porte des permissions R/W/X ; la RAM est adossée à une allocation contiguë par
+région (pointeur hôte direct pour le framebuffer) ; les pages MMIO délèguent à un `MmioDevice`. Chemin
+rapide en ligne (`read<T>`/`write<T>`), accès non alignés à cheval sur deux pages validés octet par octet
+avant écriture (pas d'écriture partielle). `peek`/`poke` pour le débogueur et le chargeur.
+
+### CPU (`emulator/cpu`)
+Interpréteur `switch` du jeu PVX-1 : 16 registres 64 bits, registres de contrôle (IVT, STATUS, CAUSE,
+FAULT_ADDR, EPC), exceptions vectorisées avec repli en état « faute » si aucun gestionnaire, double faute
+détectée, coût en cycles par instruction (table), trace circulaire optionnelle. L'assembleur deux passes et
+le désassembleur partagent la table `Isa.cpp` (un test vérifie l'aller-retour pour chaque instruction).
+
+### Temps et événements (`emulator/scheduler`, `system/Machine`)
+L'horloge de référence est le compteur de cycles invité. `Machine::run(n)` exécute le CPU jusqu'au
+prochain événement (`Scheduler::nextEventCycle`), déclenche les événements dus (minuteur, VSync), et
+**saute** le temps d'inactivité quand le CPU attend une interruption (`WFI`). Les événements périodiques
+sont reprogrammés relativement à leur échéance (pas de dérive).
+
+### Exécution cadencée (`system/ExecutionController`)
+Un thread dédié exécute des tranches de 1 ms de temps invité et dort quand l'invité est en avance sur
+l'horloge hôte ; en cas de retard > 100 ms la référence est réinitialisée (pas de rattrapage brutal).
+L'UI lit des instantanés (`MachineSnapshot`) sous verrou. Mesures sur fenêtres de 0,5 s : cycles/s,
+instructions/s, charge du thread. Sous Windows, `timeBeginPeriod(1)` est utilisé pendant l'exécution.
+
+### Rendu (`graphics`, `graphics/qt`)
+- Le contrôleur vidéo copie le framebuffer invité (320×180, mots `0xAARRGGBB`) à chaque VSync.
+- `VulkanRenderView` : `QVulkanWindow` + rendu d'un triangle plein écran ; texture `B8G8R8A8` mise à jour
+  via un tampon de transfert par image en vol, barrières explicites ; mode « scène de test » procédurale
+  quand aucune image invitée n'existe ; requêtes timestamp pour le temps GPU ; préférence pour une chaîne
+  d'échange UNORM (texture sRGB sinon, pour éviter un double gamma) ; GPU dédié privilégié.
+- Erreurs : instance impossible → repli logiciel immédiat ; fenêtre invalide après 2,5 s ou perte du GPU →
+  signal `renderingFailed` → bascule logicielle ; perte du périphérique logique → reconstruction par Qt.
+- `SoftwareRenderView` : QPainter, temps de dessin mesuré.
+
+### Entrées (`input`)
+`GamepadManager` (SDL3) : détection à chaud, boutons/axes normalisés sur la disposition « South/East/West/
+North », vibration, LED ; zone morte radiale. Le clavier peut compléter la manette. L'état est transmis aux
+registres MMIO de la machine (l'IRQ manette est levée sur le thread d'émulation).
+
+## 4. Difficultés techniques majeures (vers une vraie émulation PS5)
+
+| Difficulté | Pourquoi | Approche envisagée |
+|---|---|---|
+| CPU x86-64 Zen 2, 8 cœurs / 16 threads | Interpréter du x86-64 complet serait trop lent | Exécution native sur hôte x86-64 + interception des appels système/bibliothèques (méthode des émulateurs PS4 existants), ou recompilation dynamique ; détecter les extensions requises (déjà fait via CPUID) |
+| Système d'exploitation propriétaire | ABI, appels système et bibliothèques non documentés publiquement | HLE progressive guidée par des programmes de test écrits pour le projet ; documentation des hypothèses |
+| GPU RDNA 2 personnalisé | Processeur de commandes et ISA des shaders | Traduction des paquets de commandes vers Vulkan, recompilation ISA RDNA 2 → SPIR-V (ISA RDNA 2 publiée par AMD) |
+| Exécutables chiffrés et signés | Clés détenues par le matériel | **Hors périmètre** : uniquement des exécutables non chiffrés produits légalement |
+| Performances | Cohérence mémoire, synchronisation CPU/GPU, 16 threads | Mesures systématiques avant optimisation |
+
+## 5. Limites de faisabilité
+Exécuter des jeux commerciaux suppose leur déchiffrement, que le projet exclut. La compatibilité visée à
+moyen terme concerne donc des programmes non chiffrés : programmes de test du projet et homebrew dont la
+distribution est autorisée. Voir [limitations.md](limitations.md) et [roadmap.md](roadmap.md).

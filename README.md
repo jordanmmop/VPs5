@@ -25,6 +25,11 @@ Projet expérimental dont l'objectif **à long terme** est l'émulation de la Pl
 | Manettes via SDL3 (Xbox, DualSense…), clavier comme manette | Expérimental | aucune manette physique testée |
 | Processeur x86-64, OS, GPU RDNA 2, audio, SSD de la PS5 | **Absent** | — |
 
+**Validation Windows** : le code Windows (API Win32) compile sans avertissement pour Windows x64
+(compilation croisée MinGW-w64), mais la compilation **MSVC + Qt** et l'exécution sous Windows 10/11
+n'ont pas encore été vérifiées : le workflow CI prévu à cet effet ne démarre pas sur ce dépôt
+(voir [docs/limitations.md](docs/limitations.md)). Signalez toute erreur de compilation MSVC.
+
 ## Prérequis (Windows 10 1809+ / Windows 11, x64)
 
 | Outil | Version | Rôle |
@@ -123,6 +128,13 @@ Journal : `%LOCALAPPDATA%\PS5Virtual\logs\ps5virtual.log`.
 ```bash
 sudo apt install ninja-build qt6-base-dev libvulkan-dev mesa-vulkan-drivers xvfb libgl-dev libxkbcommon-dev
 cmake --preset linux-release && cmake --build --preset linux-release && ctest --preset linux-release
+```
+
+Compilation croisée vers Windows (cœur, CLI et tests, sans Qt) pour vérifier le code Win32 depuis Linux :
+
+```bash
+cmake -S . -B build-mingw -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/mingw-w64-x86_64.cmake -DPS5V_BUILD_GUI=OFF
+cmake --build build-mingw
 ```
 
 ## Structure
