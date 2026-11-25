@@ -4,13 +4,18 @@
 
 #include "core/Logger.h"
 
+#if defined(_WIN32)
+#include <windows.h>
+#include <timeapi.h>
+#endif
+
 namespace ps5v::emu {
 
 using Clock = std::chrono::steady_clock;
 
 std::string_view toString(RunMode mode) {
     switch (mode) {
-        case RunMode::Stopped: return "arrete";
+        case RunMode::Stopped: return "arrêté";
         case RunMode::Running: return "en cours";
         case RunMode::Paused: return "en pause";
     }
@@ -167,6 +172,13 @@ void ExecutionController::setStopCallback(std::function<void(StopReason)> callba
 }
 
 void ExecutionController::threadMain() {
+#if defined(_WIN32)
+    // Default Windows timer granularity is ~15.6 ms; pacing sleeps are ~1 ms.
+    timeBeginPeriod(1);
+    struct TimerPeriodGuard {
+        ~TimerPeriodGuard() { timeEndPeriod(1); }
+    } timerGuard;
+#endif
     while (true) {
         {
             std::unique_lock lock(stateMutex_);

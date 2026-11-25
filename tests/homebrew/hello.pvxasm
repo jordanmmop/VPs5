@@ -3,7 +3,7 @@
 ; @expect-output: Bonjour depuis PVX-1 !\n
 .title "Bonjour PVX-1"
 .author "Projet PS5 Virtual"
-.description "Affiche un message sur la console de debogage puis se termine (SYS_PUTS, SYS_EXIT)."
+.description "Affiche un message sur la console de débogage puis se termine (SYS_PUTS, SYS_EXIT)."
 
 _start:
     LA r1, message

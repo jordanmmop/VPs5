@@ -29,7 +29,7 @@ add_library(ps5v_emulator STATIC
     emulator/diagnostics/MachineReport.cpp)
 target_link_libraries(ps5v_emulator PUBLIC ps5v_core)
 if(WIN32)
-    target_link_libraries(ps5v_emulator PRIVATE psapi)
+    target_link_libraries(ps5v_emulator PRIVATE psapi winmm)
 endif()
 ps5v_set_warnings(ps5v_emulator)
 
@@ -71,7 +71,7 @@ if(PS5V_BUILD_CLI)
     target_link_libraries(ps5v-cli PRIVATE ps5v_storage ps5v_graphics_base ps5v_input)
     target_compile_definitions(ps5v-cli PRIVATE PS5V_HAS_SDL3=${PS5V_SDL3_DEF})
     ps5v_set_warnings(ps5v-cli)
-    add_dependencies(ps5v-cli ps5v_homebrew)
+    ps5v_copy_homebrew(ps5v-cli)
 endif()
 
 # --- Qt 6 graphical frontend ---------------------------------------------------------------

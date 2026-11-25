@@ -1,0 +1,66 @@
+#pragma once
+
+#include <QMainWindow>
+#include <QSet>
+
+#include <memory>
+
+#include "core/Config.h"
+#include "core/Logger.h"
+#include "emulator/diagnostics/HostMetrics.h"
+
+class QLabel;
+class QListWidget;
+class QStackedWidget;
+
+namespace ps5v::ui {
+
+class EmulatorBridge;
+class DisplayPage;
+class LibraryPage;
+
+struct MainWindowOptions {
+    QString configPath;
+    QString logFilePath;  // empty when file logging is disabled
+    std::shared_ptr<RingBufferSink> logSink;
+};
+
+class MainWindow final : public QMainWindow {
+    Q_OBJECT
+public:
+    MainWindow(const EmulatorConfig& config, MainWindowOptions options, QWidget* parent = nullptr);
+    ~MainWindow() override;
+
+    // Page names: dashboard, library, display, diagnostics, performance, logs,
+    // controllers, features, about.
+    bool showPage(const QString& name);
+    bool loadAndStart(const QString& path, QString* error);
+    // Writes the window (and, separately, the rendered frame) to PNG files.
+    bool saveScreenshots(const QString& windowPng, const QString& framePng);
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+    void closeEvent(QCloseEvent* event) override;
+
+private:
+    void openSettings();
+    void updateStatusBar();
+    void launchDemo();
+    bool handleKey(int key, bool pressed);
+
+    EmulatorConfig config_;
+    MainWindowOptions options_;
+    diag::HostSystemInfo host_;
+    EmulatorBridge* bridge_;
+    QListWidget* nav_;
+    QStackedWidget* stack_;
+    DisplayPage* display_;
+    LibraryPage* library_;
+    QLabel* statusState_;
+    QLabel* statusProgram_;
+    QLabel* statusGuest_;
+    QLabel* statusHost_;
+    QSet<int> keysDown_;
+};
+
+}  // namespace ps5v::ui

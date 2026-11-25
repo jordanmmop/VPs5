@@ -14,10 +14,10 @@ using namespace abi;
 
 std::string_view toString(StopReason reason) {
     switch (reason) {
-        case StopReason::BudgetExhausted: return "budget de cycles epuise";
+        case StopReason::BudgetExhausted: return "budget de cycles épuisé";
         case StopReason::Halted: return "HALT";
-        case StopReason::Breakpoint: return "point d'arret";
-        case StopReason::Exited: return "programme termine";
+        case StopReason::Breakpoint: return "point d'arrêt";
+        case StopReason::Exited: return "programme terminé";
         case StopReason::Faulted: return "faute";
         case StopReason::NoProgram: return "aucun programme";
     }

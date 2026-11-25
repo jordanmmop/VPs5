@@ -39,7 +39,7 @@ TEST(ProgramLibraryTest, ReportsBrokenAndForeignFiles) {
             EXPECT_NE(e.status.find("casse.pvxasm:2:"), std::string::npos) << e.status;
         }
         if (e.fileName == "programme.elf") {
-            EXPECT_NE(e.status.find("non executable"), std::string::npos);
+            EXPECT_NE(e.status.find("non exécutable"), std::string::npos);
         }
     }
     auto elf = storage::loadProgramFile(dir / "programme.elf");

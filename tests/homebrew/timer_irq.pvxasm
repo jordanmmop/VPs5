@@ -5,7 +5,7 @@
 ; @expect-output: 10 interruptions du minuteur recues\n
 .title "Interruptions du minuteur"
 .author "Projet PS5 Virtual"
-.description "Programme le minuteur (periode 1000 cycles), attend 10 IRQ avec WFI puis affiche le compte."
+.description "Programme le minuteur (période 1000 cycles), attend 10 IRQ avec WFI puis affiche le compte."
 
 .equ TICKS, 10
 

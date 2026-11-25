@@ -7,7 +7,7 @@
 ; @expect-output: fin du test des exceptions\n
 .title "Gestion des exceptions"
 .author "Projet PS5 Virtual"
-.description "Declenche une division par zero et une ecriture dans le code protege, intercepte les deux."
+.description "Déclenche une division par zéro et une écriture dans le code protégé, intercepte les deux."
 
 _start:
     LA r1, ivt

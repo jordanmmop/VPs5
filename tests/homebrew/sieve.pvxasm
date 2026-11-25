@@ -2,9 +2,9 @@
 ; Crible d'Eratosthene : exerce les acces memoire octet (LD8/ST8) en .data.
 ; @expect-exit: 0
 ; @expect-output: 168 nombres premiers < 1000, le plus grand : 997\n
-.title "Crible d'Eratosthene"
+.title "Crible d'Ératosthène"
 .author "Projet PS5 Virtual"
-.description "Compte les nombres premiers inferieurs a 1000 avec un crible en memoire."
+.description "Compte les nombres premiers inférieurs à 1000 avec un crible en mémoire."
 
 .equ N, 1000
 

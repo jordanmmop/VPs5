@@ -1,0 +1,25 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "PS5 Virtual : analyser l'environnement (Windows)",
+      "type": "shell",
+      "command": "powershell -ExecutionPolicy Bypass -File ${workspaceFolder}/scripts/check-env.ps1",
+      "problemMatcher": []
+    },
+    {
+      "label": "PS5 Virtual : compiler et tester (Windows, VS 2022)",
+      "type": "shell",
+      "command": "powershell -ExecutionPolicy Bypass -File ${workspaceFolder}/scripts/build-windows.ps1",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": ["$msCompile"]
+    },
+    {
+      "label": "PS5 Virtual : tests (ctest)",
+      "type": "shell",
+      "command": "ctest --preset ${command:cmake.activeTestPresetName}",
+      "group": "test",
+      "problemMatcher": []
+    }
+  ]
+}

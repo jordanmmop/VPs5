@@ -1,0 +1,181 @@
+#pragma once
+
+// Pages of the main window. Each page reads the emulator through
+// EmulatorBridge and displays only measured or real data.
+
+#include <QWidget>
+
+#include <functional>
+#include <memory>
+
+#include "core/Logger.h"
+#include "emulator/diagnostics/HostMetrics.h"
+#include "graphics/qt/RenderView.h"
+
+class QLabel;
+class QPushButton;
+class QPlainTextEdit;
+class QTableWidget;
+class QListWidget;
+class QLineEdit;
+class QComboBox;
+class QTextBrowser;
+class QVBoxLayout;
+
+namespace ps5v::ui {
+
+class EmulatorBridge;
+class StatCard;
+class Sparkline;
+class GamepadView;
+
+QString formatHz(double hz);
+
+class DashboardPage final : public QWidget {
+    Q_OBJECT
+public:
+    DashboardPage(EmulatorBridge& bridge, const diag::HostSystemInfo& host, QWidget* parent = nullptr);
+signals:
+    void openLibrary();
+    void openDisplay();
+    void openDiagnostics();
+    void launchDemo();
+private:
+    void refresh();
+    EmulatorBridge& bridge_;
+    StatCard* state_;
+    StatCard* program_;
+    StatCard* guestHz_;
+    StatCard* hostCpu_;
+    StatCard* memory_;
+};
+
+class LibraryPage final : public QWidget {
+    Q_OBJECT
+public:
+    LibraryPage(EmulatorBridge& bridge, QWidget* parent = nullptr);
+    void rescan();
+signals:
+    void programStarted();
+private:
+    void launchSelected();
+    void showDetails();
+    void openFile();
+    EmulatorBridge& bridge_;
+    QListWidget* list_;
+    QLabel* folder_;
+    QTextBrowser* details_;
+    QPushButton* launch_;
+};
+
+class DisplayPage final : public QWidget {
+    Q_OBJECT
+public:
+    DisplayPage(EmulatorBridge& bridge, QWidget* parent = nullptr);
+    void recreateRenderView();
+    gfx::RenderView* renderView() { return view_; }
+signals:
+    void openSettings();
+private:
+    void refreshControls();
+    void refreshStats();
+    void fallbackToSoftware(const QString& reason);
+    EmulatorBridge& bridge_;
+    QVBoxLayout* viewHost_;
+    gfx::RenderView* view_ = nullptr;
+    QLabel* title_;
+    QLabel* status_;
+    QLabel* renderInfo_;
+    QPushButton* start_;
+    QPushButton* pause_;
+    QPushButton* stop_;
+    QPushButton* step_;
+    QPlainTextEdit* console_;
+    int consoleLength_ = 0;
+};
+
+class DiagnosticsPage final : public QWidget {
+    Q_OBJECT
+public:
+    DiagnosticsPage(EmulatorBridge& bridge, const diag::HostSystemInfo& host, QWidget* parent = nullptr);
+private:
+    void refresh();
+    EmulatorBridge& bridge_;
+    QTableWidget* registers_;
+    QPlainTextEdit* disassembly_;
+    QPlainTextEdit* trace_;
+    QPlainTextEdit* memory_;
+    QPlainTextEdit* devices_;
+    QLineEdit* address_;
+    QLabel* fault_;
+};
+
+class PerformancePage final : public QWidget {
+    Q_OBJECT
+public:
+    PerformancePage(EmulatorBridge& bridge, QWidget* parent = nullptr);
+    // The display page may replace its view (backend change, Vulkan fallback): always ask.
+    void setRenderViewProvider(std::function<gfx::RenderView*()> provider) { viewProvider_ = std::move(provider); }
+private:
+    void sample();
+    EmulatorBridge& bridge_;
+    std::function<gfx::RenderView*()> viewProvider_;
+    StatCard* hostCpu_;
+    StatCard* memory_;
+    StatCard* guestHz_;
+    StatCard* mips_;
+    StatCard* load_;
+    StatCard* present_;
+    StatCard* gpu_;
+    StatCard* vsync_;
+    Sparkline* cpuGraph_;
+    Sparkline* memGraph_;
+    Sparkline* hzGraph_;
+    Sparkline* frameGraph_;
+    uint64_t lastVsyncs_ = 0;
+    uint64_t lastFramesRendered_ = 0;
+    qint64 lastSampleMs_ = 0;
+};
+
+class LogPage final : public QWidget {
+    Q_OBJECT
+public:
+    LogPage(std::shared_ptr<RingBufferSink> sink, QString logFile, QWidget* parent = nullptr);
+private:
+    void poll();
+    void rebuild();
+    std::shared_ptr<RingBufferSink> sink_;
+    QString logFile_;
+    QPlainTextEdit* view_;
+    QComboBox* level_;
+    QLineEdit* filter_;
+    uint64_t lastSequence_ = 0;
+};
+
+class FeaturesPage final : public QWidget {
+    Q_OBJECT
+public:
+    explicit FeaturesPage(QWidget* parent = nullptr);
+};
+
+class ControllersPage final : public QWidget {
+    Q_OBJECT
+public:
+    ControllersPage(EmulatorBridge& bridge, QWidget* parent = nullptr);
+private:
+    void refreshDevices();
+    void refreshState();
+    EmulatorBridge& bridge_;
+    QLabel* backend_;
+    QListWidget* devices_;
+    GamepadView* view_;
+    QLabel* active_;
+};
+
+class AboutPage final : public QWidget {
+    Q_OBJECT
+public:
+    AboutPage(const diag::HostSystemInfo& host, QWidget* parent = nullptr);
+};
+
+}  // namespace ps5v::ui

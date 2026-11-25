@@ -4,9 +4,9 @@
 ; le stick gauche (rouge quand A / Croix est enfonce). Ne se termine pas.
 ; @expect-frames: 5
 ; @max-cycles: 3000000
-.title "Degrade anime (demo graphique)"
+.title "Dégradé animé (démo graphique)"
 .author "Projet PS5 Virtual"
-.description "Degrade anime dessine a chaque VSync + carre pilote par la manette ou le clavier."
+.description "Dégradé animé dessiné à chaque VSync + carré piloté par la manette ou le clavier."
 
 .equ SQ, 16                     ; cote du carre en pixels
 

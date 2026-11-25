@@ -72,7 +72,7 @@ std::vector<LibraryEntry> scanProgramDirectory(const std::filesystem::path& dire
                 if (!image.value().title.empty()) e.title = image.value().title;
                 e.author = image.value().author;
                 e.description = image.value().description;
-                e.status = "Pret (machine experimentale)";
+                e.status = "Prêt (machine expérimentale)";
             } else {
                 e.status = image.error();
             }

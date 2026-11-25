@@ -19,10 +19,10 @@ std::string_view buttonLabel(Button button, PadFamily family) {
         "A", "B", "X", "Y", "LB", "RB", "LT", "RT", "View", "Menu", "LS", "RS", "Xbox", "-",
         "Haut", "Bas", "Gauche", "Droite"};
     static constexpr std::array<std::string_view, kButtonCount> kPlayStation = {
-        "Croix", "Rond", "Carre", "Triangle", "L1", "R1", "L2", "R2", "Create", "Options", "L3", "R3", "PS",
-        "Pave tactile", "Haut", "Bas", "Gauche", "Droite"};
+        "Croix", "Rond", "Carré", "Triangle", "L1", "R1", "L2", "R2", "Create", "Options", "L3", "R3", "PS",
+        "Pavé tactile", "Haut", "Bas", "Gauche", "Droite"};
     static constexpr std::array<std::string_view, kButtonCount> kKeyboard = {
-        "Z", "X", "A", "S", "Q", "W", "1", "3", "Retour", "Entree", "-", "-", "Echap", "-",
+        "Z", "X", "A", "S", "Q", "W", "1", "3", "Retour", "Entrée", "-", "-", "-", "-",
         "Haut", "Bas", "Gauche", "Droite"};
     const auto i = static_cast<std::size_t>(button);
     if (i >= kButtonCount) return "?";

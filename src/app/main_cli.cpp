@@ -2,12 +2,15 @@
 // Runs, assembles and inspects programs for the experimental PVX-1 machine,
 // and reports host capabilities. It never runs PS5 software.
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
+#include <memory>
 #include <iostream>
 #include <optional>
 #include <string>

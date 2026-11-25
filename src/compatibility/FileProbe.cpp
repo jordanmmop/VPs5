@@ -38,7 +38,7 @@ std::string elfTypeName(uint16_t t) {
     switch (t) {
         case 1: return "objet relogeable";
         case 2: return "executable";
-        case 3: return "objet partage / PIE";
+        case 3: return "objet partagé / PIE";
         case 4: return "core dump";
         default: return std::format("type 0x{:X}", t);
     }
@@ -54,15 +54,15 @@ ProbeResult probeBytes(std::span<const uint8_t> head, const std::filesystem::pat
     if (head.size() >= 4 && std::memcmp(head.data(), "PVX1", 4) == 0) {
         r.kind = FileKind::PvxProgram;
         r.runnable = true;
-        r.summary = "Programme PVX-1 (machine experimentale)";
-        r.details = "Binaire au format .pvx v1 pour le processeur pedagogique PVX-1.";
+        r.summary = "Programme PVX-1 (machine expérimentale)";
+        r.details = "Binaire au format .pvx v1 pour le processeur pédagogique PVX-1.";
         return r;
     }
     if (ext == ".pvxasm") {
         r.kind = FileKind::PvxAssembly;
         r.runnable = true;
-        r.summary = "Source assembleur PVX-1 (machine experimentale)";
-        r.details = "Source texte assemble au chargement par l'assembleur integre.";
+        r.summary = "Source assembleur PVX-1 (machine expérimentale)";
+        r.details = "Source texte assemblé au chargement par l'assembleur intégré.";
         return r;
     }
     if (head.size() >= 20 && head[0] == 0x7F && head[1] == 'E' && head[2] == 'L' && head[3] == 'F') {
@@ -72,12 +72,12 @@ ProbeResult probeBytes(std::span<const uint8_t> head, const std::filesystem::pat
         const bool little = head[5] == 1;
         const uint16_t type = little ? le16(head, 16) : 0;
         const uint16_t machine = little ? le16(head, 18) : 0;
-        r.summary = std::format("ELF {} {} ({}) - non executable par PS5 Virtual", is64 ? "64 bits" : "32 bits",
+        r.summary = std::format("ELF {} {} ({}) - non exécutable par PS5 Virtual", is64 ? "64 bits" : "32 bits",
                                 little ? elfMachineName(machine) : "big-endian", little ? elfTypeName(type) : "?");
         r.details = std::format(
             "Classe : {}\nOrdre des octets : {}\nABI : {}\nType : {}\nMachine : {}\n\n"
-            "PS5 Virtual sait identifier ce format mais ne peut pas l'executer : aucun processeur x86-64, "
-            "aucun chargeur ELF ni aucun noyau invite n'est implemente a ce stade (voir docs/roadmap.md).",
+            "PS5 Virtual sait identifier ce format mais ne peut pas l'exécuter : aucun processeur x86-64, "
+            "aucun chargeur ELF ni aucun noyau invité n'est implémenté à ce stade (voir docs/roadmap.md).",
             is64 ? "ELF64" : "ELF32", little ? "little-endian" : "big-endian", elfOsAbiName(head[7]),
             little ? elfTypeName(type) : "?", little ? elfMachineName(machine) : "?");
         return r;
@@ -86,8 +86,8 @@ ProbeResult probeBytes(std::span<const uint8_t> head, const std::filesystem::pat
     r.runnable = false;
     r.summary = "Format inconnu ou non pris en charge";
     r.details =
-        "Ce fichier n'est ni un programme PVX-1 ni un format reconnu. PS5 Virtual n'execute aucun logiciel PS5 "
-        "et ne dechiffre aucun fichier.";
+        "Ce fichier n'est ni un programme PVX-1 ni un format reconnu. PS5 Virtual n'exécute aucun logiciel PS5 "
+        "et ne déchiffre aucun fichier.";
     return r;
 }
 

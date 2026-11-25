@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <string_view>
 #include <stdexcept>
 
 #include "emulator/memory/GuestMemory.h"

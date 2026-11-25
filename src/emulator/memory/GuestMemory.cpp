@@ -131,6 +131,7 @@ bool GuestMemory::poke(uint64_t address, std::span<const uint8_t> in) {
     }
     for (std::size_t i = 0; i < in.size(); ++i) {
         const Page* p = lookup(address + i);
+        if (!p || !p->data) return false;  // unreachable: validated above
         p->data[(address + i) & (kPageSize - 1)] = in[i];
     }
     return true;

@@ -6,10 +6,10 @@ namespace ps5v::compat {
 
 std::string_view toString(FeatureStatus status) {
     switch (status) {
-        case FeatureStatus::Implemented: return "Implemente";
-        case FeatureStatus::Experimental: return "Experimental";
+        case FeatureStatus::Implemented: return "Implémenté";
+        case FeatureStatus::Experimental: return "Expérimental";
         case FeatureStatus::Absent: return "Absent";
-        case FeatureStatus::OutOfScope: return "Hors perimetre";
+        case FeatureStatus::OutOfScope: return "Hors périmètre";
     }
     return "?";
 }
@@ -18,70 +18,70 @@ namespace {
 using S = FeatureStatus;
 constexpr std::array kFeatures = {
     // --- Experimental machine (not PS5 hardware) ------------------------------------------
-    Feature{"Machine experimentale", "Memoire virtuelle invitee", S::Implemented,
-            "Espace 32 bits, pages de 4 Kio, permissions R/W/X, page 0 piegee, peripheriques MMIO, "
-            "detection des fautes.",
+    Feature{"Machine expérimentale", "Mémoire virtuelle invitée", S::Implemented,
+            "Espace 32 bits, pages de 4 Kio, permissions R/W/X, page 0 piégée, périphériques MMIO, "
+            "détection des fautes.",
             "tests unitaires GuestMemory*"},
-    Feature{"Machine experimentale", "CPU pedagogique PVX-1", S::Implemented,
-            "Interpreteur d'un jeu d'instructions invente pour le projet (59 instructions, 16 registres "
+    Feature{"Machine expérimentale", "CPU pédagogique PVX-1", S::Implemented,
+            "Interpréteur d'un jeu d'instructions inventé pour le projet (59 instructions, 16 registres "
             "64 bits). Ce n'est PAS le processeur de la PS5.",
             "tests unitaires Cpu* + programmes homebrew"},
-    Feature{"Machine experimentale", "Assembleur / desassembleur PVX-1", S::Implemented,
-            "Assembleur deux passes (etiquettes, expressions, sections .text/.data, pseudo-instructions).",
+    Feature{"Machine expérimentale", "Assembleur / désassembleur PVX-1", S::Implemented,
+            "Assembleur deux passes (étiquettes, expressions, sections .text/.data, pseudo-instructions).",
             "tests unitaires Assembler*"},
-    Feature{"Machine experimentale", "Interruptions et exceptions", S::Implemented,
-            "Controleur 16 lignes, table de vecteurs, exceptions (opcode invalide, faute memoire, "
-            "division par zero, PC non aligne).",
+    Feature{"Machine expérimentale", "Interruptions et exceptions", S::Implemented,
+            "Contrôleur 16 lignes, table de vecteurs, exceptions (opcode invalide, faute mémoire, "
+            "division par zéro, PC non aligné).",
             "tests unitaires + homebrew timer_irq / exception_handler"},
-    Feature{"Machine experimentale", "Ordonnanceur d'evenements", S::Implemented,
-            "Ordonnanceur a evenements discrets cadence par les cycles invites (minuteur, VSync), saut des "
-            "periodes d'inactivite (WFI).",
+    Feature{"Machine expérimentale", "Ordonnanceur d'événements", S::Implemented,
+            "Ordonnanceur à événements discrets cadencé par les cycles invités (minuteur, VSync), saut des "
+            "périodes d'inactivité (WFI).",
             "tests unitaires Scheduler*"},
-    Feature{"Machine experimentale", "Peripheriques de test", S::Implemented,
-            "Console de debogage, minuteur, controleur video 320x180, registres de manette, infos systeme.",
-            "tests d'integration Machine*"},
-    Feature{"Machine experimentale", "Format de programme .pvx", S::Implemented,
-            "Lecture validee (bornes, chevauchements, permissions) et ecriture.", "tests ProgramImage*"},
-    Feature{"Execution", "Execution cadencee multi-thread", S::Implemented,
-            "Thread d'emulation cadence sur une frequence invitee cible, pause, pas a pas, mesures reelles.",
+    Feature{"Machine expérimentale", "Périphériques de test", S::Implemented,
+            "Console de débogage, minuteur, contrôleur vidéo 320×180, registres de manette, informations système.",
+            "tests d'intégration Machine*"},
+    Feature{"Machine expérimentale", "Format de programme .pvx", S::Implemented,
+            "Lecture validée (bornes, chevauchements, permissions) et écriture.", "tests ProgramImage*"},
+    Feature{"Exécution", "Exécution cadencée multi-thread", S::Implemented,
+            "Thread d'émulation cadencé sur une fréquence invitée cible, pause, pas à pas, mesures réelles.",
             "tests ExecutionController*"},
-    Feature{"Outils", "Journalisation", S::Implemented, "Console, fichier et tampon memoire (console de logs).",
+    Feature{"Outils", "Journalisation", S::Implemented, "Console, fichier et tampon mémoire (console de logs).",
             "tests Logger*"},
-    Feature{"Outils", "Configuration INI", S::Implemented, "Lecture/ecriture, validation et correction des valeurs.",
+    Feature{"Outils", "Configuration INI", S::Implemented, "Lecture/écriture, validation et correction des valeurs.",
             "tests Config*"},
-    Feature{"Outils", "Mesures de l'hote", S::Implemented,
-            "Utilisation CPU et memoire du processus, informations systeme, extensions x86 (CPUID).",
-            "tests HostMetrics* (verifications de coherence)"},
+    Feature{"Outils", "Mesures de l'hôte", S::Implemented,
+            "Utilisation CPU et mémoire du processus, informations système, extensions x86 (CPUID).",
+            "tests HostMetrics* (vérifications de cohérence)"},
     // --- Host integration ------------------------------------------------------------------
     Feature{"Rendu", "Rendu Vulkan", S::Experimental,
-            "Affichage du framebuffer invite et d'une scene de test via QVulkanWindow, mesure GPU par "
-            "requetes timestamp.",
-            "verifie manuellement sur Vulkan logiciel (llvmpipe) ; GPU reels non testes par le projet"},
+            "Affichage du framebuffer invité et d'une scène de test via QVulkanWindow, mesure GPU par "
+            "requêtes timestamp.",
+            "vérifié sur Vulkan logiciel (llvmpipe) uniquement ; GPU réels non testés par le projet"},
     Feature{"Rendu", "Rendu logiciel de repli", S::Experimental, "Affichage via QPainter si Vulkan est indisponible.",
-            "verifie manuellement"},
-    Feature{"Entrees", "Manettes SDL3 (Xbox, DualSense...)", S::Experimental,
-            "Detection, boutons, axes, vibration et LED via SDL3, transmis aux registres de la machine.",
-            "compile et initialise ; aucune manette physique testee par le projet"},
-    Feature{"Entrees", "Clavier comme manette", S::Experimental, "Fleches, Z/X/A/S, Entree, Retour arriere.",
-            "verifie manuellement"},
+            "vérifié manuellement (captures d'écran)"},
+    Feature{"Entrées", "Manettes SDL3 (Xbox, DualSense...)", S::Experimental,
+            "Détection, boutons, axes, vibration et LED via SDL3, transmis aux registres de la machine.",
+            "compilé et initialisé ; aucune manette physique testée par le projet"},
+    Feature{"Entrées", "Clavier comme manette", S::Experimental, "Flèches, Z/X/A/S, Entrée, Retour arrière.",
+            "vérifié manuellement (captures d'écran)"},
     // --- Real PS5 emulation -------------------------------------------------------------------
     Feature{"PS5", "Processeur x86-64 (AMD Zen 2)", S::Absent,
-            "Aucune execution de code x86-64. Piste etudiee : execution native + interception (voir roadmap).", "-"},
-    Feature{"PS5", "Chargeur d'executables ELF", S::Absent, "Les ELF sont seulement identifies (FileProbe).",
+            "Aucune exécution de code x86-64. Piste étudiée : exécution native + interception (voir roadmap).", "-"},
+    Feature{"PS5", "Chargeur d'exécutables ELF", S::Absent, "Les ELF sont seulement identifies (FileProbe).",
             "tests FileProbe*"},
-    Feature{"PS5", "Noyau / systeme d'exploitation invite", S::Absent, "Aucun appel systeme PS5 emule.", "-"},
+    Feature{"PS5", "Noyau / système d'exploitation invité", S::Absent, "Aucun appel système PS5 émulé.", "-"},
     Feature{"PS5", "GPU AMD RDNA 2", S::Absent,
             "Aucun processeur de commandes ni recompilation de shaders. Le rendu Vulkan actuel n'affiche que "
-            "le framebuffer de la machine experimentale.",
+            "le framebuffer de la machine expérimentale.",
             "-"},
-    Feature{"PS5", "Audio, stockage SSD, reseau", S::Absent, "Non commences.", "-"},
+    Feature{"PS5", "Audio, stockage SSD, réseau", S::Absent, "Non commencés.", "-"},
     Feature{"PS5", "Jeux commerciaux PS5", S::Absent,
-            "Aucun jeu PS5 ne peut etre lance. Aucune compatibilite n'est revendiquee.", "-"},
+            "Aucun jeu PS5 ne peut être lancé. Aucune compatibilité n'est revendiquée.", "-"},
     // --- Deliberate limits -------------------------------------------------------------------------
-    Feature{"Limites", "Dechiffrement / contournement DRM", S::OutOfScope,
-            "Le projet ne dechiffre aucun executable et n'utilise aucune cle proprietaire.", "-"},
-    Feature{"Limites", "PSN, firmware proprietaire", S::OutOfScope,
-            "Aucune connexion aux services Sony, aucun identifiant stocke, aucun firmware embarque.", "-"},
+    Feature{"Limites", "Déchiffrement / contournement DRM", S::OutOfScope,
+            "Le projet ne déchiffre aucun exécutable et n'utilise aucune clé propriétaire.", "-"},
+    Feature{"Limites", "PSN, firmware propriétaire", S::OutOfScope,
+            "Aucune connexion aux services Sony, aucun identifiant stocké, aucun firmware embarqué.", "-"},
 };
 }  // namespace
 

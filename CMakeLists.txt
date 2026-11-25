@@ -25,7 +25,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Type de build" FORCE)
 endif()
 
-# All executables land in <build>/bin so the GUI finds homebrew/ next to it.
+# All executables land in <build>/bin (<build>/bin/<Config> with Visual Studio).
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
@@ -37,16 +37,22 @@ include(Dependencies)
 # Build metadata exposed to the code (About page, sysinfo).
 configure_file(src/core/BuildInfo.h.in ${CMAKE_BINARY_DIR}/generated/ps5v/BuildInfo.h @ONLY)
 
-add_subdirectory(src)
-
-# Copy the test/demo programs next to the executables: the GUI library and
-# ps5v-cli use <exe dir>/homebrew as their default program directory.
+# The GUI library and ps5v-cli use <exe dir>/homebrew as their default program
+# directory: copy the test/demo programs next to each executable after it is
+# built (works with single- and multi-config generators such as Visual Studio).
 file(GLOB PS5V_HOMEBREW_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/homebrew/*.pvxasm)
-add_custom_target(ps5v_homebrew ALL
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/bin/homebrew
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PS5V_HOMEBREW_FILES} ${CMAKE_BINARY_DIR}/bin/homebrew
-    COMMENT "Copie des programmes homebrew de test"
-    VERBATIM)
+function(ps5v_copy_homebrew target)
+    # A separate always-run target (copy_if_different is cheap) so that edited
+    # programs are refreshed even when the executable itself is up to date.
+    add_custom_target(${target}_homebrew ALL
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${target}>/homebrew"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PS5V_HOMEBREW_FILES} "$<TARGET_FILE_DIR:${target}>/homebrew"
+        COMMENT "Copie des programmes homebrew a cote de ${target}"
+        VERBATIM)
+    add_dependencies(${target}_homebrew ${target})
+endfunction()
+
+add_subdirectory(src)
 
 if(PS5V_BUILD_TESTS)
     enable_testing()

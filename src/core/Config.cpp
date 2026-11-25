@@ -5,6 +5,7 @@
 #include <charconv>
 #include <format>
 #include <fstream>
+#include <limits>
 #include <sstream>
 
 namespace ps5v {

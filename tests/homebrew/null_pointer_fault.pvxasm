@@ -5,7 +5,7 @@
 ; @expect-output: lecture du pointeur nul...\n
 .title "Faute : pointeur nul"
 .author "Projet PS5 Virtual"
-.description "Lit l'adresse 0 sans gestionnaire d'exception : demontre le rapport de faute."
+.description "Lit l'adresse 0 sans gestionnaire d'exception : démontre le rapport de faute."
 
 _start:
     LA r1, msg

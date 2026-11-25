@@ -9,11 +9,11 @@ using namespace pvx;
 
 std::string_view toString(CpuState state) {
     switch (state) {
-        case CpuState::Running: return "en execution";
+        case CpuState::Running: return "en exécution";
         case CpuState::WaitingForInterrupt: return "attente d'interruption (WFI)";
-        case CpuState::Halted: return "arrete (HALT)";
-        case CpuState::Breakpoint: return "point d'arret (BRK)";
-        case CpuState::Exited: return "termine (EXIT)";
+        case CpuState::Halted: return "arrêté (HALT)";
+        case CpuState::Breakpoint: return "point d'arrêt (BRK)";
+        case CpuState::Exited: return "terminé (EXIT)";
         case CpuState::Faulted: return "en faute";
     }
     return "?";

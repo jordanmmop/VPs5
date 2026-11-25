@@ -1,5 +1,6 @@
 #include "emulator/diagnostics/MachineReport.h"
 
+#include <algorithm>
 #include <array>
 #include <format>
 

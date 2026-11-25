@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows (MSVC 2022, Qt 6.8 LTS)
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Installer Qt 6.8 (MSVC 2022 x64)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: 'win64_msvc2022_64'
+          cache: true
+
+      - name: Analyse de l'environnement
+        shell: pwsh
+        run: ./scripts/check-env.ps1
+
+      - name: Configurer (preset windows-vs2022)
+        shell: pwsh
+        run: cmake --preset windows-vs2022
+
+      - name: Compiler (Release)
+        shell: pwsh
+        run: cmake --build --preset windows-vs2022-release --parallel
+
+      - name: Tests (ctest)
+        shell: pwsh
+        run: ctest --preset windows-vs2022-release
+
+      - name: CLI - informations systeme et banc d'essai
+        shell: pwsh
+        run: |
+          ./build/windows-vs2022/bin/Release/ps5v-cli.exe sysinfo
+          ./build/windows-vs2022/bin/Release/ps5v-cli.exe bench --cycles 100000000
+
+      - name: Test de fumee de l'interface (moteur automatique, repli logiciel attendu sans GPU)
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path build/windows-vs2022/bin/Release/PS5Virtual.exe
+          $demo = Resolve-Path build/windows-vs2022/bin/Release/homebrew/gradient_demo.pvxasm
+          $p = Start-Process -FilePath $exe -PassThru -Wait -ArgumentList @(
+            '--config', "$env:RUNNER_TEMP\ci.ini", '--run', "$demo", '--quit-after', '5000',
+            '--screenshot', "$env:RUNNER_TEMP\ps5virtual-windows.png")
+          Write-Host "Code de sortie : $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+          Get-ChildItem "$env:LOCALAPPDATA\PS5Virtual\logs" -ErrorAction SilentlyContinue |
+            ForEach-Object { Get-Content $_.FullName }
+
+      - name: Archiver les executables
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PS5Virtual-windows-x64
+          path: |
+            build/windows-vs2022/bin/Release/
+            ${{ runner.temp }}/ps5virtual-windows.png
+          if-no-files-found: warn
+
+  linux:
+    name: Linux (GCC 13, Qt 6.4, Vulkan llvmpipe)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependances
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build qt6-base-dev libvulkan-dev mesa-vulkan-drivers vulkan-tools xvfb libgl-dev libxkbcommon-dev
+
+      - name: Analyse de l'environnement
+        run: ./scripts/check-env.sh
+
+      - name: Configurer, compiler, tester
+        run: |
+          cmake --preset linux-release -DPS5V_WARNINGS_AS_ERRORS=ON
+          cmake --build --preset linux-release
+          ctest --preset linux-release
+
+      - name: Test de fumee de l'interface (Vulkan logiciel sous Xvfb)
+        run: |
+          export XDG_RUNTIME_DIR=$(mktemp -d)
+          xvfb-run -a -s "-screen 0 1600x1000x24" ./build/linux-release/bin/PS5Virtual \
+            --config "$RUNNER_TEMP/ci.ini" --run build/linux-release/bin/homebrew/gradient_demo.pvxasm \
+            --quit-after 4000 --screenshot "$RUNNER_TEMP/ps5virtual-linux.png" \
+            --frame-screenshot "$RUNNER_TEMP/frame-linux.png"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: PS5Virtual-linux-screenshots
+          path: ${{ runner.temp }}/*.png
+          if-no-files-found: warn
