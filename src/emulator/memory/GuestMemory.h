@@ -1,15 +1,19 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <vector>
+
+#include "host/HostMemory.h"
 
 namespace ps5v::emu {
 
@@ -57,6 +61,9 @@ struct MemoryRegion {
     uint64_t base = 0;
     uint64_t size = 0;
     bool mmio = false;
+    bool largePages = false;   // RAM only: backed by large host pages
+    bool locked = false;       // RAM only: locked in host memory
+    std::string hostNotes;     // RAM only: how the host memory was obtained
 };
 
 // Guest physical/virtual address space of the experimental machine.
@@ -66,6 +73,12 @@ struct MemoryRegion {
 // * RAM regions are backed by one contiguous host allocation each.
 // * MMIO pages forward accesses to an MmioDevice.
 // Accesses that fail return false and record the fault in lastFault().
+//
+// Threading (multi-core guests): mappings and permissions are only changed
+// while no guest core runs; RAM accesses from several cores are allowed (a
+// guest data race is the guest's responsibility, as on real hardware; use the
+// atomic accessors for synchronisation); MMIO accesses are serialised by a
+// mutex; lastFault() is per host thread.
 class GuestMemory {
 public:
     static constexpr unsigned kPageBits = 12;
@@ -77,6 +90,8 @@ public:
     GuestMemory(const GuestMemory&) = delete;
     GuestMemory& operator=(const GuestMemory&) = delete;
 
+    // Host allocation policy for RAM mapped afterwards (large pages, locking).
+    void setHostAllocationOptions(const host::HostAllocationOptions& options) { hostOptions_ = options; }
     // Throw std::invalid_argument on misalignment, overflow or overlap.
     void mapRam(std::string name, uint64_t base, uint64_t size, uint8_t perms);
     void mapMmio(std::string name, uint64_t base, uint64_t size, MmioDevice* device);
@@ -92,6 +107,10 @@ public:
 
     [[nodiscard]] const MemoryFault& lastFault() const { return lastFault_; }
 
+    // Host pointer for an aligned 64-bit atomic access to RAM with R+W rights,
+    // or nullptr (fault recorded). Used by the AMO*/CAS instructions.
+    uint64_t* atomicPointer64(uint64_t address);
+
     // Debugger/loader access: honours the mapping but ignores permissions and
     // never touches MMIO devices. Returns false if any byte is not RAM.
     bool peek(uint64_t address, std::span<uint8_t> out) const;
@@ -104,7 +123,7 @@ public:
 
     [[nodiscard]] std::vector<MemoryRegion> regions() const;
     [[nodiscard]] uint64_t mappedRamBytes() const { return mappedRamBytes_; }
-    [[nodiscard]] uint64_t faultCount() const { return faultCount_; }
+    [[nodiscard]] uint64_t faultCount() const { return faultCount_.load(std::memory_order_relaxed); }
 
 private:
     struct Page {
@@ -123,7 +142,7 @@ private:
         std::string name;
         uint64_t base;
         uint64_t size;
-        std::unique_ptr<uint8_t[]> data;
+        host::HostAllocation memory;
     };
 
     [[nodiscard]] const Page* lookup(uint64_t address) const {
@@ -147,8 +166,10 @@ private:
     std::vector<RamBlock> ram_;
     std::vector<MemoryRegion> mmioRegions_;
     uint64_t mappedRamBytes_ = 0;
-    uint64_t faultCount_ = 0;
-    MemoryFault lastFault_;
+    std::atomic<uint64_t> faultCount_{0};
+    static thread_local MemoryFault lastFault_;
+    std::mutex mmioMutex_;
+    host::HostAllocationOptions hostOptions_;
 };
 
 // ---------------------------------------------------------------------------
@@ -166,6 +187,7 @@ bool GuestMemory::read(uint64_t address, T& out, Access access) {
     const uint8_t needed = access == Access::Execute ? perm::Execute : perm::Read;
     if ((p->perms & needed) == 0) return fault(address, access, FaultReason::Protection, sizeof(T));
     if (p->mmio) {
+        std::lock_guard lock(mmioMutex_);
         out = static_cast<T>(p->mmio->mmioRead(address - p->mmioBase, sizeof(T)));
         return true;
     }
@@ -184,6 +206,7 @@ bool GuestMemory::write(uint64_t address, T value) {
                          sizeof(T));
     if ((p->perms & perm::Write) == 0) return fault(address, Access::Write, FaultReason::Protection, sizeof(T));
     if (p->mmio) {
+        std::lock_guard lock(mmioMutex_);
         p->mmio->mmioWrite(address - p->mmioBase, value, sizeof(T));
         return true;
     }

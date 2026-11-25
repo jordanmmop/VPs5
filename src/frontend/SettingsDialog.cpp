@@ -16,9 +16,13 @@
 #include <QSpinBox>
 #include <QVBoxLayout>
 
+#include "graphics/VulkanProbe.h"
+#include "host/HostMemory.h"
+
 namespace ps5v::ui {
 
-SettingsDialog::SettingsDialog(const EmulatorConfig& config, const QString& configPath, QWidget* parent)
+SettingsDialog::SettingsDialog(const EmulatorConfig& config, const QString& configPath,
+                               const host::CpuTopology& topology, QWidget* parent)
     : QDialog(parent), base_(config) {
     setWindowTitle(QStringLiteral("Configuration — PS5 Virtual"));
     setMinimumWidth(560);
@@ -48,6 +52,45 @@ SettingsDialog::SettingsDialog(const EmulatorConfig& config, const QString& conf
     mf->addRow(QStringLiteral("Trace des instructions"), trace_);
     mf->addRow(QStringLiteral("Profondeur de trace"), traceDepth_);
     root->addWidget(machine);
+
+    auto* hardware = new QGroupBox(QStringLiteral("Matériel de ce PC"), this);
+    auto* hf = new QFormLayout(hardware);
+    cores_ = new QSpinBox(hardware);
+    cores_->setRange(1, 8);
+    cores_->setToolTip(QStringLiteral("Chaque cœur invité s'exécute sur son propre thread hôte."));
+    auto* coresRow = new QHBoxLayout;
+    coresRow->addWidget(cores_);
+    auto* coresHint = new QLabel(QStringLiteral("ce PC : %1 cœurs physiques%2, %3 logiques")
+                                     .arg(topology.physicalCores)
+                                     .arg(topology.hybrid ? QStringLiteral(" (%1 performants)").arg(topology.performanceCores)
+                                                          : QString())
+                                     .arg(topology.logicalProcessors),
+                                 hardware);
+    coresHint->setObjectName(QStringLiteral("Muted"));
+    coresRow->addWidget(coresHint, 1);
+    priority_ = new QComboBox(hardware);
+    priority_->addItem(QStringLiteral("Normale"), QStringLiteral("normal"));
+    priority_->addItem(QStringLiteral("Au-dessus de la normale (recommandé)"), QStringLiteral("above_normal"));
+    priority_->addItem(QStringLiteral("Haute"), QStringLiteral("high"));
+    noThrottling_ = new QCheckBox(QStringLiteral("Désactiver le mode économie d'énergie pour les threads d'émulation"), hardware);
+    pinThreads_ = new QCheckBox(QStringLiteral("Affinité stricte sur les cœurs performants (sinon simple indication)"), hardware);
+    largePages_ = new QCheckBox(QStringLiteral("Pages larges pour la RAM invitée si autorisées"), hardware);
+    largePages_->setToolTip(QString::fromStdString(host::queryLargePageSupport().reason));
+    lockMemory_ = new QCheckBox(QStringLiteral("Verrouiller la RAM invitée en mémoire (jamais écrite sur disque)"), hardware);
+    gpu_ = new QComboBox(hardware);
+    gpu_->addItem(QStringLiteral("Automatique (GPU dédié en priorité)"), QStringLiteral("auto"));
+    for (const auto& d : gfx::probeVulkan().devices) {
+        gpu_->addItem(QStringLiteral("%1 (%2)").arg(QString::fromStdString(d.name), QString::fromStdString(d.type)),
+                      QString::fromStdString(d.name));
+    }
+    hf->addRow(QStringLiteral("Cœurs invités"), coresRow);
+    hf->addRow(QStringLiteral("Priorité des threads"), priority_);
+    hf->addRow(QString(), noThrottling_);
+    hf->addRow(QString(), pinThreads_);
+    hf->addRow(QStringLiteral("Mémoire"), largePages_);
+    hf->addRow(QString(), lockMemory_);
+    hf->addRow(QStringLiteral("Carte graphique"), gpu_);
+    root->addWidget(hardware);
 
     auto* video = new QGroupBox(QStringLiteral("Affichage et entrées"), this);
     auto* vf = new QFormLayout(video);
@@ -81,8 +124,8 @@ SettingsDialog::SettingsDialog(const EmulatorConfig& config, const QString& conf
     of->addRow(QStringLiteral("Dossier des programmes"), hbRow);
     root->addWidget(misc);
 
-    auto* note = new QLabel(QStringLiteral("Fichier : %1\nModifier la RAM, l'horloge, le VSync ou la trace redémarre le "
-                                           "programme en cours depuis son point d'entrée.")
+    auto* note = new QLabel(QStringLiteral("Fichier : %1\nModifier les cœurs, la RAM, l'horloge, le VSync, la trace ou les "
+                                           "réglages matériels redémarre le programme en cours depuis son point d'entrée.")
                                 .arg(QDir::toNativeSeparators(configPath)),
                             this);
     note->setObjectName(QStringLiteral("Muted"));
@@ -123,6 +166,18 @@ void SettingsDialog::load(const EmulatorConfig& c) {
     logLevel_->setCurrentIndex(std::min(4, static_cast<int>(c.logLevel)));
     logToFile_->setChecked(c.logToFile);
     homebrew_->setText(QString::fromStdString(c.homebrewDirectory));
+    cores_->setValue(static_cast<int>(c.guestCores));
+    priority_->setCurrentIndex(std::max(0, priority_->findData(QString::fromStdString(c.threadPriority))));
+    noThrottling_->setChecked(c.disablePowerThrottling);
+    pinThreads_->setChecked(c.pinThreads);
+    largePages_->setChecked(c.largePages);
+    lockMemory_->setChecked(c.lockGuestMemory);
+    int gpuIndex = gpu_->findData(QString::fromStdString(c.gpuDevice));
+    if (gpuIndex < 0) {  // configured GPU not present any more: keep it visible
+        gpu_->addItem(QStringLiteral("%1 (absent)").arg(QString::fromStdString(c.gpuDevice)), QString::fromStdString(c.gpuDevice));
+        gpuIndex = gpu_->count() - 1;
+    }
+    gpu_->setCurrentIndex(gpuIndex);
 }
 
 EmulatorConfig SettingsDialog::result() const {
@@ -138,6 +193,13 @@ EmulatorConfig SettingsDialog::result() const {
     c.logLevel = static_cast<LogLevel>(logLevel_->currentIndex());
     c.logToFile = logToFile_->isChecked();
     c.homebrewDirectory = homebrew_->text().trimmed().toStdString();
+    c.guestCores = static_cast<uint32_t>(cores_->value());
+    c.threadPriority = priority_->currentData().toString().toStdString();
+    c.disablePowerThrottling = noThrottling_->isChecked();
+    c.pinThreads = pinThreads_->isChecked();
+    c.largePages = largePages_->isChecked();
+    c.lockGuestMemory = lockMemory_->isChecked();
+    c.gpuDevice = gpu_->currentData().toString().toStdString();
     return c;
 }
 

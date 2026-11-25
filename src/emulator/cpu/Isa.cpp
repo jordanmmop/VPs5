@@ -68,6 +68,11 @@ constexpr std::array kOps = {
     OpInfo{op::CALLR, "CALLR", F::Rs, 2, false},
     OpInfo{op::PUSH, "PUSH", F::Rs, 2, false},
     OpInfo{op::POP, "POP", F::Rd, 2, false},
+    OpInfo{op::AMOADD, "AMOADD", F::Atomic, 4, false},
+    OpInfo{op::AMOSWAP, "AMOSWAP", F::Atomic, 4, false},
+    OpInfo{op::CAS, "CAS", F::Atomic, 4, false},
+    OpInfo{op::FENCE, "FENCE", F::None, 2, false},
+    OpInfo{op::PAUSE, "PAUSE", F::None, 1, false},
 };
 
 struct OpTable {

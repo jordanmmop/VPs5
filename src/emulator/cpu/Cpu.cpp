@@ -1,7 +1,12 @@
 #include "emulator/cpu/Cpu.h"
 
+#include <atomic>
 #include <format>
 #include <limits>
+
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
 
 namespace ps5v::emu {
 
@@ -15,6 +20,7 @@ std::string_view toString(CpuState state) {
         case CpuState::Breakpoint: return "point d'arrêt (BRK)";
         case CpuState::Exited: return "terminé (EXIT)";
         case CpuState::Faulted: return "en faute";
+        case CpuState::Parked: return "en attente de démarrage (SMP)";
     }
     return "?";
 }
@@ -33,12 +39,42 @@ const CycleTable kCycles;
 constexpr uint64_t kExceptionEntryCycles = 6;
 }  // namespace
 
-Cpu::Cpu(GuestMemory& memory, InterruptController& interrupts) : mem_(memory), irq_(interrupts) {}
+Cpu::Cpu(GuestMemory& memory, InterruptController& interrupts, unsigned coreId)
+    : mem_(memory), irq_(interrupts), coreId_(coreId) {}
+
+void Cpu::startAt(uint64_t pc, uint64_t sp, uint64_t cycleNow) {
+    reset(pc, sp);
+    cycles_ = cycleNow;
+}
+
+bool Cpu::atomicOp(uint8_t opc, uint64_t pc, uint32_t w, unsigned rd, unsigned base, unsigned value) {
+    uint64_t* host = mem_.atomicPointer64(regs_[base]);
+    if (!host) {
+        const MemoryFault& f = mem_.lastFault();
+        raiseException(VEC_MEMORY_FAULT, pc, w, f.address,
+                       (f.address & 7) ? std::format("acces atomique non aligne sur 8 octets a 0x{:X}", f.address)
+                                       : describe(f));
+        return false;
+    }
+    std::atomic_ref<uint64_t> cell(*host);
+    switch (opc) {
+        case op::AMOADD: regs_[rd] = cell.fetch_add(regs_[value]); break;
+        case op::AMOSWAP: regs_[rd] = cell.exchange(regs_[value]); break;
+        default: {  // CAS: rd holds the expected value and receives the old one
+            uint64_t expected = regs_[rd];
+            cell.compare_exchange_strong(expected, regs_[value]);
+            regs_[rd] = expected;
+            break;
+        }
+    }
+    return true;
+}
 
 void Cpu::reset(uint64_t entryPoint, uint64_t stackTop) {
     regs_.fill(0);
     cr_.fill(0);
     regs_[kStackPointer] = stackTop;
+    cr_[CR_CORE_ID] = coreId_;
     pc_ = entryPoint;
     state_ = CpuState::Running;
     cycles_ = idleCycles_ = retired_ = interruptsTaken_ = exceptionsTaken_ = 0;
@@ -244,7 +280,7 @@ void Cpu::executeOne() {
             if (a >= kControlRegisterCount) {
                 return raiseException(VEC_INVALID_OPCODE, pc, w, 0, std::format("registre de controle cr{} inexistant", a));
             }
-            cr_[a] = r[b];
+            if (a != CR_CORE_ID) cr_[a] = r[b];  // CR_CORE_ID is read-only
             break;
         case op::MFCR:
             if (b >= kControlRegisterCount) {
@@ -371,6 +407,22 @@ void Cpu::executeOne() {
         }
         case op::PUSH:
             if (!push(r[a])) return memoryFault(pc, w);
+            break;
+        case op::AMOADD:
+        case op::AMOSWAP:
+        case op::CAS:
+            if (!atomicOp(opc, pc, w, a, b, c)) return;
+            break;
+        case op::FENCE: std::atomic_thread_fence(std::memory_order_seq_cst); break;
+        case op::PAUSE:
+#if defined(__x86_64__) || defined(_M_X64)
+            // Spin-wait hint to the host core (lets an SMT sibling run).
+#if defined(_MSC_VER)
+            _mm_pause();
+#else
+            __builtin_ia32_pause();
+#endif
+#endif
             break;
         case op::POP: {
             uint64_t v = 0;

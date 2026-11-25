@@ -22,8 +22,8 @@ std::string_view toString(RunMode mode) {
     return "?";
 }
 
-ExecutionController::ExecutionController(const MachineConfig& config)
-    : machine_(std::make_unique<Machine>(config)) {
+ExecutionController::ExecutionController(const MachineConfig& config, std::function<std::string()> coordinatorSetup)
+    : machine_(std::make_unique<Machine>(config)), coordinatorSetup_(std::move(coordinatorSetup)) {
     targetHz_ = config.cpuFrequencyHz;
     thread_ = std::thread([this] { threadMain(); });
 }
@@ -41,6 +41,8 @@ void ExecutionController::resetMeasurements() {
     measuredCps_ = 0.0;
     measuredIps_ = 0.0;
     load_ = 0.0;
+    coreIps_.assign(machine_ ? machine_->coreCount() : 1, 0.0);
+    coreLoad_.assign(coreIps_.size(), 0.0);
 }
 
 std::string ExecutionController::load(const ProgramImage& image) {
@@ -107,6 +109,8 @@ std::string ExecutionController::reconfigure(const MachineConfig& config) {
     machine_ = std::move(fresh);
     targetHz_ = config.cpuFrequencyHz;
     resetMeasurements();
+    retune_ = true;
+    stateCv_.notify_all();
     return error;
 }
 
@@ -143,6 +147,19 @@ MachineSnapshot ExecutionController::snapshot() const {
     s.measuredInstructionsPerSecond = measuredIps_;
     s.emulationLoad = load_;
     s.targetFrequencyHz = targetHz_.load();
+    s.parallel = m.config().parallel && m.coreCount() > 1;
+    const auto stats = m.coreStats();
+    for (std::size_t i = 0; i < stats.size(); ++i) {
+        CoreSnapshot c;
+        c.state = stats[i].state;
+        c.pc = stats[i].pc;
+        c.instructions = stats[i].instructions;
+        c.instructionsPerSecond = i < coreIps_.size() ? coreIps_[i] : 0.0;
+        c.hostLoad = i < coreLoad_.size() ? coreLoad_[i] : 0.0;
+        s.cores.push_back(c);
+    }
+    if (!coordinatorReport_.empty()) s.threadReports.push_back(coordinatorReport_);
+    for (std::size_t i = 1; i < m.workerReports().size(); ++i) s.threadReports.push_back(m.workerReports()[i]);
     return s;
 }
 
@@ -191,16 +208,22 @@ void ExecutionController::threadMain() {
         auto refTime = Clock::now();
         uint64_t refCycles = 0;
         uint64_t winCycles = 0;
-        uint64_t winInstr = 0;
+        std::vector<CoreStats> winCores;
         {
             std::lock_guard lock(machineMutex_);
             refCycles = winCycles = machine_->cycles();
-            winInstr = machine_->cpu().instructionsRetired();
+            winCores = machine_->coreStats();
         }
         auto winStart = refTime;
         Clock::duration busy{};
 
         while (mode_.load() == RunMode::Running && !quit_.load()) {
+            if (retune_.exchange(false) && coordinatorSetup_) {
+                // Thread naming / priority / affinity of this (core 0) thread.
+                std::string report = coordinatorSetup_();
+                std::lock_guard lock(machineMutex_);
+                coordinatorReport_ = std::move(report);
+            }
             if (targetHz_.load() != hz) {
                 hz = targetHz_.load();
                 refTime = Clock::now();
@@ -212,12 +235,10 @@ void ExecutionController::threadMain() {
             const auto t0 = Clock::now();
             RunResult result;
             uint64_t cycles = 0;
-            uint64_t instr = 0;
             {
                 std::lock_guard lock(machineMutex_);
                 result = machine_->run(slice);
                 cycles = machine_->cycles();
-                instr = machine_->cpu().instructionsRetired();
             }
             const auto t1 = Clock::now();
             busy += t1 - t0;
@@ -225,12 +246,21 @@ void ExecutionController::threadMain() {
             if (t1 - winStart >= std::chrono::milliseconds(500)) {
                 const double dt = std::chrono::duration<double>(t1 - winStart).count();
                 std::lock_guard lock(machineMutex_);
+                const std::vector<CoreStats> now = machine_->coreStats();
                 measuredCps_ = static_cast<double>(cycles - winCycles) / dt;
-                measuredIps_ = static_cast<double>(instr - winInstr) / dt;
                 load_ = std::chrono::duration<double>(busy).count() / dt;
+                double totalIps = 0.0;
+                coreIps_.assign(now.size(), 0.0);
+                coreLoad_.assign(now.size(), 0.0);
+                for (std::size_t i = 0; i < now.size() && i < winCores.size(); ++i) {
+                    coreIps_[i] = static_cast<double>(now[i].instructions - winCores[i].instructions) / dt;
+                    coreLoad_[i] = static_cast<double>(now[i].hostBusyNanos - winCores[i].hostBusyNanos) / 1e9 / dt;
+                    totalIps += coreIps_[i];
+                }
+                measuredIps_ = totalIps;
                 winStart = t1;
                 winCycles = cycles;
-                winInstr = instr;
+                winCores = now;
                 busy = {};
             }
 

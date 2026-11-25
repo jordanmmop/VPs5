@@ -101,7 +101,8 @@ void DisplayPage::recreateRenderView() {
         view_ = nullptr;
     }
     QString reason;
-    view_ = gfx::createRenderView(bridge_.config().renderBackend, this, &reason);
+    view_ = gfx::createRenderView(bridge_.config().renderBackend, this, &reason,
+                                  QString::fromStdString(bridge_.config().gpuDevice));
     viewHost_->addWidget(view_->widget());
 #if PS5V_HAS_VULKAN
     if (auto* vk = dynamic_cast<gfx::VulkanRenderView*>(view_)) {

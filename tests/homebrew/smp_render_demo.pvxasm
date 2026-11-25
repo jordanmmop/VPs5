@@ -1,0 +1,75 @@
+; Programme de test cree pour PS5 Virtual (machine experimentale PVX-1).
+; Demo multi-coeurs : chaque coeur invite dessine en continu sa propre bande
+; horizontale du framebuffer (couleur rouge propre au coeur, degrade anime).
+; Avec N coeurs, N threads hote travaillent en parallele. Ne se termine pas.
+; @expect-frames: 3
+; @max-cycles: 3000000
+.title "Démo multi-cœurs (rendu réparti)"
+.author "Projet PS5 Virtual"
+.description "Chaque cœur invité dessine sa bande de l'écran en continu : montre la répartition de la charge sur les cœurs du processeur hôte."
+
+_start:
+    LA r1, VIDEO_CTRL
+    LI r2, VIDEO_DISPLAY
+    ST64 r2, [r1]
+    LA r1, SYSINFO_CORE_COUNT
+    LD64 r10, [r1]
+    LI r2, 1
+start_loop:
+    BGE r2, r10, band_worker        ; le coeur 0 dessine aussi
+    LA r3, SMP_START_PC
+    LA r4, band_worker
+    ST64 r4, [r3]
+    LA r4, SYSINFO_RAM_SIZE
+    LD64 r4, [r4]
+    SHLI r5, r2, 16
+    SUB r4, r4, r5
+    LA r3, SMP_START_SP
+    ST64 r4, [r3]
+    LA r3, SMP_START
+    ST64 r2, [r3]
+    ADDI r2, r2, 1
+    JMP start_loop
+
+band_worker:
+    MFCR r11, cr5                   ; numero du coeur
+    LA r1, SYSINFO_CORE_COUNT
+    LD64 r10, [r1]
+    LI r3, FB_HEIGHT
+    MUL r4, r3, r11
+    DIVU r4, r4, r10                ; premiere ligne
+    ADDI r5, r11, 1
+    MUL r5, r3, r5
+    DIVU r5, r5, r10                ; derniere ligne (exclue)
+    LI r0, 70
+    MUL r0, r0, r11
+    ANDI r0, r0, 255
+    SHLI r0, r0, 16                 ; composante rouge propre au coeur
+    LUI r1, 0xFF00
+    OR r0, r0, r1                   ; alpha
+    LI r2, FB_WIDTH
+    LI r12, 0                       ; compteur d'images local
+frame:
+    ADDI r12, r12, 1
+    MOV r6, r4
+row:
+    BGEU r6, r5, frame
+    LI r7, FB_STRIDE
+    MUL r7, r6, r7
+    LA r8, FB_BASE
+    ADD r8, r8, r7
+    LI r9, 0
+px:
+    ADD r13, r9, r12
+    ANDI r13, r13, 255              ; bleu
+    ADD r14, r6, r12
+    ANDI r14, r14, 255
+    SHLI r14, r14, 8                ; vert
+    OR r13, r13, r14
+    OR r13, r13, r0
+    ST32 r13, [r8]
+    ADDI r8, r8, 4
+    ADDI r9, r9, 1
+    BLT r9, r2, px
+    ADDI r6, r6, 1
+    JMP row

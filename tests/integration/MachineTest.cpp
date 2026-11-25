@@ -170,12 +170,19 @@ TEST(MachineTest, RestartReloadsPristineState) {
 }
 
 TEST(MachineTest, RejectsProgramsThatDoNotFitInRam) {
-    Machine m(MachineConfig{.ramSize = 256 * 1024});
+    MachineConfig small;
+    small.ramSize = 256 * 1024;
+    Machine m(small);
     const auto img = test::assembleOrFail(".org 0x80000\n_start: HALT\n");
     EXPECT_NE(m.load(img).find("hors de la RAM"), std::string::npos);
     EXPECT_FALSE(m.hasProgram());
     EXPECT_EQ(m.run(10).reason, StopReason::NoProgram);
-    EXPECT_THROW(Machine(MachineConfig{.ramSize = 1000}), std::invalid_argument);
+    MachineConfig bad;
+    bad.ramSize = 1000;
+    EXPECT_THROW(Machine{bad}, std::invalid_argument);
+    MachineConfig tooManyCores;
+    tooManyCores.cores = 9;
+    EXPECT_THROW(Machine{tooManyCores}, std::invalid_argument);
 }
 
 TEST(MachineTest, SingleStepAndReport) {

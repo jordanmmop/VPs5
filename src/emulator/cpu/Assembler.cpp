@@ -841,6 +841,18 @@ void Assembler::encodeOp(const OpInfo& info, const std::vector<std::string>& ops
         case Format::Imm16:
             if (expectOperands(ops, 1, mnem)) word = encode(info.opcode, 0, 0, immField(ops[0], true));
             break;
+        case Format::Atomic:
+            if (expectOperands(ops, 3, mnem)) {
+                const unsigned rd = reg(ops[0]).value_or(0);
+                const unsigned rv = reg(ops[1]).value_or(0);
+                unsigned base = 0;
+                uint32_t off = 0;
+                if (parseMem(ops[2], base, off)) {
+                    if (off != 0) error(std::format("{} : l'operande memoire n'accepte pas de deplacement ([reg])", mnem));
+                    word = encodeR(info.opcode, rd, base, rv);
+                }
+            }
+            break;
         case Format::CrWrite:
         case Format::CrRead:
             if (expectOperands(ops, 2, mnem)) {
@@ -984,6 +996,13 @@ const std::map<std::string, int64_t>& predefinedSymbols() {
             {"SYSINFO_CPU_HZ", i(kSysInfoBase + kSysCpuHz)},
             {"SYSINFO_CYCLES", i(kSysInfoBase + kSysCycles)},
             {"SYSINFO_REFRESH_HZ", i(kSysInfoBase + kSysRefreshHz)},
+            {"SYSINFO_CORE_COUNT", i(kSysInfoBase + kSysCoreCount)},
+            {"SMP_CORE_COUNT", i(kSmpBase + kSmpCoreCount)},
+            {"SMP_START_PC", i(kSmpBase + kSmpStartPc)},
+            {"SMP_START_SP", i(kSmpBase + kSmpStartSp)},
+            {"SMP_START", i(kSmpBase + kSmpStart)},
+            {"SMP_WAKE", i(kSmpBase + kSmpWake)},
+            {"MAX_CORES", kMaxCores},
             {"IRQ_TIMER", 0},
             {"IRQ_VSYNC", 1},
             {"IRQ_INPUT", 2},
@@ -992,6 +1011,7 @@ const std::map<std::string, int64_t>& predefinedSymbols() {
             {"CR_CAUSE", CR_CAUSE},
             {"CR_FAULT_ADDR", CR_FAULT_ADDR},
             {"CR_EPC", CR_EPC},
+            {"CR_CORE_ID", CR_CORE_ID},
             {"VEC_INVALID_OPCODE", VEC_INVALID_OPCODE},
             {"VEC_MEMORY_FAULT", VEC_MEMORY_FAULT},
             {"VEC_DIVIDE_BY_ZERO", VEC_DIVIDE_BY_ZERO},

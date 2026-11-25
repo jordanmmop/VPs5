@@ -23,6 +23,8 @@ inline constexpr uint64_t kIntcBase = 0xF000'2000;
 inline constexpr uint64_t kVideoBase = 0xF000'3000;
 inline constexpr uint64_t kInputBase = 0xF000'4000;
 inline constexpr uint64_t kSysInfoBase = 0xF000'5000;
+inline constexpr uint64_t kSmpBase = 0xF000'6000;
+inline constexpr unsigned kMaxCores = 8;
 inline constexpr uint64_t kDevicePageSize = 0x1000;
 
 // Framebuffer pixel = 32-bit word 0xAARRGGBB (little-endian bytes B,G,R,A). Alpha is ignored.
@@ -86,7 +88,18 @@ inline constexpr uint64_t kSysCpuHz = 0x08;
 inline constexpr uint64_t kSysCycles = 0x10;
 inline constexpr uint64_t kSysRefreshHz = 0x18;
 inline constexpr uint64_t kSysVersion = 0x20;  // 0xMMmmpp
-inline constexpr uint64_t kMachineVersion = 0x000100;
+inline constexpr uint64_t kSysCoreCount = 0x28;
+inline constexpr uint64_t kMachineVersion = 0x000200;
+
+// --- SMP controller (multi-core guests) --------------------------------------------------
+// Secondary cores start parked. Core 0 starts core n by writing START_PC,
+// START_SP, then n to START; the request takes effect at the next
+// synchronisation point (end of the current quantum).
+inline constexpr uint64_t kSmpCoreCount = 0x00;  // r
+inline constexpr uint64_t kSmpStartPc = 0x08;    // rw (staged)
+inline constexpr uint64_t kSmpStartSp = 0x10;    // rw (staged)
+inline constexpr uint64_t kSmpStart = 0x18;      // w: core index to start ; r: mask of started cores
+inline constexpr uint64_t kSmpWake = 0x20;       // w: mask of cores to wake from WFI
 
 // --- Syscalls (arguments r1..r3, result r0) ----------------------------------------------
 enum Syscall : uint16_t {

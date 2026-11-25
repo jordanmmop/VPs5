@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 #include "core/Logger.h"
 
@@ -215,7 +216,57 @@ uint64_t SysInfoDevice::mmioRead(uint64_t offset, unsigned /*size*/) {
         case kSysCycles: return cycles_ ? cycles_() : 0;
         case kSysRefreshHz: return refreshHz_;
         case kSysVersion: return kMachineVersion;
+        case kSysCoreCount: return cores_;
         default: return 0;
+    }
+}
+
+// --- SmpDevice ------------------------------------------------------------------------
+void SmpDevice::reset() {
+    std::lock_guard lock(mutex_);
+    stagedPc_ = stagedSp_ = 0;
+    requests_.clear();
+    wakeMask_ = 0;
+    startedMask_ = 1;
+}
+
+std::vector<SmpDevice::StartRequest> SmpDevice::takeStartRequests() {
+    std::lock_guard lock(mutex_);
+    return std::exchange(requests_, {});
+}
+
+uint32_t SmpDevice::takeWakeMask() {
+    std::lock_guard lock(mutex_);
+    return std::exchange(wakeMask_, 0U);
+}
+
+uint64_t SmpDevice::mmioRead(uint64_t offset, unsigned /*size*/) {
+    std::lock_guard lock(mutex_);
+    switch (offset) {
+        case kSmpCoreCount: return coreCount_;
+        case kSmpStartPc: return stagedPc_;
+        case kSmpStartSp: return stagedSp_;
+        case kSmpStart: return startedMask_;
+        default: return 0;
+    }
+}
+
+void SmpDevice::mmioWrite(uint64_t offset, uint64_t value, unsigned /*size*/) {
+    std::lock_guard lock(mutex_);
+    switch (offset) {
+        case kSmpStartPc: stagedPc_ = value; break;
+        case kSmpStartSp: stagedSp_ = value; break;
+        case kSmpStart:
+            if (value == 0 || value >= coreCount_) {
+                logWarning("SMP", "demarrage du coeur {} refuse (coeurs disponibles : 1..{})", value, coreCount_ - 1);
+            } else if (startedMask_ & (1U << value)) {
+                logWarning("SMP", "le coeur {} est deja demarre", value);
+            } else {
+                requests_.push_back({static_cast<unsigned>(value), stagedPc_, stagedSp_});
+            }
+            break;
+        case kSmpWake: wakeMask_ |= static_cast<uint32_t>(value) & ((1U << coreCount_) - 1); break;
+        default: break;
     }
 }
 

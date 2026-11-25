@@ -328,3 +328,46 @@ TEST(CpuTest, UnknownSyscallReturnsMinusOne) {
     EXPECT_EQ(m->cpu().reg(0), ~uint64_t{0});
     EXPECT_TRUE(logs.contains("SYSCALL 999 inconnu"));
 }
+
+TEST(CpuTest, AtomicInstructionsAndCoreId) {
+    auto m = exec(R"(
+        LA r1, cell
+        LI r2, 5
+        AMOADD r3, r2, [r1]     ; r3 = 10, cell = 15
+        LI r4, 100
+        AMOSWAP r5, r4, [r1]    ; r5 = 15, cell = 100
+        LI r6, 100
+        LI r7, 7
+        CAS r6, r7, [r1]        ; succeeds: r6 = 100 (old), cell = 7
+        LI r8, 100
+        CAS r8, r2, [r1]        ; fails: r8 = 7 (old), cell unchanged
+        LD64 r9, [r1]
+        FENCE
+        PAUSE
+        MFCR r10, cr5
+        LI r11, 3
+        MTCR cr5, r11           ; CR_CORE_ID is read-only
+        MFCR r12, cr5
+    )",
+                  ".data\n.align 8\ncell: .dword 10\n");
+    const Cpu& c = m->cpu();
+    EXPECT_EQ(c.reg(3), 10U);
+    EXPECT_EQ(c.reg(5), 15U);
+    EXPECT_EQ(c.reg(6), 100U);
+    EXPECT_EQ(c.reg(8), 7U);
+    EXPECT_EQ(c.reg(9), 7U);
+    EXPECT_EQ(c.reg(10), 0U);
+    EXPECT_EQ(c.reg(12), 0U);
+}
+
+TEST(CpuTest, MisalignedOrReadOnlyAtomicsFault) {
+    auto misaligned = machineWith("_start:\n LA r1, cell\n ADDI r1, r1, 4\n AMOADD r2, r2, [r1]\n HALT\n"
+                                  ".data\n.align 8\ncell: .dword 0, 0\n");
+    EXPECT_EQ(runToStop(*misaligned), StopReason::Faulted);
+    EXPECT_NE(misaligned->cpu().fault().description.find("non aligne"), std::string::npos);
+
+    auto readOnly = machineWith("_start:\n LA r1, _start\n AMOSWAP r2, r2, [r1]\n HALT\n");
+    EXPECT_EQ(runToStop(*readOnly), StopReason::Faulted);
+    EXPECT_EQ(readOnly->cpu().fault().vector, pvx::VEC_MEMORY_FAULT);
+    EXPECT_NE(readOnly->cpu().fault().description.find("protection"), std::string::npos);
+}

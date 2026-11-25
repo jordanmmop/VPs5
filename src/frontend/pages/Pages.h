@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 
+#include "core/Config.h"
 #include "core/Logger.h"
 #include "emulator/diagnostics/HostMetrics.h"
 #include "graphics/qt/RenderView.h"
@@ -170,6 +171,34 @@ private:
     QListWidget* devices_;
     GamepadView* view_;
     QLabel* active_;
+};
+
+// What the emulator uses on this PC (CPU cores, memory, GPU, thread tuning),
+// live per-core load, and the measured recommended profile.
+class HardwarePage final : public QWidget {
+    Q_OBJECT
+public:
+    HardwarePage(EmulatorBridge& bridge, const diag::HostSystemInfo& host, QWidget* parent = nullptr);
+    void setRenderViewProvider(std::function<gfx::RenderView*()> provider) { viewProvider_ = std::move(provider); }
+signals:
+    // The user accepted the recommended profile (to be validated, saved and applied).
+    void profileAccepted(const ps5v::EmulatorConfig& config);
+private:
+    void refreshStatic();
+    void refreshLive();
+    void measureProfile();
+    EmulatorBridge& bridge_;
+    diag::HostSystemInfo host_;
+    std::function<gfx::RenderView*()> viewProvider_;
+    QLabel* cpu_;
+    QLabel* memory_;
+    QLabel* gpu_;
+    QVBoxLayout* coresLayout_;
+    QList<QWidget*> coreRows_;
+    QPlainTextEdit* threads_;
+    QTextBrowser* profile_;
+    QPushButton* apply_;
+    std::unique_ptr<EmulatorConfig> pending_;
 };
 
 class AboutPage final : public QWidget {

@@ -445,7 +445,7 @@ QVulkanWindowRenderer* VulkanDisplayWindow::createRenderer() {
 // ============================================================================
 // Widget wrapper
 // ============================================================================
-VulkanRenderView* VulkanRenderView::create(QWidget* parent, QString* error) {
+VulkanRenderView* VulkanRenderView::create(QWidget* parent, QString* error, const QString& preferredGpu) {
     auto instance = std::make_unique<QVulkanInstance>();
     instance->setApiVersion(QVersionNumber(1, 1));
 #ifndef NDEBUG
@@ -459,30 +459,61 @@ VulkanRenderView* VulkanRenderView::create(QWidget* parent, QString* error) {
                                .arg(static_cast<int>(instance->errorCode()));
         return nullptr;
     }
-    return new VulkanRenderView(parent, std::move(instance));
+    return new VulkanRenderView(parent, std::move(instance), preferredGpu);
 }
 
-VulkanRenderView::VulkanRenderView(QWidget* parent, std::unique_ptr<QVulkanInstance> instance)
+VulkanRenderView::VulkanRenderView(QWidget* parent, std::unique_ptr<QVulkanInstance> instance,
+                                   const QString& preferredGpu)
     : QWidget(parent), instance_(std::move(instance)) {
     window_ = new VulkanDisplayWindow;
     window_->setVulkanInstance(instance_.get());
     // Guest pixels are display-referred values: prefer a UNORM swapchain so they
     // are written as-is (QVulkanWindow otherwise takes the surface's first format).
     window_->setPreferredColorFormats({VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_A8B8G8R8_UNORM_PACK32});
-    // Prefer a discrete GPU, then an integrated one.
+    // The GPU named in the configuration, otherwise the discrete GPU with the
+    // most dedicated memory, then an integrated one.
     const auto devices = window_->availablePhysicalDevices();
-    int best = 0;
-    int bestScore = -1;
-    for (int i = 0; i < devices.size(); ++i) {
-        const int score = devices[i].deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU     ? 3
-                          : devices[i].deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2
-                                                                                             : 1;
-        if (score > bestScore) {
-            bestScore = score;
-            best = i;
+    int best = -1;
+    for (int i = 0; i < devices.size() && preferredGpu != QLatin1String("auto"); ++i) {
+        if (QString::fromUtf8(devices[i].deviceName) == preferredGpu) best = i;
+    }
+    if (best < 0 && preferredGpu != QLatin1String("auto")) {
+        logWarning("Vulkan", "GPU '{}' introuvable : choix automatique", preferredGpu.toStdString());
+    }
+    if (best < 0) {
+        // Dedicated memory per device (QVulkanWindow enumerates devices in the
+        // same order as vkEnumeratePhysicalDevices).
+        QVulkanFunctions* f = instance_->functions();
+        uint32_t count = 0;
+        f->vkEnumeratePhysicalDevices(instance_->vkInstance(), &count, nullptr);
+        std::vector<VkPhysicalDevice> physical(count);
+        if (count) f->vkEnumeratePhysicalDevices(instance_->vkInstance(), &count, physical.data());
+        int bestScore = -1;
+        VkDeviceSize bestMemory = 0;
+        for (int i = 0; i < devices.size(); ++i) {
+            const int score = devices[i].deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU     ? 3
+                              : devices[i].deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2
+                              : devices[i].deviceType == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU    ? 1
+                                                                                                 : 0;
+            VkDeviceSize memory = 0;
+            if (static_cast<std::size_t>(i) < physical.size()) {
+                VkPhysicalDeviceMemoryProperties mp{};
+                f->vkGetPhysicalDeviceMemoryProperties(physical[static_cast<std::size_t>(i)], &mp);
+                for (uint32_t h = 0; h < mp.memoryHeapCount; ++h) {
+                    if (mp.memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) memory += mp.memoryHeaps[h].size;
+                }
+            }
+            if (score > bestScore || (score == bestScore && memory > bestMemory)) {
+                bestScore = score;
+                bestMemory = memory;
+                best = i;
+            }
         }
     }
-    if (!devices.isEmpty()) window_->setPhysicalDeviceIndex(best);
+    if (best >= 0) {
+        window_->setPhysicalDeviceIndex(best);
+        logInfo("Vulkan", "GPU choisi : {}", devices[best].deviceName);
+    }
     window_->pendingFrame.reserve(static_cast<std::size_t>(VulkanDisplayWindow::kTextureWidth) *
                                   VulkanDisplayWindow::kTextureHeight * 4);
     connect(window_, &VulkanDisplayWindow::renderingFailed, this, &VulkanRenderView::renderingFailed);
@@ -547,10 +578,11 @@ QImage VulkanRenderView::grabFrame() {
 }
 
 // ============================================================================
-RenderView* createRenderView(RenderBackendChoice choice, QWidget* parent, QString* fallbackReason) {
+RenderView* createRenderView(RenderBackendChoice choice, QWidget* parent, QString* fallbackReason,
+                             const QString& preferredGpu) {
     if (choice != RenderBackendChoice::Software) {
         QString error;
-        if (VulkanRenderView* view = VulkanRenderView::create(parent, &error)) return view;
+        if (VulkanRenderView* view = VulkanRenderView::create(parent, &error, preferredGpu)) return view;
         logWarning("Rendu", "Vulkan indisponible : {} - utilisation du rendu logiciel", error.toStdString());
         if (fallbackReason) *fallbackReason = error;
     }

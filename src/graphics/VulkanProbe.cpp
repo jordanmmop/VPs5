@@ -140,6 +140,10 @@ VulkanProbeResult probeVulkan() {
             VulkanDeviceInfo info;
             info.name = p.deviceName;
             info.type = deviceTypeName(p.deviceType);
+            info.rank = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU     ? 3
+                        : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2
+                        : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU    ? 1
+                                                                                  : 0;
             info.vendorId = p.vendorID;
             info.deviceId = p.deviceID;
             info.apiVersion = versionString(p.apiVersion);

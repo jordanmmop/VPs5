@@ -10,9 +10,23 @@
 
 #include "core/Config.h"
 #include "core/Logger.h"
+#include "emulator/diagnostics/HostMetrics.h"
 #include "frontend/MainWindow.h"
 #include "frontend/Theme.h"
+#include "graphics/VulkanProbe.h"
+#include "host/CpuTopology.h"
+#include "host/HardwareProfile.h"
 #include "ps5v/BuildInfo.h"
+
+#if defined(_WIN32)
+// Laptops with two GPUs (Intel/AMD integrated + NVIDIA/AMD dedicated): ask the
+// NVIDIA Optimus and AMD PowerXpress drivers to run this program on the
+// high-performance GPU instead of the power-saving one.
+extern "C" {
+__declspec(dllexport) unsigned long NvOptimusEnablement = 0x00000001;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
 
 using namespace ps5v;
 
@@ -68,6 +82,24 @@ int main(int argc, char** argv) {
     logInfo("App", "{} {} ({} {}) - configuration : {}{}", build::kProjectName, build::kVersion, build::kCompilerId,
             build::kBuildType, configPath.toStdString(), loaded.fileFound ? "" : " (absente, valeurs par defaut)");
     for (const std::string& w : loaded.warnings) logWarning("Config", "{}", w);
+
+    // First launch: adapt the settings to this PC (measured, then saved).
+    if (!loaded.fileFound) {
+        const host::HardwareRecommendation rec =
+            host::recommendConfig(config, diag::queryHostSystemInfo(), host::queryCpuTopology(), gfx::probeVulkan(),
+                                  host::measureInterpreterCyclesPerSecond(0.3));
+        config = rec.config;
+        if (parser.isSet(backendOpt)) {
+            if (auto b = parseRenderBackend(parser.value(backendOpt).toStdString())) config.renderBackend = *b;
+        }
+        for (const std::string& reason : rec.reasons) logInfo("Profil", "{}", reason);
+        std::string error;
+        if (saveConfigFile(config, configPath.toStdString(), &error)) {
+            logInfo("Profil", "profil materiel applique et enregistre dans {}", configPath.toStdString());
+        } else {
+            logWarning("Profil", "profil applique mais non enregistre : {}", error);
+        }
+    }
 
     ui::applyDarkTheme(app);
     ui::MainWindow window(config, ui::MainWindowOptions{configPath, logFile, ring});

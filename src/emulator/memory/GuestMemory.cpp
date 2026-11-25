@@ -38,7 +38,27 @@ std::string describe(const MemoryFault& f) {
                        f.address, toString(f.reason));
 }
 
+thread_local MemoryFault GuestMemory::lastFault_;
+
 GuestMemory::GuestMemory() = default;
+
+uint64_t* GuestMemory::atomicPointer64(uint64_t address) {
+    if (address & 7) {
+        lastFault_ = MemoryFault{address, Access::Write, FaultReason::Protection, 8};
+        faultCount_.fetch_add(1, std::memory_order_relaxed);
+        return nullptr;
+    }
+    const Page* p = lookup(address);
+    if (!p) {
+        fault(address, Access::Write, address >= kAddressSpaceSize ? FaultReason::OutOfRange : FaultReason::Unmapped, 8);
+        return nullptr;
+    }
+    if (!p->data || (p->perms & perm::RW) != perm::RW) {
+        fault(address, Access::Write, FaultReason::Protection, 8);
+        return nullptr;
+    }
+    return reinterpret_cast<uint64_t*>(p->data + (address & (kPageSize - 1)));
+}
 GuestMemory::~GuestMemory() = default;
 
 void GuestMemory::checkRange(uint64_t base, uint64_t size) const {
@@ -65,10 +85,11 @@ GuestMemory::Page& GuestMemory::pageForMapping(uint64_t pageIndex) {
 
 void GuestMemory::mapRam(std::string name, uint64_t base, uint64_t size, uint8_t perms) {
     checkRange(base, size);
-    RamBlock block{std::move(name), base, size, std::make_unique<uint8_t[]>(size)};  // zero-initialised
+    // Zero-initialised host memory (large pages / locking per hostOptions_, with fallback).
+    RamBlock block{std::move(name), base, size, host::HostAllocation::allocate(size, hostOptions_)};
     for (uint64_t off = 0; off < size; off += kPageSize) {
         Page& p = pageForMapping((base + off) >> kPageBits);
-        p = Page{block.data.get() + off, nullptr, 0, perms, true};
+        p = Page{block.memory.data() + off, nullptr, 0, perms, true};
     }
     mappedRamBytes_ += size;
     ram_.push_back(std::move(block));
@@ -81,7 +102,7 @@ void GuestMemory::mapMmio(std::string name, uint64_t base, uint64_t size, MmioDe
         Page& p = pageForMapping((base + off) >> kPageBits);
         p = Page{nullptr, device, base, perm::RW, true};
     }
-    mmioRegions_.push_back({std::move(name), base, size, true});
+    mmioRegions_.push_back({std::move(name), base, size, true, false, false, {}});
 }
 
 void GuestMemory::setPermissions(uint64_t base, uint64_t size, uint8_t perms) {
@@ -106,12 +127,12 @@ void GuestMemory::unmapAll() {
 }
 
 void GuestMemory::clearRam() {
-    for (auto& block : ram_) std::fill_n(block.data.get(), block.size, uint8_t{0});
+    for (auto& block : ram_) block.memory.zero();
 }
 
 bool GuestMemory::fault(uint64_t address, Access access, FaultReason reason, unsigned size) {
     lastFault_ = MemoryFault{address, access, reason, static_cast<uint8_t>(size)};
-    ++faultCount_;
+    faultCount_.fetch_add(1, std::memory_order_relaxed);
     return false;
 }
 
@@ -140,7 +161,7 @@ bool GuestMemory::poke(uint64_t address, std::span<const uint8_t> in) {
 uint8_t* GuestMemory::hostPointer(uint64_t address, uint64_t size) {
     for (auto& block : ram_) {
         if (address >= block.base && size <= block.size && address - block.base <= block.size - size) {
-            return block.data.get() + (address - block.base);
+            return block.memory.data() + (address - block.base);
         }
     }
     return nullptr;
@@ -155,7 +176,9 @@ bool GuestMemory::isMapped(uint64_t address) const { return lookup(address) != n
 
 std::vector<MemoryRegion> GuestMemory::regions() const {
     std::vector<MemoryRegion> out;
-    for (const auto& b : ram_) out.push_back({b.name, b.base, b.size, false});
+    for (const auto& b : ram_) {
+        out.push_back({b.name, b.base, b.size, false, b.memory.usesLargePages(), b.memory.isLocked(), b.memory.notes()});
+    }
     out.insert(out.end(), mmioRegions_.begin(), mmioRegions_.end());
     std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.base < b.base; });
     return out;

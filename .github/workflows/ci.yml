@@ -43,7 +43,7 @@ jobs:
         shell: pwsh
         run: |
           ./build/windows-vs2022/bin/Release/ps5v-cli.exe sysinfo
-          ./build/windows-vs2022/bin/Release/ps5v-cli.exe bench --cycles 100000000
+          ./build/windows-vs2022/bin/Release/ps5v-cli.exe bench --cycles 100000000 --cores 2
 
       - name: Test de fumee de l'interface (moteur automatique, repli logiciel attendu sans GPU)
         shell: pwsh

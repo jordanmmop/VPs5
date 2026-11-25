@@ -101,7 +101,7 @@ class VulkanRenderView final : public QWidget, public RenderView {
     Q_OBJECT
 public:
     // Returns nullptr (with `error`) if no Vulkan instance or device is usable.
-    static VulkanRenderView* create(QWidget* parent, QString* error);
+    static VulkanRenderView* create(QWidget* parent, QString* error, const QString& preferredGpu);
     ~VulkanRenderView() override;
 
     QWidget* widget() override { return this; }
@@ -114,7 +114,7 @@ signals:
     void renderingFailed(const QString& reason);
 
 private:
-    VulkanRenderView(QWidget* parent, std::unique_ptr<QVulkanInstance> instance);
+    VulkanRenderView(QWidget* parent, std::unique_ptr<QVulkanInstance> instance, const QString& preferredGpu);
     std::unique_ptr<QVulkanInstance> instance_;
     VulkanDisplayWindow* window_ = nullptr;
 };

@@ -21,6 +21,7 @@ enum class CpuState : uint8_t {
     Breakpoint,           // BRK executed (resumable)
     Exited,               // guest called the EXIT syscall
     Faulted,              // unhandled exception (details in fault())
+    Parked,               // secondary core not started yet (see the SMP device)
 };
 std::string_view toString(CpuState state);
 
@@ -49,9 +50,13 @@ public:
 // Interpreter for the PVX-1 pedagogical ISA (see Isa.h; this is not a PS5 CPU).
 class Cpu {
 public:
-    Cpu(GuestMemory& memory, InterruptController& interrupts);
+    Cpu(GuestMemory& memory, InterruptController& interrupts, unsigned coreId = 0);
 
     void reset(uint64_t entryPoint, uint64_t stackTop);
+    // Starts a parked secondary core at `pc` with stack `sp`; its cycle counter
+    // is aligned on the machine time `cycleNow`.
+    void startAt(uint64_t pc, uint64_t sp, uint64_t cycleNow);
+    [[nodiscard]] unsigned coreId() const { return coreId_; }
     void setSyscallHandler(SyscallHandler* handler) { syscalls_ = handler; }
 
     // Executes instructions until at least `cycleBudget` cycles have elapsed or
@@ -108,8 +113,11 @@ private:
     void enterFaultedState(unsigned vector, uint64_t instrPc, uint32_t instruction, uint64_t address,
                            std::string description);
 
+    bool atomicOp(uint8_t opc, uint64_t pc, uint32_t w, unsigned rd, unsigned base, unsigned value);
+
     GuestMemory& mem_;
     InterruptController& irq_;
+    unsigned coreId_ = 0;
     SyscallHandler* syscalls_ = nullptr;
 
     std::array<uint64_t, pvx::kRegisterCount> regs_{};

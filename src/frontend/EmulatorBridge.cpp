@@ -8,8 +8,23 @@
 
 namespace ps5v::ui {
 
-emu::MachineConfig EmulatorBridge::toMachineConfig(const EmulatorConfig& c) {
+host::EmulationThreadPolicy EmulatorBridge::threadPolicy(const EmulatorConfig& c, const host::CpuTopology& topology) {
+    host::EmulationThreadPolicy p;
+    p.priority = host::parseThreadPriority(c.threadPriority).value_or(host::ThreadPriority::AboveNormal);
+    p.disablePowerThrottling = c.disablePowerThrottling;
+    p.hardAffinity = c.pinThreads;
+    p.processors = host::preferredProcessors(topology, c.guestCores);
+    return p;
+}
+
+emu::MachineConfig EmulatorBridge::toMachineConfig(const EmulatorConfig& c, const host::CpuTopology& topology) {
     emu::MachineConfig m;
+    m.cores = c.guestCores;
+    m.parallel = c.guestCores > 1;
+    m.smpQuantum = c.smpQuantum;
+    m.hostMemory = host::HostAllocationOptions{c.largePages, c.lockGuestMemory};
+    const host::EmulationThreadPolicy policy = threadPolicy(c, topology);
+    m.workerThreadSetup = [policy](unsigned core) { return host::tuneEmulationThread(core, policy); };
     m.ramSize = uint64_t{c.ramSizeMiB} * 1024 * 1024;
     // The guest clock drives VSync/timers; 0 (unthrottled) still needs a nominal clock.
     m.cpuFrequencyHz = c.cpuFrequencyHz ? c.cpuFrequencyHz : 20'000'000;
@@ -22,7 +37,16 @@ emu::MachineConfig EmulatorBridge::toMachineConfig(const EmulatorConfig& c) {
 EmulatorBridge::EmulatorBridge(const EmulatorConfig& config, QObject* parent)
     : QObject(parent),
       config_(config),
-      controller_(std::make_unique<emu::ExecutionController>(toMachineConfig(config))),
+      topology_(host::queryCpuTopology()),
+      policy_(threadPolicy(config, topology_)),
+      controller_(std::make_unique<emu::ExecutionController>(toMachineConfig(config, topology_), [this] {
+          host::EmulationThreadPolicy policy;
+          {
+              std::lock_guard lock(policyMutex_);
+              policy = policy_;
+          }
+          return host::tuneEmulationThread(0, policy);
+      })),
       gamepads_(input::createGamepadManager()) {
     controller_->setTargetFrequency(config_.cpuFrequencyHz);
     // Called on the emulation thread: hop to the GUI thread.
@@ -48,21 +72,29 @@ EmulatorBridge::~EmulatorBridge() {
 }
 
 QString EmulatorBridge::applyConfig(const EmulatorConfig& config) {
-    const emu::MachineConfig before = toMachineConfig(config_);
-    const emu::MachineConfig after = toMachineConfig(config);
+    const EmulatorConfig previous = config_;
+    const emu::MachineConfig before = toMachineConfig(config_, topology_);
+    const emu::MachineConfig after = toMachineConfig(config, topology_);
     config_ = config;
+    {
+        std::lock_guard lock(policyMutex_);
+        policy_ = threadPolicy(config, topology_);
+    }
     Logger::instance().setLevel(config.logLevel);
     controller_->setTargetFrequency(config.cpuFrequencyHz);
     if (before.ramSize != after.ramSize || before.cpuFrequencyHz != after.cpuFrequencyHz ||
         before.refreshRateHz != after.refreshRateHz || before.traceDepth != after.traceDepth ||
-        before.randomSeed != after.randomSeed) {
+        before.randomSeed != after.randomSeed || before.cores != after.cores || before.smpQuantum != after.smpQuantum ||
+        before.hostMemory.largePages != after.hostMemory.largePages ||
+        before.hostMemory.lock != after.hostMemory.lock || previous.threadPriority != config.threadPriority ||
+        previous.pinThreads != config.pinThreads || previous.disablePowerThrottling != config.disablePowerThrottling) {
         const std::string err = controller_->reconfigure(after);
         controller_->setTargetFrequency(config.cpuFrequencyHz);
         frameSequence_ = 0;
         emit displayCleared();
         if (!err.empty()) return QString::fromStdString(err);
-        logInfo("Frontend", "machine reconfiguree : RAM {} Mio, horloge {} Hz, VSync {} Hz", config.ramSizeMiB,
-                after.cpuFrequencyHz, config.refreshRateHz);
+        logInfo("Frontend", "machine reconfiguree : {} coeur(s), RAM {} Mio, horloge {} Hz, VSync {} Hz", config.guestCores,
+                config.ramSizeMiB, after.cpuFrequencyHz, config.refreshRateHz);
     }
     return {};
 }

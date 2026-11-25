@@ -5,10 +5,13 @@
 #include <QTimer>
 
 #include <memory>
+#include <mutex>
 
 #include "core/Config.h"
 #include "emulator/diagnostics/HostMetrics.h"
 #include "emulator/system/ExecutionController.h"
+#include "host/CpuTopology.h"
+#include "host/ThreadTuning.h"
 #include "input/Gamepad.h"
 
 namespace ps5v::ui {
@@ -24,7 +27,11 @@ public:
     [[nodiscard]] const EmulatorConfig& config() const { return config_; }
     // Applies a new configuration; rebuilds the machine when needed. Returns an error or empty.
     QString applyConfig(const EmulatorConfig& config);
-    static emu::MachineConfig toMachineConfig(const EmulatorConfig& config);
+    // Translates the user configuration into a machine configuration that uses
+    // the host: one host thread per guest core, tuned threads, host memory options.
+    static emu::MachineConfig toMachineConfig(const EmulatorConfig& config, const host::CpuTopology& topology);
+    static host::EmulationThreadPolicy threadPolicy(const EmulatorConfig& config, const host::CpuTopology& topology);
+    [[nodiscard]] const host::CpuTopology& topology() const { return topology_; }
 
     bool loadProgramFile(const QString& path, QString* error);
     [[nodiscard]] QString programPath() const { return programPath_; }
@@ -61,6 +68,10 @@ private:
     void pollInput();
 
     EmulatorConfig config_;
+    host::CpuTopology topology_;
+    // Read by the emulation thread when it (re)tunes itself: guarded copy.
+    std::mutex policyMutex_;
+    host::EmulationThreadPolicy policy_;
     std::unique_ptr<emu::ExecutionController> controller_;
     std::unique_ptr<input::GamepadManager> gamepads_;
     diag::ProcessMonitor monitor_;

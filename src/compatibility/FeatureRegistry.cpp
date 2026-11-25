@@ -23,9 +23,13 @@ constexpr std::array kFeatures = {
             "détection des fautes.",
             "tests unitaires GuestMemory*"},
     Feature{"Machine expérimentale", "CPU pédagogique PVX-1", S::Implemented,
-            "Interpréteur d'un jeu d'instructions inventé pour le projet (59 instructions, 16 registres "
+            "Interpréteur d'un jeu d'instructions inventé pour le projet (64 instructions, 16 registres "
             "64 bits). Ce n'est PAS le processeur de la PS5.",
             "tests unitaires Cpu* + programmes homebrew"},
+    Feature{"Machine expérimentale", "Multi-cœurs (SMP, 1 à 8 cœurs)", S::Implemented,
+            "Cœurs invités démarrés par un contrôleur SMP, instructions atomiques (AMOADD, AMOSWAP, CAS, FENCE), "
+            "exécution par quanta, chaque cœur sur son propre thread hôte.",
+            "tests SmpTest* + tous les programmes homebrew sur 1 et 4 cœurs"},
     Feature{"Machine expérimentale", "Assembleur / désassembleur PVX-1", S::Implemented,
             "Assembleur deux passes (étiquettes, expressions, sections .text/.data, pseudo-instructions).",
             "tests unitaires Assembler*"},
@@ -53,6 +57,22 @@ constexpr std::array kFeatures = {
             "Utilisation CPU et mémoire du processus, informations système, extensions x86 (CPUID).",
             "tests HostMetrics* (vérifications de cohérence)"},
     // --- Host integration ------------------------------------------------------------------
+    Feature{"Matériel hôte", "Profil matériel automatique", S::Implemented,
+            "Mesure de la vitesse de l'interpréteur, topologie du processeur, mémoire libre, GPU : réglages proposés "
+            "et appliqués au premier lancement.",
+            "tests HardwareProfile* ; vérifié sur la machine de développement"},
+    Feature{"Matériel hôte", "Topologie CPU et réglage des threads", S::Experimental,
+            "Cœurs physiques / logiques, cœurs performants et économes, priorité des threads, sortie du mode "
+            "économie d'énergie, cœur préféré ou affinité stricte.",
+            "tests CpuTopology*, ThreadTuning* sous Linux ; API Windows compilées (MinGW) mais non exécutées"},
+    Feature{"Matériel hôte", "RAM invitée : pages larges, verrouillage", S::Experimental,
+            "Allocation de la RAM invitée par le système (pages libérées tant qu'inutilisées), pages larges et "
+            "verrouillage si autorisés, avec repli.",
+            "tests HostMemory* sous Linux ; chemin Windows compilé, non exécuté"},
+    Feature{"Matériel hôte", "Choix du GPU", S::Experimental,
+            "GPU choisi par nom ou automatiquement (dédié en priorité, puis mémoire dédiée) ; GPU haute performance "
+            "demandé aux pilotes NVIDIA Optimus / AMD PowerXpress.",
+            "vérifié avec un seul périphérique Vulkan logiciel ; aucun PC à plusieurs GPU testé"},
     Feature{"Rendu", "Rendu Vulkan", S::Experimental,
             "Affichage du framebuffer invité et d'une scène de test via QVulkanWindow, mesure GPU par "
             "requêtes timestamp.",

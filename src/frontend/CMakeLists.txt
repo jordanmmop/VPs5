@@ -13,9 +13,10 @@ add_library(ps5v_frontend STATIC
     pages/DiagnosticsPage.cpp
     pages/PerformancePage.cpp
     pages/LogPage.cpp
-    pages/InfoPages.cpp)
+    pages/InfoPages.cpp
+    pages/HardwarePage.cpp)
 target_link_libraries(ps5v_frontend PUBLIC
-    ps5v_storage ps5v_input ps5v_graphics_qt Qt6::Widgets)
+    ps5v_storage ps5v_input ps5v_graphics_qt ps5v_profile Qt6::Widgets)
 ps5v_set_warnings(ps5v_frontend)
 
 add_executable(PS5Virtual WIN32 ${CMAKE_SOURCE_DIR}/src/app/main_gui.cpp)

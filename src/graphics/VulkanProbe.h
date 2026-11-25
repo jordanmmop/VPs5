@@ -9,6 +9,8 @@ namespace ps5v::gfx {
 struct VulkanDeviceInfo {
     std::string name;
     std::string type;  // "GPU dedie", "GPU integre", "CPU (logiciel)", ...
+    // 3 = discrete GPU, 2 = integrated, 1 = virtual, 0 = CPU / other (for ranking).
+    int rank = 0;
     uint32_t vendorId = 0;
     uint32_t deviceId = 0;
     std::string apiVersion;

@@ -2,7 +2,7 @@
 
 Projet expérimental dont l'objectif **à long terme** est l'émulation de la PlayStation 5 sous Windows 10/11.
 
-> **État réel (v0.1.0)** : aucun logiciel PS5 ne peut être exécuté. Cette version fournit l'infrastructure
+> **État réel (v0.2.0)** : aucun logiciel PS5 ne peut être exécuté. Cette version fournit l'infrastructure
 > d'émulation — mémoire virtuelle, processeur pédagogique, interruptions, ordonnanceur, rendu Vulkan,
 > manettes, diagnostic, tests — validée sur une **machine expérimentale** inventée pour le projet
 > (processeur **PVX-1**). PVX-1 n'est **pas** le processeur de la PS5 (AMD Zen 2 x86-64).
@@ -14,7 +14,10 @@ Projet expérimental dont l'objectif **à long terme** est l'émulation de la Pl
 | Composant | État | Vérification |
 |---|---|---|
 | Mémoire invitée 32 bits paginée (4 Kio, R/W/X, MMIO, page 0 piégée) | Implémenté | tests unitaires |
-| CPU pédagogique PVX-1 (59 instructions, 16 registres 64 bits, exceptions vectorisées) | Implémenté | tests unitaires + programmes homebrew |
+| CPU pédagogique PVX-1 (64 instructions, 16 registres 64 bits, exceptions vectorisées) | Implémenté | tests unitaires + programmes homebrew |
+| **Multi-cœurs invité (1 à 8 cœurs), un thread hôte par cœur, instructions atomiques** | Implémenté | tests SMP + programmes homebrew sur 1 et 4 cœurs |
+| **Profil matériel automatique** (vitesse mesurée, cœurs, RAM, GPU) | Implémenté | tests unitaires |
+| **Réglage des threads hôte** (priorité, économie d'énergie, cœurs performants), RAM (pages larges, verrouillage), choix du GPU | Expérimental | exécuté sous Linux ; chemins Windows compilés, non exécutés |
 | Assembleur / désassembleur PVX-1, format binaire `.pvx` | Implémenté | tests unitaires |
 | Contrôleur d'interruptions, minuteur, VSync, console, framebuffer 320×180, registres manette | Implémenté | tests d'intégration |
 | Ordonnanceur à événements discrets cadencé par les cycles invités | Implémenté | tests unitaires |
@@ -89,7 +92,7 @@ Options CMake utiles : `-DPS5V_BUILD_GUI=OFF` (sans Qt : cœur, CLI et tests uni
 ## Lancer les tests
 
 ```powershell
-ctest --preset windows-vs2022-release            # 106 tests
+ctest --preset windows-vs2022-release            # 141 tests
 ctest --preset windows-vs2022-release -L unit    # seulement les tests unitaires (labels : unit, integration, homebrew, cli)
 ```
 
@@ -103,6 +106,16 @@ build\windows-vs2022\bin\Release\ps5v-cli.exe bench        # vitesse mesurée de
 build\windows-vs2022\bin\Release\ps5v-cli.exe sysinfo      # CPU, extensions, Vulkan, manettes
 build\windows-vs2022\bin\Release\ps5v-cli.exe features     # état réel des fonctionnalités
 ```
+
+Exploitation du matériel (détails : [docs/hardware.md](docs/hardware.md)) :
+
+```powershell
+build\windows-vs2022\bin\Release\ps5v-cli.exe bench --cores 4        # accélération mesurée 1 cœur -> 4 cœurs
+build\windows-vs2022\bin\Release\ps5v-cli.exe run tests\homebrew\smp_parallel_sum.pvxasm --cores 4
+```
+
+Au premier lancement, `PS5Virtual.exe` mesure votre processeur et choisit les cœurs, l'horloge, la mémoire
+et le GPU (page **Matériel** pour voir l'utilisation en direct et refaire la mesure).
 
 Dans l'interface : *Tableau de bord → Lancer la démo graphique* (dégradé animé + carré déplaçable avec
 la croix directionnelle, le stick gauche ou les flèches du clavier).
@@ -156,6 +169,7 @@ scripts/            analyse d'environnement, compilation Windows, shaders
 ## Documentation
 
 - [docs/architecture.md](docs/architecture.md) — architecture, choix techniques, difficultés
+- [docs/hardware.md](docs/hardware.md) — exploitation du processeur, de la mémoire et du GPU, mesures
 - [docs/roadmap.md](docs/roadmap.md) — étapes, critères de validation, prochaine étape
 - [docs/limitations.md](docs/limitations.md) — limites actuelles et blocages
 - [docs/pvx1-isa.md](docs/pvx1-isa.md) — spécification du processeur pédagogique et de la machine

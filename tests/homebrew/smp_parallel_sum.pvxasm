@@ -1,0 +1,94 @@
+; Programme de test cree pour PS5 Virtual (machine experimentale PVX-1).
+; Calcul reparti sur tous les coeurs invites (SMP) : le coeur 0 demarre les
+; coeurs secondaires via le controleur SMP, chaque coeur traite une tranche,
+; les resultats sont cumules avec AMOADD. Le resultat ne depend pas du nombre
+; de coeurs : sum_{i < 2^20} ((i*i) & 0xFFFF) ^ (i >> 2).
+; @expect-exit: 0
+; @expect-output: somme parallele = 137438429184\n
+.title "Somme parallèle (multi-cœurs)"
+.author "Projet PS5 Virtual"
+.description "Répartit un calcul sur tous les cœurs invités (démarrage SMP, AMOADD). Sert aussi de mesure de montée en charge."
+
+.equ N, 1 << 20
+.equ STACK_SIZE, 0x10000            ; 64 Kio de pile par coeur secondaire
+
+_start:
+    LA r1, SYSINFO_CORE_COUNT
+    LD64 r10, [r1]                  ; r10 = nombre de coeurs
+    LA r1, ncores
+    ST64 r10, [r1]
+    LI r2, 1                        ; coeur a demarrer
+start_loop:
+    BGE r2, r10, start_done
+    LA r3, SMP_START_PC
+    LA r4, worker
+    ST64 r4, [r3]
+    LA r4, SYSINFO_RAM_SIZE
+    LD64 r4, [r4]                   ; sommet de la RAM
+    LI32 r5, STACK_SIZE
+    MUL r6, r5, r2
+    SUB r4, r4, r6                  ; pile = sommet - coeur * 64 Kio
+    LA r3, SMP_START_SP
+    ST64 r4, [r3]
+    LA r3, SMP_START
+    ST64 r2, [r3]
+    ADDI r2, r2, 1
+    JMP start_loop
+start_done:
+    CALL compute_slice              ; le coeur 0 traite aussi sa tranche
+wait_all:
+    LA r1, done
+    LD64 r2, [r1]
+    BEQ r2, r10, report
+    PAUSE
+    JMP wait_all
+report:
+    LA r1, msg
+    SYSCALL SYS_PUTS
+    LA r1, total
+    LD64 r1, [r1]
+    SYSCALL SYS_PRINT_INT
+    LI r1, '\n'
+    SYSCALL SYS_PUTCHAR
+    LI r1, 0
+    SYSCALL SYS_EXIT
+
+worker:                             ; point d'entree des coeurs secondaires
+    CALL compute_slice
+    HALT
+
+; Tranche [coeur*N/n, (coeur+1)*N/n), cumulee dans total puis done += 1.
+compute_slice:
+    MFCR r1, cr5                    ; CR_CORE_ID
+    LA r2, ncores
+    LD64 r2, [r2]
+    LI32 r3, N
+    MUL r4, r3, r1
+    DIVU r4, r4, r2                 ; debut
+    ADDI r5, r1, 1
+    MUL r5, r3, r5
+    DIVU r5, r5, r2                 ; fin
+    LI r6, 0                        ; accumulateur local
+slice_loop:
+    BGEU r4, r5, slice_done
+    MUL r7, r4, r4
+    ANDI r7, r7, 0xFFFF
+    SHRI r8, r4, 2
+    XOR r7, r7, r8
+    ADD r6, r6, r7
+    ADDI r4, r4, 1
+    JMP slice_loop
+slice_done:
+    LA r1, total
+    AMOADD r7, r6, [r1]
+    LA r1, done
+    LI r2, 1
+    AMOADD r7, r2, [r1]
+    RET
+
+.data
+.align 8
+total:  .dword 0
+done:   .dword 0
+ncores: .dword 0
+msg:    .asciz "somme parallele = "

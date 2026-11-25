@@ -12,6 +12,17 @@ target_compile_features(ps5v_core PUBLIC cxx_std_20)
 target_link_libraries(ps5v_core PUBLIC Threads::Threads)
 ps5v_set_warnings(ps5v_core)
 
+# --- host: CPU topology, thread tuning, host memory (large pages, locking) ---------------
+add_library(ps5v_host STATIC
+    host/CpuTopology.cpp
+    host/ThreadTuning.cpp
+    host/HostMemory.cpp)
+target_link_libraries(ps5v_host PUBLIC ps5v_core)
+if(WIN32)
+    target_link_libraries(ps5v_host PRIVATE advapi32)
+endif()
+ps5v_set_warnings(ps5v_host)
+
 # --- emulator: experimental machine (memory, CPU, interrupts, scheduler, devices) -------
 add_library(ps5v_emulator STATIC
     emulator/memory/GuestMemory.cpp
@@ -27,11 +38,16 @@ add_library(ps5v_emulator STATIC
     emulator/system/ExecutionController.cpp
     emulator/diagnostics/HostMetrics.cpp
     emulator/diagnostics/MachineReport.cpp)
-target_link_libraries(ps5v_emulator PUBLIC ps5v_core)
+target_link_libraries(ps5v_emulator PUBLIC ps5v_core ps5v_host)
 if(WIN32)
     target_link_libraries(ps5v_emulator PRIVATE psapi winmm)
 endif()
 ps5v_set_warnings(ps5v_emulator)
+
+# --- hardware profile: recommended settings for this PC (needs the emulator for calibration)
+add_library(ps5v_profile STATIC host/HardwareProfile.cpp)
+target_link_libraries(ps5v_profile PUBLIC ps5v_emulator ps5v_graphics_base)
+ps5v_set_warnings(ps5v_profile)
 
 # --- compatibility: feature inventory, file identification --------------------------
 add_library(ps5v_compat STATIC
@@ -68,7 +84,7 @@ ps5v_set_warnings(ps5v_graphics_base)
 # --- command-line tool ---------------------------------------------------------------------
 if(PS5V_BUILD_CLI)
     add_executable(ps5v-cli app/main_cli.cpp)
-    target_link_libraries(ps5v-cli PRIVATE ps5v_storage ps5v_graphics_base ps5v_input)
+    target_link_libraries(ps5v-cli PRIVATE ps5v_storage ps5v_graphics_base ps5v_input ps5v_profile)
     target_compile_definitions(ps5v-cli PRIVATE PS5V_HAS_SDL3=${PS5V_SDL3_DEF})
     ps5v_set_warnings(ps5v-cli)
     ps5v_copy_homebrew(ps5v-cli)

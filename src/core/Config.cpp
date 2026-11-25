@@ -219,12 +219,27 @@ std::vector<std::string> validateConfig(EmulatorConfig& c) {
     clampField<uint32_t>(c.traceDepth, 16, 65'536, "cpu.trace_depth", m);
     clampField<uint32_t>(c.refreshRateHz, 1, 240, "video.refresh_rate_hz", m);
     clampField<uint32_t>(c.stickDeadzonePercent, 0, 50, "input.stick_deadzone_percent", m);
+    clampField<uint32_t>(c.guestCores, 1, 8, "cpu.cores", m);
+    clampField<uint32_t>(c.smpQuantum, 1'000, 1'000'000, "cpu.smp_quantum", m);
+    if (c.threadPriority != "normal" && c.threadPriority != "above_normal" && c.threadPriority != "high") {
+        m.push_back(std::format("host.thread_priority = '{}' inconnu, corrige en above_normal", c.threadPriority));
+        c.threadPriority = "above_normal";
+    }
+    if (c.gpuDevice.empty()) c.gpuDevice = "auto";
     return m;
 }
 
 EmulatorConfig configFromIni(const IniDocument& ini, std::vector<std::string>& warnings) {
     EmulatorConfig c;
     readUnsigned(ini, "memory", "ram_size_mib", c.ramSizeMiB, warnings);
+    readBool(ini, "memory", "large_pages", c.largePages, warnings);
+    readBool(ini, "memory", "lock", c.lockGuestMemory, warnings);
+    readUnsigned(ini, "cpu", "cores", c.guestCores, warnings);
+    readUnsigned(ini, "cpu", "smp_quantum", c.smpQuantum, warnings);
+    if (auto raw = ini.get("host", "thread_priority")) c.threadPriority = toLower(trim(*raw));
+    readBool(ini, "host", "disable_power_throttling", c.disablePowerThrottling, warnings);
+    readBool(ini, "host", "pin_threads", c.pinThreads, warnings);
+    if (auto raw = ini.get("video", "gpu_device")) c.gpuDevice = std::string(trim(*raw));
     readUnsigned(ini, "cpu", "frequency_hz", c.cpuFrequencyHz, warnings);
     readBool(ini, "cpu", "instruction_trace", c.instructionTrace, warnings);
     readUnsigned(ini, "cpu", "trace_depth", c.traceDepth, warnings);
@@ -256,12 +271,20 @@ EmulatorConfig configFromIni(const IniDocument& ini, std::vector<std::string>& w
 IniDocument configToIni(const EmulatorConfig& c) {
     IniDocument ini;
     ini.set("memory", "ram_size_mib", std::to_string(c.ramSizeMiB));
+    ini.set("memory", "large_pages", c.largePages ? "true" : "false");
+    ini.set("memory", "lock", c.lockGuestMemory ? "true" : "false");
     ini.set("cpu", "frequency_hz", std::to_string(c.cpuFrequencyHz));
     ini.set("cpu", "instruction_trace", c.instructionTrace ? "true" : "false");
     ini.set("cpu", "trace_depth", std::to_string(c.traceDepth));
     ini.set("cpu", "random_seed", std::format("0x{:X}", c.randomSeed));
+    ini.set("cpu", "cores", std::to_string(c.guestCores));
+    ini.set("cpu", "smp_quantum", std::to_string(c.smpQuantum));
+    ini.set("host", "thread_priority", c.threadPriority);
+    ini.set("host", "disable_power_throttling", c.disablePowerThrottling ? "true" : "false");
+    ini.set("host", "pin_threads", c.pinThreads ? "true" : "false");
     ini.set("video", "refresh_rate_hz", std::to_string(c.refreshRateHz));
     ini.set("video", "backend", std::string(toString(c.renderBackend)));
+    ini.set("video", "gpu_device", c.gpuDevice);
     ini.set("input", "keyboard_as_gamepad", c.keyboardAsGamepad ? "true" : "false");
     ini.set("input", "stick_deadzone_percent", std::to_string(c.stickDeadzonePercent));
     ini.set("logging", "level", toLower(toString(c.logLevel)));

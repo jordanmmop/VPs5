@@ -66,30 +66,43 @@ Expectations parseExpectations(const fs::path& file) {
     return e;
 }
 
-std::vector<std::string> homebrewPrograms() {
+struct HomebrewCase {
+    std::string file;
+    unsigned cores;  // every program must also work on a multi-core machine
+};
+
+std::vector<HomebrewCase> homebrewCases() {
     std::vector<std::string> names;
     for (const auto& entry : fs::directory_iterator(PS5V_HOMEBREW_DIR)) {
         if (entry.path().extension() == ".pvxasm") names.push_back(entry.path().filename().string());
     }
     std::sort(names.begin(), names.end());
-    return names;
+    std::vector<HomebrewCase> cases;
+    for (const auto& n : names) {
+        cases.push_back({n, 1});
+        cases.push_back({n, 4});
+    }
+    return cases;
 }
 
-class HomebrewTest : public ::testing::TestWithParam<std::string> {};
+class HomebrewTest : public ::testing::TestWithParam<HomebrewCase> {};
 
 }  // namespace
 
 TEST_P(HomebrewTest, MeetsItsExpectations) {
-    const fs::path file = fs::path(PS5V_HOMEBREW_DIR) / GetParam();
+    const fs::path file = fs::path(PS5V_HOMEBREW_DIR) / GetParam().file;
     const Expectations expect = parseExpectations(file);
     ASSERT_TRUE(expect.exitCode || expect.faultVector || expect.minFrames)
-        << GetParam() << " ne declare aucune attente (@expect-exit / @expect-fault / @expect-frames)";
+        << GetParam().file << " ne declare aucune attente (@expect-exit / @expect-fault / @expect-frames)";
 
     auto image = storage::loadProgramFile(file);
     ASSERT_TRUE(image) << image.error();
     EXPECT_FALSE(image.value().title.empty()) << "chaque programme de test doit avoir un .title";
 
-    Machine machine(MachineConfig{});
+    MachineConfig config;
+    config.cores = GetParam().cores;
+    config.parallel = config.cores > 1;
+    Machine machine(config);
     ASSERT_EQ(machine.load(image.value()), "");
     const RunResult result = machine.run(expect.maxCycles);
 
@@ -110,9 +123,10 @@ TEST_P(HomebrewTest, MeetsItsExpectations) {
     }
 }
 
-INSTANTIATE_TEST_SUITE_P(Programs, HomebrewTest, ::testing::ValuesIn(homebrewPrograms()),
-                         [](const ::testing::TestParamInfo<std::string>& param) {
-                             std::string name = fs::path(param.param).stem().string();
+INSTANTIATE_TEST_SUITE_P(Programs, HomebrewTest, ::testing::ValuesIn(homebrewCases()),
+                         [](const ::testing::TestParamInfo<HomebrewCase>& param) {
+                             std::string name = fs::path(param.param.file).stem().string() + "_" +
+                                                std::to_string(param.param.cores) + "coeurs";
                              for (char& c : name) {
                                  if (!std::isalnum(static_cast<unsigned char>(c))) c = '_';
                              }

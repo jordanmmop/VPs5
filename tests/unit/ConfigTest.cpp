@@ -107,3 +107,31 @@ TEST(EmulatorConfigTest, MissingFileGivesDefaults) {
     EXPECT_FALSE(r.fileFound);
     EXPECT_EQ(r.config.ramSizeMiB, EmulatorConfig{}.ramSizeMiB);
 }
+
+TEST(EmulatorConfigTest, HardwareFieldsRoundTripAndAreValidated) {
+    EmulatorConfig c;
+    c.guestCores = 6;
+    c.threadPriority = "high";
+    c.pinThreads = true;
+    c.largePages = false;
+    c.lockGuestMemory = true;
+    c.gpuDevice = "NVIDIA GeForce RTX 4070";
+    std::vector<std::string> warnings;
+    const EmulatorConfig back = configFromIni(configToIni(c), warnings);
+    EXPECT_TRUE(warnings.empty());
+    EXPECT_EQ(back.guestCores, 6U);
+    EXPECT_EQ(back.threadPriority, "high");
+    EXPECT_TRUE(back.pinThreads);
+    EXPECT_FALSE(back.largePages);
+    EXPECT_TRUE(back.lockGuestMemory);
+    EXPECT_EQ(back.gpuDevice, "NVIDIA GeForce RTX 4070");
+
+    EmulatorConfig bad;
+    bad.guestCores = 64;
+    bad.threadPriority = "realtime";
+    bad.smpQuantum = 10;
+    EXPECT_EQ(validateConfig(bad).size(), 3U);
+    EXPECT_EQ(bad.guestCores, 8U);
+    EXPECT_EQ(bad.threadPriority, "above_normal");
+    EXPECT_EQ(bad.smpQuantum, 1000U);
+}

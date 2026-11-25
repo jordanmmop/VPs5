@@ -1,4 +1,4 @@
-# Limitations actuelles (v0.1.0)
+# Limitations actuelles (v0.2.0)
 
 ## Ce que PS5 Virtual ne fait pas
 - **Aucun logiciel PS5 ne peut être exécuté.** Il n'y a ni processeur x86-64, ni chargeur d'exécutables,
@@ -19,12 +19,16 @@
 | Exécution des binaires Windows sous Wine | **impossible** : Wine 9.0 plante sur un simple « hello world » dans l'environnement de développement |
 | Compilation **MSVC 2022** + Qt 6.8 et exécution sous Windows 10/11 | **non vérifiée** : le workflow `.github/workflows/ci.yml` est prêt, mais les exécutions GitHub Actions de ce dépôt échouent au démarrage (`startup_failure`, aucun job créé, y compris avec uniquement des actions officielles GitHub) — à vérifier dans *Settings → Actions → General* et la facturation du compte |
 | Rendu Vulkan sur un GPU réel (NVIDIA / AMD / Intel) | non testé |
+| Multi-cœurs invité en parallèle (jusqu'à 8 threads hôte) | fait sous Linux : 141 tests, répétitions sans échec, accélération mesurée ×2,5 sur 3 cœurs |
+| Réglages Windows des threads, topologie hybride, pages larges, choix du GPU sur PC à plusieurs GPU | **compilés uniquement** (MinGW) ; non exécutés sur Windows |
 | Manettes physiques Xbox / DualSense | non testées (SDL3 initialisé, aucune manette disponible) |
 
 ## Limites techniques connues
 - Espace d'adressage invité limité à 32 bits (suffisant pour PVX-1 ; à étendre pour x86-64).
-- Interpréteur simple (`switch`) : ~18 MIPS en Debug et ~86 MIPS en Release mesurés sur le Xeon
-  2,1 GHz de développement (`ps5v-cli bench`).
+- Interpréteur simple (`switch`) : ~127 MIPS par cœur invité en Release sur le Xeon 2,1 GHz de
+  développement, ~330 MIPS au total sur 4 cœurs (`ps5v-cli bench --cores 4`).
+- Les cœurs invités se synchronisent par quanta (10 000 cycles par défaut) : temps des périphériques
+  approximé à cette précision pour les cœurs secondaires, interruptions livrées au cœur 0 uniquement.
 - Une seule manette invitée (la première détectée) ; pas de pavé tactile, gyroscope ni gâchettes adaptatives.
 - Framebuffer invité fixe 320×180 ; résolution et formats non configurables.
 - `QVulkanWindow::grab()` (relecture de la chaîne d'échange) inverse R et B sur certaines versions de Qt :

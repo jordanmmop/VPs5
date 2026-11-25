@@ -4,7 +4,8 @@
 
 namespace ps5v::gfx {
 
-RenderView* createRenderView(RenderBackendChoice choice, QWidget* parent, QString* fallbackReason) {
+RenderView* createRenderView(RenderBackendChoice choice, QWidget* parent, QString* fallbackReason,
+                             const QString& /*preferredGpu*/) {
     if (choice == RenderBackendChoice::Vulkan) {
         logWarning("Rendu", "Vulkan demande mais PS5 Virtual a ete compile sans Vulkan");
         if (fallbackReason) *fallbackReason = QStringLiteral("compile sans Vulkan (PS5V_WITH_VULKAN=OFF)");

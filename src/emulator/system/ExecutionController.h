@@ -19,6 +19,15 @@ namespace ps5v::emu {
 enum class RunMode : uint8_t { Stopped, Running, Paused };
 std::string_view toString(RunMode mode);
 
+// Per guest core, measured over the last ~0.5 s.
+struct CoreSnapshot {
+    CpuState state = CpuState::Parked;
+    uint64_t pc = 0;
+    uint64_t instructions = 0;
+    double instructionsPerSecond = 0.0;
+    double hostLoad = 0.0;  // fraction of wall time its host thread spent executing guest code
+};
+
 // Copy of the machine state for the UI (taken under the machine lock).
 struct MachineSnapshot {
     RunMode mode = RunMode::Stopped;
@@ -46,6 +55,9 @@ struct MachineSnapshot {
     uint64_t targetFrequencyHz = 0;  // 0 = unthrottled
     // Fraction of host time the emulation thread spent executing guest code.
     double emulationLoad = 0.0;
+    std::vector<CoreSnapshot> cores;            // one entry per guest core
+    bool parallel = false;                      // cores run on separate host threads
+    std::vector<std::string> threadReports;     // how each emulation thread was tuned
 };
 
 // Runs a Machine on a dedicated thread, paced to a target guest frequency.
@@ -55,7 +67,10 @@ struct MachineSnapshot {
 // runs slower (no catch-up storm: the time reference is reset after 100 ms of lag).
 class ExecutionController {
 public:
-    explicit ExecutionController(const MachineConfig& config);
+    // `coordinatorSetup` runs on the emulation thread (core 0) when it starts
+    // and after each reconfigure(); its return value is the core-0 report line.
+    explicit ExecutionController(const MachineConfig& config,
+                                 std::function<std::string()> coordinatorSetup = nullptr);
     ~ExecutionController();
     ExecutionController(const ExecutionController&) = delete;
     ExecutionController& operator=(const ExecutionController&) = delete;
@@ -99,11 +114,16 @@ private:
     std::atomic<bool> quit_{false};
     std::atomic<uint64_t> targetHz_{20'000'000};
     std::function<void(StopReason)> stopCallback_;
+    std::function<std::string()> coordinatorSetup_;
+    std::atomic<bool> retune_{true};
+    std::string coordinatorReport_;  // guarded by machineMutex_
 
     // Measurements (written by the emulation thread, read under machineMutex_).
     double measuredCps_ = 0.0;
     double measuredIps_ = 0.0;
     double load_ = 0.0;
+    std::vector<double> coreIps_;
+    std::vector<double> coreLoad_;
 };
 
 }  // namespace ps5v::emu

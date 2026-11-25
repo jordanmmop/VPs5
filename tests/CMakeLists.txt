@@ -1,6 +1,6 @@
 include(GoogleTest)
 
-set(PS5V_TEST_LIBS ps5v_storage ps5v_graphics_base ps5v_input GTest::gtest_main)
+set(PS5V_TEST_LIBS ps5v_storage ps5v_graphics_base ps5v_input ps5v_profile GTest::gtest_main)
 
 # --- Unit tests: one component at a time ---------------------------------------------
 add_executable(ps5v_unit_tests
@@ -15,7 +15,9 @@ add_executable(ps5v_unit_tests
     unit/ProgramImageTest.cpp
     unit/CompatibilityTest.cpp
     unit/HostAndGraphicsTest.cpp
-    unit/GamepadTest.cpp)
+    unit/GamepadTest.cpp
+    unit/HostTest.cpp
+    unit/HardwareProfileTest.cpp)
 target_include_directories(ps5v_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/unit)
 target_link_libraries(ps5v_unit_tests PRIVATE ${PS5V_TEST_LIBS})
 ps5v_set_warnings(ps5v_unit_tests)
@@ -25,7 +27,8 @@ gtest_discover_tests(ps5v_unit_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS u
 add_executable(ps5v_integration_tests
     integration/MachineTest.cpp
     integration/ExecutionControllerTest.cpp
-    integration/ProgramLibraryTest.cpp)
+    integration/ProgramLibraryTest.cpp
+    integration/SmpTest.cpp)
 target_include_directories(ps5v_integration_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/unit)
 target_link_libraries(ps5v_integration_tests PRIVATE ${PS5V_TEST_LIBS})
 target_compile_definitions(ps5v_integration_tests PRIVATE

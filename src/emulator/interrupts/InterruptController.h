@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <string_view>
 
@@ -31,12 +32,12 @@ public:
     void reset();
     void raise(unsigned line);
     void raise(Irq irq) { raise(static_cast<unsigned>(irq)); }
-    void acknowledge(uint32_t lines) { pending_ &= ~lines; }
-    void setMask(uint32_t mask) { mask_ = mask & 0xFFFF; }
+    void acknowledge(uint32_t lines) { pending_.fetch_and(~lines, std::memory_order_relaxed); }
+    void setMask(uint32_t mask) { mask_.store(mask & 0xFFFF, std::memory_order_relaxed); }
 
-    [[nodiscard]] uint32_t pending() const { return pending_; }
-    [[nodiscard]] uint32_t mask() const { return mask_; }
-    [[nodiscard]] bool hasDeliverable() const { return (pending_ & mask_) != 0; }
+    [[nodiscard]] uint32_t pending() const { return pending_.load(std::memory_order_relaxed); }
+    [[nodiscard]] uint32_t mask() const { return mask_.load(std::memory_order_relaxed); }
+    [[nodiscard]] bool hasDeliverable() const { return (pending() & mask()) != 0; }
     // Lowest pending+enabled line, or -1.
     [[nodiscard]] int nextLine() const;
     [[nodiscard]] uint64_t raisedCount(unsigned line) const { return line < kIrqLineCount ? perLine_[line] : 0; }
@@ -47,8 +48,10 @@ public:
     void mmioWrite(uint64_t offset, uint64_t value, unsigned size) override;
 
 private:
-    uint32_t pending_ = 0;
-    uint32_t mask_ = 0;
+    // Atomic: with a multi-core guest, another core may write MASK/ACK while
+    // core 0 polls for deliverable interrupts.
+    std::atomic<uint32_t> pending_{0};
+    std::atomic<uint32_t> mask_{0};
     uint64_t totalRaised_ = 0;
     std::array<uint64_t, kIrqLineCount> perLine_{};
 };

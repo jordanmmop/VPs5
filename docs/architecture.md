@@ -80,6 +80,15 @@ l'horloge hôte ; en cas de retard > 100 ms la référence est réinitialisée (
 L'UI lit des instantanés (`MachineSnapshot`) sous verrou. Mesures sur fenêtres de 0,5 s : cycles/s,
 instructions/s, charge du thread. Sous Windows, `timeBeginPeriod(1)` est utilisé pendant l'exécution.
 
+### Multi-cœurs et matériel hôte (`system/Machine`, `host`)
+1 à 8 cœurs PVX-1 partagent la mémoire. Ils avancent par quanta (10 000 cycles par défaut, ou jusqu'au
+prochain événement) ; entre deux quanta, le coordinateur (thread du cœur 0) traite les événements, les
+demandes SMP et les conditions d'arrêt. En mode parallèle, les cœurs 1..n-1 tournent sur des threads
+dédiés synchronisés par une barrière à attente active (`SpinBarrier`). Les accès MMIO sont sérialisés,
+l'état du contrôleur d'interruptions est atomique, les fautes mémoire sont mémorisées par thread.
+Le module `host` fournit la topologie CPU, le réglage des threads et l'allocation de la RAM invitée ;
+`HardwareProfile` dérive les réglages recommandés d'une mesure réelle. Voir [hardware.md](hardware.md).
+
 ### Rendu (`graphics`, `graphics/qt`)
 - Le contrôleur vidéo copie le framebuffer invité (320×180, mots `0xAARRGGBB`) à chaque VSync.
 - `VulkanRenderView` : `QVulkanWindow` + rendu d'un triangle plein écran ; texture `B8G8R8A8` mise à jour

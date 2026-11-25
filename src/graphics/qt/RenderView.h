@@ -42,6 +42,8 @@ public:
 
 // Creates the requested backend. With Auto or Vulkan, falls back to the
 // software view if Vulkan is unavailable and explains why in `fallbackReason`.
-RenderView* createRenderView(RenderBackendChoice choice, QWidget* parent, QString* fallbackReason);
+// `preferredGpu` is a Vulkan device name, or "auto" for the best discrete GPU.
+RenderView* createRenderView(RenderBackendChoice choice, QWidget* parent, QString* fallbackReason,
+                             const QString& preferredGpu = QStringLiteral("auto"));
 
 }  // namespace ps5v::gfx

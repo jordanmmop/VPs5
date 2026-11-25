@@ -30,6 +30,7 @@ enum ControlRegister : uint8_t {
     CR_CAUSE = 2,       // last exception/interrupt vector
     CR_FAULT_ADDR = 3,  // faulting data address (memory faults)
     CR_EPC = 4,         // PC of the instruction that raised the last exception
+    CR_CORE_ID = 5,     // read-only: index of the executing core (0 = boot core)
 };
 inline constexpr uint64_t kStatusIE = 1;
 
@@ -58,6 +59,7 @@ enum class Format : uint8_t {
     Imm16,    // SYSCALL n
     CrWrite,  // MTCR crN, rs                     (A = cr, B = rs)
     CrRead,   // MFCR rd, crN                     (A = rd, B = cr)
+    Atomic,   // AMOADD rd, rv, [rb]              (A = rd, B = base, C = value), 64-bit, aligned
 };
 
 namespace op {
@@ -74,6 +76,8 @@ inline constexpr uint8_t ST8 = 0x48, ST16 = 0x49, ST32 = 0x4A, ST64 = 0x4B;
 inline constexpr uint8_t BEQ = 0x50, BNE = 0x51, BLT = 0x52, BGE = 0x53, BLTU = 0x54, BGEU = 0x55;
 inline constexpr uint8_t JMP = 0x58, CALL = 0x59, JR = 0x5A, CALLR = 0x5B;
 inline constexpr uint8_t PUSH = 0x60, POP = 0x61;
+// Multi-core synchronisation (aligned 64-bit, sequentially consistent).
+inline constexpr uint8_t AMOADD = 0x62, AMOSWAP = 0x63, CAS = 0x64, FENCE = 0x65, PAUSE = 0x66;
 }  // namespace op
 
 struct OpInfo {

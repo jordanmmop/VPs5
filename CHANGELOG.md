@@ -2,6 +2,33 @@
 
 Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable).
 
+## [0.2.0] — 2026-11-25 — exploitation du matériel du PC
+
+### Ajouté
+- **Machine invitée multi-cœurs** : 1 à 8 cœurs PVX-1, contrôleur SMP (démarrage des cœurs secondaires,
+  réveil), registre `CR_CORE_ID`, instructions `AMOADD`, `AMOSWAP`, `CAS`, `FENCE`, `PAUSE`, exécution
+  par quanta synchronisés ; mode parallèle (un thread hôte par cœur) et mode séquentiel déterministe.
+- **Barrière de synchronisation « attente active puis blocage »** : accélération mesurée ×2,5 sur 3 cœurs
+  (×1,5 avec la barrière standard).
+- **Module `host`** : topologie du processeur (cœurs physiques, logiques, performants / économes),
+  réglage des threads (nom, priorité, sortie du mode économie d'énergie, cœur préféré / affinité),
+  allocation de la RAM invitée par le système (pages larges, verrouillage, libération des pages inutilisées).
+- **Profil matériel automatique** mesuré au premier lancement et sur demande ; page **Matériel** (cœurs
+  invités en direct, réglages appliqués, GPU) ; section *Matériel de ce PC* dans la configuration.
+- **GPU** : choix par nom ou automatique (dédié, puis mémoire dédiée) ; demande du GPU haute performance
+  sur les portables NVIDIA Optimus / AMD PowerXpress.
+- `ps5v-cli run --cores N [--sequential]`, `ps5v-cli bench --cores N [--quantum N]`, topologie et profil
+  recommandé dans `ps5v-cli sysinfo`.
+- Programmes `smp_parallel_sum` et `smp_render_demo` ; chaque programme homebrew est testé sur 1 et 4 cœurs.
+- 141 tests (35 nouveaux).
+
+### Corrigé
+- La remise à zéro de la RAM invitée touchait toutes les pages (mémoire résidente inutile) : les pages
+  sont désormais rendues au système.
+
+### Non vérifié
+- Exécution des réglages Windows (compilés par compilation croisée uniquement), PC à plusieurs GPU.
+
 ## [0.1.0] — 2026-11-25
 
 ### Ajouté

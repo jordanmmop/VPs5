@@ -25,7 +25,12 @@
 #include "emulator/diagnostics/HostMetrics.h"
 #include "emulator/diagnostics/MachineReport.h"
 #include "emulator/system/Machine.h"
+#include "emulator/system/Abi.h"
 #include "graphics/VulkanProbe.h"
+#include "host/CpuTopology.h"
+#include "host/HardwareProfile.h"
+#include "host/HostMemory.h"
+#include "host/ThreadTuning.h"
 #include "input/Gamepad.h"
 #include "ps5v/BuildInfo.h"
 #include "storage/ProgramLibrary.h"
@@ -53,12 +58,14 @@ void printUsage() {
         "      --hz N           horloge invitee en Hz (defaut 20000000)\n"
         "      --ram MIO        RAM invitee en Mio (defaut 16)\n"
         "      --trace N        conserve les N dernieres instructions (rapport en cas de faute)\n"
+        "      --cores N        coeurs invites (1..8), executes en parallele sur des threads hote\n"
+        "      --sequential     coeurs executes a tour de role sur un seul thread (deterministe)\n"
         "      --quiet          n'affiche pas la sortie console de l'invite\n"
         "      --report         affiche l'etat complet de la machine a la fin\n"
         "  ps5v-cli asm <source.pvxasm> -o <sortie.pvx>      assemble un programme\n"
         "  ps5v-cli disasm <fichier.pvx|.pvxasm>             desassemble le segment executable\n"
         "  ps5v-cli probe <fichier>                          identifie un fichier (sans l'executer)\n"
-        "  ps5v-cli bench [--cycles N]                       mesure la vitesse de l'interpreteur PVX-1\n"
+        "  ps5v-cli bench [--cycles N] [--cores N] [--quantum N]  vitesse mesuree, 1 coeur puis N coeurs en parallele\n"
         "  ps5v-cli sysinfo                                  informations sur l'hote (CPU, RAM, Vulkan, manettes)\n"
         "  ps5v-cli features                                 etat reel des fonctionnalites\n"
         "  ps5v-cli version\n\n"
@@ -138,6 +145,12 @@ int cmdRun(const Args& args) {
         if (!n || *n == 0 || *n > 1024) return std::cerr << "--ram invalide (1..1024)\n", kExitUsage;
         config.ramSize = *n * 1024 * 1024;
     }
+    if (auto v = args.option("--cores")) {
+        auto n = parseNumber(*v);
+        if (!n || *n == 0 || *n > emu::abi::kMaxCores) return std::cerr << "--cores invalide (1..8)\n", kExitUsage;
+        config.cores = static_cast<unsigned>(*n);
+        config.parallel = config.cores > 1 && !args.flag("--sequential");
+    }
     if (auto v = args.option("--trace")) {
         auto n = parseNumber(*v);
         if (!n || *n > 65536) return std::cerr << "--trace invalide (0..65536)\n", kExitUsage;
@@ -182,13 +195,18 @@ int cmdRun(const Args& args) {
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 
     const emu::Cpu& cpu = machine->cpu();
+    uint64_t instructions = 0;
+    for (const auto& core : machine->coreStats()) instructions += core.instructions;
     std::cerr << std::format(
-        "\n[ps5v] arret : {} | cycles invites {} (dont {} inactifs) | instructions {} | temps hote {:.3f} s | "
-        "{:.2f} MIPS\n",
-        emu::toString(result.reason == emu::StopReason::BudgetExhausted ? emu::StopReason::BudgetExhausted
-                                                                         : result.reason),
-        cpu.cycles(), cpu.idleCycles(), cpu.instructionsRetired(), seconds,
-        seconds > 0 ? static_cast<double>(cpu.instructionsRetired()) / seconds / 1e6 : 0.0);
+        "\n[ps5v] arret : {} | cycles invites {} (dont {} inactifs, coeur 0) | instructions {} ({} coeur(s){}) | "
+        "temps hote {:.3f} s | {:.2f} MIPS\n",
+        emu::toString(result.reason), cpu.cycles(), cpu.idleCycles(), instructions, config.cores,
+        config.parallel ? ", en parallele" : "", seconds,
+        seconds > 0 ? static_cast<double>(instructions) / seconds / 1e6 : 0.0);
+    if (result.reason == emu::StopReason::Faulted && machine->stopCore() != 0) {
+        std::cerr << std::format("[ps5v] faute sur le coeur {} : {}\n", machine->stopCore(),
+                                 machine->cpu(machine->stopCore()).fault().description);
+    }
 
     if (args.flag("--report") || result.reason == emu::StopReason::Faulted) {
         std::cerr << diag::describeMachine(*machine);
@@ -250,6 +268,72 @@ int cmdProbe(const Args& args) {
     return r.runnable ? kExitOk : kExitLoad;
 }
 
+// Mixed ALU / memory / branch loop on every guest core (never terminates).
+// Core 0 starts the secondary cores; each core works on its own cache line.
+constexpr const char* kBenchSource = R"(
+    .title "bench"
+    _start: LA r1, SYSINFO_CORE_COUNT
+            LD64 r10, [r1]
+            LI r2, 1
+    start:  BGE r2, r10, go
+            LA r3, SMP_START_PC
+            LA r4, go
+            ST64 r4, [r3]
+            LA r4, SYSINFO_RAM_SIZE
+            LD64 r4, [r4]
+            SHLI r5, r2, 16
+            SUB r4, r4, r5
+            LA r3, SMP_START_SP
+            ST64 r4, [r3]
+            LA r3, SMP_START
+            ST64 r2, [r3]
+            ADDI r2, r2, 1
+            JMP start
+    go:     MFCR r9, cr5
+            SHLI r9, r9, 6
+            LA r1, buffer
+            ADD r1, r1, r9
+            LI r0, 0
+            LI r2, 0
+            LI r3, 1
+    loop:   ADD r2, r2, r3
+            XOR r4, r2, r3
+            SHLI r5, r4, 3
+            ST64 r5, [r1+0]
+            LD64 r6, [r1+0]
+            ADDI r3, r3, 1
+            ANDI r7, r3, 255
+            BNE r7, r0, loop
+            LI r3, 1
+            JMP loop
+    .data
+    .align 64
+    buffer: .space 64 * MAX_CORES
+)";
+
+struct BenchResult {
+    double seconds = 0;
+    uint64_t instructions = 0;
+};
+
+BenchResult runBench(unsigned cores, uint64_t cycles, uint64_t quantum, const host::EmulationThreadPolicy& policy) {
+    const auto asmResult = emu::pvx::assemble(kBenchSource);
+    emu::MachineConfig cfg;
+    cfg.cores = cores;
+    cfg.smpQuantum = quantum;
+    cfg.parallel = cores > 1;
+    cfg.workerThreadSetup = [policy](unsigned core) { return host::tuneEmulationThread(core, policy); };
+    emu::Machine machine(cfg);
+    machine.load(asmResult.image);
+    host::tuneEmulationThread(0, policy);
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto r = machine.run(cycles);
+    BenchResult b;
+    b.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    b.instructions = r.instructions;
+    return b;
+}
+
 int cmdBench(const Args& args) {
     uint64_t cycles = 200'000'000;
     if (auto v = args.option("--cycles")) {
@@ -257,38 +341,35 @@ int cmdBench(const Args& args) {
         if (!n || *n == 0) return std::cerr << "--cycles invalide\n", kExitUsage;
         cycles = *n;
     }
-    // Mixed ALU / memory / branch loop, never terminates on its own.
-    const char* source = R"(
-        .title "bench"
-        _start: LA r1, buffer
-                LI r2, 0
-                LI r3, 1
-        loop:   ADD r2, r2, r3
-                XOR r4, r2, r3
-                SHLI r5, r4, 3
-                ST64 r5, [r1+0]
-                LD64 r6, [r1+0]
-                ADDI r3, r3, 1
-                ANDI r7, r3, 255
-                BNE r7, r0, loop
-                LI r3, 1
-                JMP loop
-        .data
-        buffer: .dword 0
-    )";
-    const auto asmResult = emu::pvx::assemble(source);
-    if (!asmResult.ok()) return std::cerr << asmResult.errorReport("bench"), kExitLoad;
-    emu::Machine machine(emu::MachineConfig{});
-    if (auto err = machine.load(asmResult.image); !err.empty()) return std::cerr << err << '\n', kExitLoad;
-    const auto t0 = std::chrono::steady_clock::now();
-    machine.run(cycles);
-    const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    const auto instr = machine.cpu().instructionsRetired();
-    std::cout << std::format(
-        "Interpreteur PVX-1 : {} instructions / {} cycles invites en {:.3f} s\n"
-        "  => {:.1f} MIPS, {:.1f} millions de cycles invites par seconde (hote : {})\n",
-        instr, machine.cycles(), s, static_cast<double>(instr) / s / 1e6, static_cast<double>(machine.cycles()) / s / 1e6,
-        diag::queryHostSystemInfo().cpuBrand);
+    const host::CpuTopology topo = host::queryCpuTopology();
+    unsigned cores = std::min<unsigned>(emu::abi::kMaxCores, std::max(1U, topo.performanceCores > 1 ? topo.performanceCores - 1 : 1));
+    if (auto v = args.option("--cores")) {
+        auto n = parseNumber(*v);
+        if (!n || *n == 0 || *n > emu::abi::kMaxCores) return std::cerr << "--cores invalide (1..8)\n", kExitUsage;
+        cores = static_cast<unsigned>(*n);
+    }
+    uint64_t quantum = emu::MachineConfig{}.smpQuantum;
+    if (auto v = args.option("--quantum")) {
+        auto n = parseNumber(*v);
+        if (!n || *n < 100) return std::cerr << "--quantum invalide (>= 100)\n", kExitUsage;
+        quantum = *n;
+    }
+    host::EmulationThreadPolicy policy;
+    policy.processors = host::preferredProcessors(topo, cores);
+
+    std::cout << std::format("Hote : {} - {} coeurs physiques / {} logiques{}\n", diag::queryHostSystemInfo().cpuBrand,
+                             topo.physicalCores, topo.logicalProcessors,
+                             topo.hybrid ? std::format(" (hybride : {} P + {} E)", topo.performanceCores, topo.efficiencyCores) : "");
+    const BenchResult one = runBench(1, cycles, quantum, policy);
+    const double mipsOne = static_cast<double>(one.instructions) / one.seconds / 1e6;
+    std::cout << std::format("  1 coeur invite   : {:>8.1f} MIPS ({} instructions en {:.3f} s)\n", mipsOne, one.instructions,
+                             one.seconds);
+    if (cores > 1) {
+        const BenchResult many = runBench(cores, cycles, quantum, policy);
+        const double mips = static_cast<double>(many.instructions) / many.seconds / 1e6;
+        std::cout << std::format("  {} coeurs invites : {:>8.1f} MIPS au total ({} threads hote en parallele) -> acceleration x{:.2f}\n",
+                                 cores, mips, cores, mips / mipsOne);
+    }
     return kExitOk;
 }
 
@@ -308,6 +389,13 @@ int cmdSysinfo() {
                                                          : "manquantes : " + missingText);
     std::cout << std::format("Memoire       : {} au total, {} disponible\n", diag::formatBytes(h.totalPhysicalMemory),
                              diag::formatBytes(h.availablePhysicalMemory));
+    const host::CpuTopology topo = host::queryCpuTopology();
+    std::cout << std::format("Topologie     : {} coeurs physiques, {} logiques{}{} [{}]\n", topo.physicalCores,
+                             topo.logicalProcessors, topo.smt ? ", SMT" : "",
+                             topo.hybrid ? std::format(", hybride {} P + {} E", topo.performanceCores, topo.efficiencyCores) : "",
+                             topo.source);
+    const host::LargePageSupport lp = host::queryLargePageSupport();
+    std::cout << std::format("Pages larges  : {} ({} Kio)\n", lp.reason, lp.pageSize / 1024);
 
     const gfx::VulkanProbeResult vk = gfx::probeVulkan();
     std::cout << std::format("Vulkan        : {}\n",
@@ -325,6 +413,11 @@ int cmdSysinfo() {
     if (pads->available() && pads->devices().empty()) std::cout << "  (aucune manette connectee)\n";
     std::cout << std::format("Build         : {} {} ({} {}, {})\n", build::kProjectName, build::kVersion,
                              build::kCompilerId, build::kCompilerVersion, build::kBuildType);
+
+    std::cout << "\nProfil recommande pour ce PC (mesure de l'interpreteur pendant 0,3 s) :\n";
+    const host::HardwareRecommendation rec =
+        host::recommendConfig(EmulatorConfig{}, h, topo, vk, host::measureInterpreterCyclesPerSecond(0.3));
+    for (const auto& reason : rec.reasons) std::cout << "  - " << reason << '\n';
     return kExitOk;
 }
 
@@ -354,7 +447,7 @@ int main(int argc, char** argv) {
         return kExitUsage;
     }
     const std::string_view cmd = argv[1];
-    const Args args = parseArgs(argc, argv, 2, {"--max-cycles", "--hz", "--ram", "--trace", "--cycles", "-o"});
+    const Args args = parseArgs(argc, argv, 2, {"--max-cycles", "--hz", "--ram", "--trace", "--cycles", "--cores", "--quantum", "-o"});
     int code = kExitUsage;
     if (cmd == "run") code = cmdRun(args);
     else if (cmd == "asm") code = cmdAsm(args);

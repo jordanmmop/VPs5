@@ -189,6 +189,16 @@ void DiagnosticsPage::refresh() {
                        .arg(r.base + r.size - 1, 8, 16, QLatin1Char('0'))
                        .arg(r.mmio ? QStringLiteral("MMIO") : QStringLiteral("RAM "), QString::fromStdString(r.name));
         }
+        dev += QStringLiteral("\nCœurs invités (%1%2) :\n").arg(m.coreCount()).arg(m.config().parallel && m.coreCount() > 1 ? QStringLiteral(", en parallèle") : QString());
+        const auto cores = m.coreStats();
+        for (std::size_t i = 0; i < cores.size(); ++i) {
+            dev += QStringLiteral("  cœur %1 : %2, PC=%3, %4 instructions, %5 cycles inactifs\n")
+                       .arg(i)
+                       .arg(QString::fromUtf8(emu::toString(cores[i].state).data()))
+                       .arg(cores[i].pc, 8, 16, QLatin1Char('0'))
+                       .arg(cores[i].instructions)
+                       .arg(cores[i].idleCycles);
+        }
         dev += QStringLiteral("\nContrôleur d'interruptions : en attente 0x%1, masque 0x%2, total levées %3\n")
                    .arg(m.interrupts().pending(), 4, 16, QLatin1Char('0'))
                    .arg(m.interrupts().mask(), 4, 16, QLatin1Char('0'))

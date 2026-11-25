@@ -51,6 +51,7 @@ std::string disassemble(uint32_t w, uint64_t pc) {
         case Format::Imm16: return std::format("{} {}", m, uimm16(w));
         case Format::CrWrite: return std::format("{} cr{}, {}", m, a, reg(b));
         case Format::CrRead: return std::format("{} {}, cr{}", m, reg(a), b);
+        case Format::Atomic: return std::format("{} {}, {}, [{}]", m, reg(a), reg(c), reg(b));
     }
     return std::format(".word 0x{:08X}", w);
 }

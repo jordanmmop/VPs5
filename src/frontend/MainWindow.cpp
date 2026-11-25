@@ -36,7 +36,8 @@ const QList<PageDef>& pageDefs() {
     static const QList<PageDef> defs = {
         {"dashboard", QStringLiteral("Tableau de bord")}, {"library", QStringLiteral("Bibliothèque")},
         {"display", QStringLiteral("Affichage")},         {"diagnostics", QStringLiteral("Diagnostic")},
-        {"performance", QStringLiteral("Performances")},  {"logs", QStringLiteral("Journal")},
+        {"performance", QStringLiteral("Performances")},  {"hardware", QStringLiteral("Matériel")},
+        {"logs", QStringLiteral("Journal")},
         {"controllers", QStringLiteral("Manettes")},      {"features", QStringLiteral("Fonctionnalités")},
         {"about", QStringLiteral("À propos")},
     };
@@ -92,6 +93,9 @@ MainWindow::MainWindow(const EmulatorConfig& config, MainWindowOptions options, 
     stack_->addWidget(display_);
     stack_->addWidget(diagnostics);
     stack_->addWidget(performance);
+    auto* hardware = new HardwarePage(*bridge_, host_, stack_);
+    hardware->setRenderViewProvider([this] { return display_->renderView(); });
+    stack_->addWidget(hardware);
     stack_->addWidget(new LogPage(options_.logSink, options_.logFilePath, stack_));
     stack_->addWidget(new ControllersPage(*bridge_, stack_));
     stack_->addWidget(new FeaturesPage(stack_));
@@ -102,6 +106,7 @@ MainWindow::MainWindow(const EmulatorConfig& config, MainWindowOptions options, 
     connect(nav_, &QListWidget::currentRowChanged, stack_, &QStackedWidget::setCurrentIndex);
     nav_->setCurrentRow(0);
     connect(settings, &QPushButton::clicked, this, &MainWindow::openSettings);
+    connect(hardware, &HardwarePage::profileAccepted, this, [this](const EmulatorConfig& next) { applyAndSave(next); });
     connect(display_, &DisplayPage::openSettings, this, &MainWindow::openSettings);
     connect(dashboard, &DashboardPage::openLibrary, this, [this] { showPage(QStringLiteral("library")); });
     connect(dashboard, &DashboardPage::openDisplay, this, [this] { showPage(QStringLiteral("display")); });
@@ -159,15 +164,18 @@ void MainWindow::launchDemo() {
 }
 
 void MainWindow::openSettings() {
-    SettingsDialog dialog(config_, options_.configPath, this);
+    SettingsDialog dialog(config_, options_.configPath, bridge_->topology(), this);
     if (dialog.exec() != QDialog::Accepted) return;
-    EmulatorConfig next = dialog.result();
+    applyAndSave(dialog.result());
+}
+
+void MainWindow::applyAndSave(EmulatorConfig next) {
     for (const std::string& msg : validateConfig(next)) logWarning("Config", "{}", msg);
     std::string saveError;
     if (!saveConfigFile(next, options_.configPath.toStdString(), &saveError)) {
         QMessageBox::warning(this, QStringLiteral("Enregistrement impossible"), QString::fromStdString(saveError));
     }
-    const bool backendChanged = next.renderBackend != config_.renderBackend;
+    const bool backendChanged = next.renderBackend != config_.renderBackend || next.gpuDevice != config_.gpuDevice;
     const bool folderChanged = next.homebrewDirectory != config_.homebrewDirectory;
     config_ = next;
     const QString err = bridge_->applyConfig(next);

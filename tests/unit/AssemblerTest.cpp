@@ -84,6 +84,7 @@ TEST(AssemblerTest, DisassemblerRoundTripsEveryInstruction) {
             case Format::Imm16: line += " 3"; break;
             case Format::CrWrite: line += " cr1, r2"; break;
             case Format::CrRead: line += " r2, cr4"; break;
+            case Format::Atomic: line += " r1, r2, [r3]"; break;
         }
         src += "    " + line + "\n";
     }
@@ -207,6 +208,7 @@ TEST(AssemblerTest, RejectsInvalidPrograms) {
     EXPECT_NE(firstError(".entry absent\n_start: HALT\n").find("absent"), std::string::npos);
     EXPECT_NE(firstError("_start: LI r1, r2\n").find("registre"), std::string::npos);
     EXPECT_NE(firstError("_start: .byte 300\n").find("hors limites"), std::string::npos);
+    EXPECT_NE(firstError("_start: AMOADD r1, r2, [r3+8]\n").find("deplacement"), std::string::npos);
 }
 
 TEST(AssemblerTest, DotIsCurrentAddress) {

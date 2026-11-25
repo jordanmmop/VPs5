@@ -16,6 +16,7 @@
 | 2 | `CR_CAUSE` | dernier vecteur pris |
 | 3 | `CR_FAULT_ADDR` | adresse fautive (faute mémoire) |
 | 4 | `CR_EPC` | PC de l'instruction ayant causé la dernière exception |
+| 5 | `CR_CORE_ID` | numéro du cœur (lecture seule) |
 
 ## Encodage (mots de 32 bits little-endian)
 
@@ -42,6 +43,34 @@ la valeur modulo 64.
 
 Pseudo-instructions de l'assembleur : `LA`/`LI32 rd, imm32` (`LUI`+`ORI`, valeur 0..0xFFFFFFFF),
 `LI64 rd, imm64` (6 instructions).
+
+## Multi-cœurs (SMP)
+
+La machine peut avoir 1 à 8 cœurs (`[cpu] cores`). Le cœur 0 démarre au point d'entrée ; les autres sont
+**en attente** jusqu'à ce que le cœur 0 les démarre via le contrôleur SMP (`0xF0006000`) :
+
+| Registre | Rôle |
+|---|---|
+| `+0x00` `SMP_CORE_COUNT` (r) | nombre de cœurs |
+| `+0x08` `SMP_START_PC` (rw) | adresse de départ du prochain cœur démarré |
+| `+0x10` `SMP_START_SP` (rw) | pile du prochain cœur démarré |
+| `+0x18` `SMP_START` (w : numéro du cœur ; r : masque des cœurs démarrés) | démarre un cœur |
+| `+0x20` `SMP_WAKE` (w : masque) | réveille les cœurs en `WFI` |
+
+`MFCR rd, cr5` (`CR_CORE_ID`, lecture seule) donne le numéro du cœur. Les demandes SMP prennent effet à la
+synchronisation suivante (fin du quantum). Seul le cœur 0 reçoit les interruptions.
+
+Instructions de synchronisation (adresse alignée sur 8 octets, page R+W de RAM, sinon faute mémoire) :
+
+| Instruction | Effet |
+|---|---|
+| `AMOADD rd, rv, [rb]` | `rd = [rb]; [rb] += rv` (atomique) |
+| `AMOSWAP rd, rv, [rb]` | `rd = [rb]; [rb] = rv` |
+| `CAS rd, rv, [rb]` | si `[rb] == rd` alors `[rb] = rv` ; `rd` reçoit l'ancienne valeur (succès si inchangé) |
+| `FENCE` | barrière mémoire complète |
+| `PAUSE` | indication d'attente active (instruction `pause` de l'hôte) |
+
+Exemple complet : `tests/homebrew/smp_parallel_sum.pvxasm`.
 
 ## Exceptions et interruptions
 
@@ -71,7 +100,8 @@ gestionnaire, le CPU passe à l'état *faute* et un rapport complet est produit.
 | `0xF0002000` | interruptions : `+0` en attente, `+8` masque, `+0x10` acquittement, `+0x18` total levées |
 | `0xF0003000` | vidéo : `+0` CTRL (bit0 affichage, bit1 IRQ VSync), `+8` VSync, `+0x10/0x18` largeur/hauteur, `+0x20` adresse FB, `+0x28` images présentées |
 | `0xF0004000` | manette : `+0` boutons, `+8/0x10` stick gauche X/Y, `+0x18/0x20` stick droit, `+0x28/0x30` gâchettes, `+0x38` connectée |
-| `0xF0005000` | infos système : RAM, fréquence, cycles, rafraîchissement, version |
+| `0xF0005000` | infos système : RAM, fréquence, cycles, rafraîchissement, version, `+0x28` nombre de cœurs |
+| `0xF0006000` | contrôleur SMP (voir ci-dessus) |
 
 Bits des boutons (l'assembleur définit `BTN_*` comme **masques**) : 0 South (A/Croix), 1 East (B/Rond),
 2 West (X/Carré), 3 North (Y/Triangle), 4 L1, 5 R1, 6 L2, 7 R2, 8 Back/Create, 9 Start/Options, 10 L3,

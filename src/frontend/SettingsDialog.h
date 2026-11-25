@@ -3,6 +3,7 @@
 #include <QDialog>
 
 #include "core/Config.h"
+#include "host/CpuTopology.h"
 
 class QCheckBox;
 class QComboBox;
@@ -16,7 +17,8 @@ namespace ps5v::ui {
 class SettingsDialog final : public QDialog {
     Q_OBJECT
 public:
-    SettingsDialog(const EmulatorConfig& config, const QString& configPath, QWidget* parent = nullptr);
+    SettingsDialog(const EmulatorConfig& config, const QString& configPath, const host::CpuTopology& topology,
+                   QWidget* parent = nullptr);
     [[nodiscard]] EmulatorConfig result() const;
 
 private:
@@ -34,6 +36,13 @@ private:
     QComboBox* logLevel_;
     QCheckBox* logToFile_;
     QLineEdit* homebrew_;
+    QSpinBox* cores_;
+    QComboBox* priority_;
+    QCheckBox* noThrottling_;
+    QCheckBox* pinThreads_;
+    QCheckBox* largePages_;
+    QCheckBox* lockMemory_;
+    QComboBox* gpu_;
     EmulatorConfig base_;
 };
 

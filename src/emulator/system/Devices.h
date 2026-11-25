@@ -137,8 +137,8 @@ private:
 class SysInfoDevice final : public MmioDevice {
 public:
     using CycleSource = std::function<uint64_t()>;
-    SysInfoDevice(uint64_t ramSize, uint64_t cpuHz, uint32_t refreshHz, CycleSource cycles)
-        : ramSize_(ramSize), cpuHz_(cpuHz), refreshHz_(refreshHz), cycles_(std::move(cycles)) {}
+    SysInfoDevice(uint64_t ramSize, uint64_t cpuHz, uint32_t refreshHz, unsigned cores, CycleSource cycles)
+        : ramSize_(ramSize), cpuHz_(cpuHz), refreshHz_(refreshHz), cores_(cores), cycles_(std::move(cycles)) {}
 
     [[nodiscard]] std::string_view name() const override { return "Informations systeme"; }
     uint64_t mmioRead(uint64_t offset, unsigned size) override;
@@ -148,7 +148,44 @@ private:
     uint64_t ramSize_;
     uint64_t cpuHz_;
     uint32_t refreshHz_;
+    unsigned cores_;
     CycleSource cycles_;
+};
+
+// SMP controller: lets core 0 start secondary cores and wake them from WFI.
+// Requests are queued and applied by the machine between quanta, when no core runs.
+class SmpDevice final : public MmioDevice {
+public:
+    struct StartRequest {
+        unsigned core;
+        uint64_t pc;
+        uint64_t sp;
+    };
+    explicit SmpDevice(unsigned coreCount) : coreCount_(coreCount) {}
+    void reset();
+    std::vector<StartRequest> takeStartRequests();
+    uint32_t takeWakeMask();
+    void markStarted(unsigned core) {
+        std::lock_guard lock(mutex_);
+        startedMask_ |= 1U << core;
+    }
+    [[nodiscard]] uint32_t startedMask() const {
+        std::lock_guard lock(mutex_);
+        return startedMask_;
+    }
+
+    [[nodiscard]] std::string_view name() const override { return "Controleur SMP"; }
+    uint64_t mmioRead(uint64_t offset, unsigned size) override;
+    void mmioWrite(uint64_t offset, uint64_t value, unsigned size) override;
+
+private:
+    mutable std::mutex mutex_;
+    unsigned coreCount_;
+    uint64_t stagedPc_ = 0;
+    uint64_t stagedSp_ = 0;
+    std::vector<StartRequest> requests_;
+    uint32_t wakeMask_ = 0;
+    uint32_t startedMask_ = 1;  // core 0 always runs
 };
 
 }  // namespace ps5v::emu

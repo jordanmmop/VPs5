@@ -44,6 +44,8 @@ protected:
 
 private:
     void openSettings();
+    // Validates, saves and applies a configuration (settings dialog, hardware profile).
+    void applyAndSave(EmulatorConfig next);
     void updateStatusBar();
     void launchDemo();
     bool handleKey(int key, bool pressed);
