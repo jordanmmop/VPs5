@@ -21,28 +21,33 @@ Multi-cœurs invité exécuté sur plusieurs threads hôte, réglage des threads
 système, choix du GPU, profil matériel automatique. Détails et mesures : [hardware.md](hardware.md).
 Ce travail prépare l'émulation des 8 cœurs / 16 threads de la PS5 (étapes suivantes).
 
-## Étape 0.3 — prochaine étape proposée : chargeur ELF64 et décodeur x86-64 (analyse statique)
+## Étape 0.3 — chargeur ELF64 et décodeur x86-64, analyse statique (faite)
 
-Pourquoi en premier : tout le code de la PS5 est du x86-64 empaqueté en ELF. Sans chargeur ni décodeur,
-aucune expérience d'exécution n'est possible. Cette étape reste entièrement légale et testable.
+| Objectif | Statut | Vérification |
+|---|---|---|
+| Programmes x86-64 de test (Clang/LLD, statiques et PIE) | fait | 8 binaires reproductibles à l'octet près, sources et script versionnés |
+| Chargeur ELF64 avec refus explicite des fichiers chiffrés ou non pris en charge | fait | `ElfLoaderTest` (8 tests), `FileProbeTest`, tests CLI |
+| Décodeur x86-64 (Zydis 4.1.1) comparé à `llvm-objdump` | fait | 1 870 instructions : adresses et longueurs identiques, texte identique après normalisation documentée |
+| Mémoire invitée 64 bits (47 bits) | fait | `GuestMemoryTest` (cas au-delà de 4 Gio) |
 
-1. **Programmes de test x86-64 du projet** : petits programmes autonomes (sans libc ni SDK) compilés avec
-   Clang/LLD en ELF64 x86-64 statique, ajoutés à `tests/homebrew/x86/` avec leurs sources.
-   *Test* : les binaires sont reproductibles et versionnés avec leur script de génération.
-2. **Chargeur ELF64** (`src/loader/`) : en-têtes, segments `PT_LOAD`, permissions, BSS, point d'entrée,
-   relocations `R_X86_64_RELATIVE` ; refus explicite (et documenté) de tout fichier chiffré ou signé.
-   *Tests* : fichiers valides, tronqués, corrompus (comme `ProgramImageTest`), comparaison avec `readelf`.
-3. **Décodeur x86-64** : intégration d'une bibliothèque maintenue (ex. Zydis, licence MIT) ou décodeur
-   maison limité, affiché dans la page Diagnostic. *Tests* : désassemblage des programmes de test comparé
-   à `llvm-objdump`.
-4. **Espace d'adressage 64 bits** : étendre `GuestMemory` au-delà de 4 Gio (table à 4 niveaux) en gardant
-   les mêmes garanties. *Tests* : les tests mémoire existants + nouveaux cas 64 bits.
+Détails : [elf-x86.md](elf-x86.md). Aucune instruction x86-64 n'est encore exécutée.
 
-## Étape 0.4 — premières exécutions x86-64 (prototype mesuré)
+## Étape 0.4 — prochaine étape proposée : premières exécutions x86-64 (prototype mesuré)
 
-Comparer deux approches sur les programmes de test : (a) interpréteur x86-64 d'un sous-ensemble,
-(b) exécution native dans un espace isolé avec interception des instructions `syscall`. Critères :
-exactitude (sorties identiques à l'exécution de référence), performances mesurées, robustesse aux fautes.
+Objectif : exécuter les 8 programmes de `tests/x86` chargés par le chargeur ELF64 et obtenir exactement
+leurs sorties attendues (texte affiché et code de sortie), avec l'ABI de test du projet.
+
+1. **Interpréteur x86-64 d'un sous-ensemble**, construit sur le décodeur Zydis : registres généraux,
+   `rflags`, instructions entières utilisées par les programmes de test (`mov`, `lea`, arithmétique,
+   logique, décalages, `mul`/`mulx`/`div`, `jcc`, `call`/`ret`, `push`/`pop`), pile invitée, `syscall`
+   intercepté vers l'ABI de test. Tout opcode non pris en charge produit une faute explicite (adresse,
+   octets, mnémonique) au lieu d'un comportement approximatif.
+2. **SSE/AVX2/FMA** pour `simd` (registres `xmm`/`ymm`), en dernier.
+3. *Tests* : sortie de chaque programme comparée à la valeur attendue écrite dans sa source ; tests
+   unitaires par instruction (drapeaux comparés à une exécution native sur l'hôte x86-64 quand elle est
+   possible) ; mesure de la vitesse (instructions/s) comme pour PVX-1.
+4. Étude comparative ensuite : exécution native isolée avec interception des `syscall` (plus rapide, mais
+   plus complexe à isoler, surtout sous Windows) — décision fondée sur des mesures.
 
 ## Étapes suivantes (ordre indicatif)
 - Couche HLE minimale (sortie console, temps, mémoire, threads) guidée uniquement par les programmes de test.

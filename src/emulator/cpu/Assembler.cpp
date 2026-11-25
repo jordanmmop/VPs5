@@ -558,7 +558,8 @@ void Assembler::processDirective(const std::string& dir, const std::vector<std::
             return;
         }
         if (auto v = eval(ops[0], true)) {
-            if (*v < static_cast<int64_t>(GuestMemory::kPageSize) || *v >= static_cast<int64_t>(GuestMemory::kAddressSpaceSize)) {
+            // PVX-1 programs live in the experimental machine's 32-bit space.
+            if (*v < static_cast<int64_t>(GuestMemory::kPageSize) || *v >= static_cast<int64_t>(GuestMemory::kLowLimit)) {
                 error(std::format(".org 0x{:X} invalide (doit etre dans [0x1000, 4 GiB[)", *v));
             } else {
                 section().base = static_cast<uint64_t>(*v);

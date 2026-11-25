@@ -44,6 +44,16 @@ if(WIN32)
 endif()
 ps5v_set_warnings(ps5v_emulator)
 
+# --- loader: ELF64 x86-64 (plain, unencrypted executables) ------------------------------
+add_library(ps5v_loader STATIC loader/ElfLoader.cpp)
+target_link_libraries(ps5v_loader PUBLIC ps5v_emulator)
+ps5v_set_warnings(ps5v_loader)
+
+# --- x86: x86-64 decoder (Zydis), analysis only ------------------------------------------
+add_library(ps5v_x86 STATIC x86/X86Disassembler.cpp)
+target_link_libraries(ps5v_x86 PUBLIC ps5v_loader PRIVATE ps5v_zydis)
+ps5v_set_warnings(ps5v_x86)
+
 # --- hardware profile: recommended settings for this PC (needs the emulator for calibration)
 add_library(ps5v_profile STATIC host/HardwareProfile.cpp)
 target_link_libraries(ps5v_profile PUBLIC ps5v_emulator ps5v_graphics_base)
@@ -53,7 +63,7 @@ ps5v_set_warnings(ps5v_profile)
 add_library(ps5v_compat STATIC
     compatibility/FeatureRegistry.cpp
     compatibility/FileProbe.cpp)
-target_link_libraries(ps5v_compat PUBLIC ps5v_core)
+target_link_libraries(ps5v_compat PUBLIC ps5v_core PRIVATE ps5v_loader)
 ps5v_set_warnings(ps5v_compat)
 
 # --- storage: program library --------------------------------------------------------
@@ -84,7 +94,7 @@ ps5v_set_warnings(ps5v_graphics_base)
 # --- command-line tool ---------------------------------------------------------------------
 if(PS5V_BUILD_CLI)
     add_executable(ps5v-cli app/main_cli.cpp)
-    target_link_libraries(ps5v-cli PRIVATE ps5v_storage ps5v_graphics_base ps5v_input ps5v_profile)
+    target_link_libraries(ps5v-cli PRIVATE ps5v_storage ps5v_graphics_base ps5v_input ps5v_profile ps5v_x86)
     target_compile_definitions(ps5v-cli PRIVATE PS5V_HAS_SDL3=${PS5V_SDL3_DEF})
     ps5v_set_warnings(ps5v-cli)
     ps5v_copy_homebrew(ps5v-cli)

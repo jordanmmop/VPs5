@@ -173,6 +173,21 @@ private:
     QLabel* active_;
 };
 
+// Static analysis of plain ELF64 x86-64 programs: headers, segments, load map
+// and disassembly (Zydis). Nothing is executed.
+class X86AnalysisPage final : public QWidget {
+    Q_OBJECT
+public:
+    explicit X86AnalysisPage(QWidget* parent = nullptr);
+    void analyze(const QString& path);
+private:
+    void rescan();
+    QComboBox* samples_;
+    QLabel* path_;
+    QTextBrowser* summary_;
+    QPlainTextEdit* listing_;
+};
+
 // What the emulator uses on this PC (CPU cores, memory, GPU, thread tuning),
 // live per-core load, and the measured recommended profile.
 class HardwarePage final : public QWidget {

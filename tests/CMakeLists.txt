@@ -1,6 +1,6 @@
 include(GoogleTest)
 
-set(PS5V_TEST_LIBS ps5v_storage ps5v_graphics_base ps5v_input ps5v_profile GTest::gtest_main)
+set(PS5V_TEST_LIBS ps5v_storage ps5v_graphics_base ps5v_input ps5v_profile ps5v_loader ps5v_x86 GTest::gtest_main)
 
 # --- Unit tests: one component at a time ---------------------------------------------
 add_executable(ps5v_unit_tests
@@ -17,9 +17,12 @@ add_executable(ps5v_unit_tests
     unit/HostAndGraphicsTest.cpp
     unit/GamepadTest.cpp
     unit/HostTest.cpp
-    unit/HardwareProfileTest.cpp)
+    unit/HardwareProfileTest.cpp
+    unit/ElfLoaderTest.cpp
+    unit/X86DisassemblerTest.cpp)
 target_include_directories(ps5v_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/unit)
 target_link_libraries(ps5v_unit_tests PRIVATE ${PS5V_TEST_LIBS})
+target_compile_definitions(ps5v_unit_tests PRIVATE PS5V_X86_DIR="${CMAKE_CURRENT_SOURCE_DIR}/x86")
 ps5v_set_warnings(ps5v_unit_tests)
 gtest_discover_tests(ps5v_unit_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS unit)
 
@@ -62,6 +65,17 @@ if(PS5V_BUILD_CLI)
     add_test(NAME cli.probe_rejects_unknown
              COMMAND ps5v-cli probe ${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt)
     set_tests_properties(cli.probe_rejects_unknown PROPERTIES WILL_FAIL TRUE)
+    # ELF64 / x86-64 analysis (nothing is executed).
+    add_test(NAME cli.elf_load_pie
+             COMMAND ps5v-cli elf ${CMAKE_CURRENT_SOURCE_DIR}/x86/bin/relocations-pie.elf --load)
+    set_tests_properties(cli.elf_load_pie PROPERTIES
+        PASS_REGULAR_EXPRESSION "entree 0x800001330, 6 relocation\\(s\\) appliquee\\(s\\), 1 page\\(s\\) RELRO")
+    add_test(NAME cli.elf_refuses_non_elf COMMAND ps5v-cli elf ${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt)
+    set_tests_properties(cli.elf_refuses_non_elf PROPERTIES WILL_FAIL TRUE)
+    add_test(NAME cli.x86dis_static COMMAND ps5v-cli x86dis ${CMAKE_CURRENT_SOURCE_DIR}/x86/bin/hello-static.elf)
+    set_tests_properties(cli.x86dis_static PROPERTIES
+        PASS_REGULAR_EXPRESSION "=> +201150: 55 +push rbp.*0 octet\\(s\\) non decodable")
     set_tests_properties(cli.version cli.run_hello cli.run_fault_reports_error cli.asm_roundtrip
-                         cli.probe_rejects_unknown PROPERTIES LABELS cli)
+                         cli.probe_rejects_unknown cli.elf_load_pie cli.elf_refuses_non_elf cli.x86dis_static
+                         PROPERTIES LABELS cli)
 endif()

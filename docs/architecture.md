@@ -1,4 +1,4 @@
-# Architecture de PS5 Virtual (v0.1.0)
+# Architecture de PS5 Virtual (v0.3.0)
 
 ## 1. Analyse de l'environnement (étape 1)
 
@@ -41,7 +41,7 @@ de l'utilisateur n'était pas accessible : son analyse se fait avec `scripts/che
    src/graphics/qt        src/input       src/storage          src/compatibility
    Vulkan / logiciel      SDL3            bibliothèque         FeatureRegistry, FileProbe
           │                     │              │
-   src/graphics (sonde Vulkan, FrameStats)     │
+   src/graphics (sonde Vulkan, FrameStats)     │        src/loader (ELF64) · src/x86 (Zydis)
                                                ▼
                          src/emulator/system : ExecutionController (thread, cadence)
                                                │
@@ -56,8 +56,8 @@ de l'utilisateur n'était pas accessible : son analyse se fait avec `scripts/che
 ```
 
 ### Mémoire (`emulator/memory/GuestMemory`)
-Espace d'adressage 32 bits, table des pages à deux niveaux (1024 × 1024 pages de 4 Kio, niveaux 2 alloués
-à la demande). Chaque page porte des permissions R/W/X ; la RAM est adossée à une allocation contiguë par
+Espace d'adressage de 47 bits (v0.3) : sous 4 Gio, table des pages à deux niveaux (1024 × 1024 pages de
+4 Kio, niveaux 2 alloués à la demande) ; au-delà, table radix à quatre niveaux de 512 entrées. Chaque page porte des permissions R/W/X ; la RAM est adossée à une allocation contiguë par
 région (pointeur hôte direct pour le framebuffer) ; les pages MMIO délèguent à un `MmioDevice`. Chemin
 rapide en ligne (`read<T>`/`write<T>`), accès non alignés à cheval sur deux pages validés octet par octet
 avant écriture (pas d'écriture partielle). `peek`/`poke` pour le débogueur et le chargeur.
@@ -67,6 +67,11 @@ Interpréteur `switch` du jeu PVX-1 : 16 registres 64 bits, registres de contrô
 FAULT_ADDR, EPC), exceptions vectorisées avec repli en état « faute » si aucun gestionnaire, double faute
 détectée, coût en cycles par instruction (table), trace circulaire optionnelle. L'assembleur deux passes et
 le désassembleur partagent la table `Isa.cpp` (un test vérifie l'aller-retour pour chaque instruction).
+
+### ELF64 et x86-64 (`loader`, `x86`) — analyse statique
+`loader/ElfLoader` valide un ELF64 x86-64 non chiffré (lecture bornée, refus explicites) et le place en
+mémoire invitée (segments, BSS, droits, `R_X86_64_RELATIVE`, RELRO). `x86/X86Disassembler` décode et
+désassemble avec Zydis. Ni l'un ni l'autre n'exécute de code. Voir [elf-x86.md](elf-x86.md).
 
 ### Temps et événements (`emulator/scheduler`, `system/Machine`)
 L'horloge de référence est le compteur de cycles invité. `Machine::run(n)` exécute le CPU jusqu'au

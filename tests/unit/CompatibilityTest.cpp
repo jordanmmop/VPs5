@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <filesystem>
+
 #include <array>
 #include <vector>
 
@@ -32,6 +34,15 @@ TEST(FileProbeTest, IdentifiesElfButNeverMarksItRunnable) {
     EXPECT_NE(r.summary.find("x86-64"), std::string::npos);
     EXPECT_NE(r.details.find("FreeBSD"), std::string::npos);
     EXPECT_NE(r.details.find("ne peut pas"), std::string::npos);
+}
+
+TEST(FileProbeTest, ElfFilesAreValidatedByTheLoaderButStayNotRunnable) {
+    const auto ok = probeFile(std::filesystem::path(PS5V_X86_DIR) / "bin" / "relocations-pie.elf");
+    EXPECT_EQ(ok.kind, FileKind::Elf);
+    EXPECT_FALSE(ok.runnable);
+    EXPECT_NE(ok.summary.find("analysable"), std::string::npos) << ok.summary;
+    EXPECT_NE(ok.details.find("accepté"), std::string::npos) << ok.details;
+    EXPECT_NE(ok.details.find("RELATIVE : 6"), std::string::npos) << ok.details;
 }
 
 TEST(FileProbeTest, UnknownDataIsRejected) {

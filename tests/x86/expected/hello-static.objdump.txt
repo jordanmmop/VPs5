@@ -1,0 +1,158 @@
+
+bin/hello-static.elf:	file format elf64-x86-64
+
+Disassembly of section .text:
+
+0000000000201150 <_start>:
+  201150: 55                           	push	rbp
+  201151: b8 02 00 00 00               	mov	eax, 0x2
+  201156: bf 20 01 20 00               	mov	edi, 0x200120
+  20115b: 0f 05                        	syscall
+  20115d: 31 c0                        	xor	eax, eax
+  20115f: 48 89 e5                     	mov	rbp, rsp
+  201162: 31 ff                        	xor	edi, edi
+  201164: 0f 05                        	syscall
+  201166: cc                           	int3
+  201167: cc                           	int3
+  201168: cc                           	int3
+  201169: cc                           	int3
+  20116a: cc                           	int3
+  20116b: cc                           	int3
+  20116c: cc                           	int3
+  20116d: cc                           	int3
+  20116e: cc                           	int3
+  20116f: cc                           	int3
+
+0000000000201170 <memset>:
+  201170: 48 89 f8                     	mov	rax, rdi
+  201173: 48 85 d2                     	test	rdx, rdx
+  201176: 0f 84 97 00 00 00            	je	0x201213 <memset+0xa3>
+  20117c: 48 83 fa 10                  	cmp	rdx, 0x10
+  201180: 73 0b                        	jae	0x20118d <memset+0x1d>
+  201182: 48 89 c7                     	mov	rdi, rax
+  201185: 49 89 d0                     	mov	r8, rdx
+  201188: e9 8a 00 00 00               	jmp	0x201217 <memset+0xa7>
+  20118d: 48 81 fa 80 00 00 00         	cmp	rdx, 0x80
+  201194: 73 04                        	jae	0x20119a <memset+0x2a>
+  201196: 31 c9                        	xor	ecx, ecx
+  201198: eb 40                        	jmp	0x2011da <memset+0x6a>
+  20119a: c5 f9 6e c6                  	vmovd	xmm0, esi
+  20119e: 48 89 d1                     	mov	rcx, rdx
+  2011a1: 31 ff                        	xor	edi, edi
+  2011a3: 48 83 e1 80                  	and	rcx, -0x80
+  2011a7: c4 e2 7d 78 c0               	vpbroadcastb	ymm0, xmm0
+  2011ac: 0f 1f 40 00                  	nop	dword ptr [rax]
+  2011b0: c5 fe 7f 04 38               	vmovdqu	ymmword ptr [rax + rdi], ymm0
+  2011b5: c5 fe 7f 44 38 20            	vmovdqu	ymmword ptr [rax + rdi + 0x20], ymm0
+  2011bb: c5 fe 7f 44 38 40            	vmovdqu	ymmword ptr [rax + rdi + 0x40], ymm0
+  2011c1: c5 fe 7f 44 38 60            	vmovdqu	ymmword ptr [rax + rdi + 0x60], ymm0
+  2011c7: 48 83 ef 80                  	sub	rdi, -0x80
+  2011cb: 48 39 f9                     	cmp	rcx, rdi
+  2011ce: 75 e0                        	jne	0x2011b0 <memset+0x40>
+  2011d0: 48 39 d1                     	cmp	rcx, rdx
+  2011d3: 74 3e                        	je	0x201213 <memset+0xa3>
+  2011d5: f6 c2 70                     	test	dl, 0x70
+  2011d8: 74 57                        	je	0x201231 <memset+0xc1>
+  2011da: c5 f9 6e c6                  	vmovd	xmm0, esi
+  2011de: 49 89 d1                     	mov	r9, rdx
+  2011e1: 41 89 d0                     	mov	r8d, edx
+  2011e4: 49 83 e1 f0                  	and	r9, -0x10
+  2011e8: 41 83 e0 0f                  	and	r8d, 0xf
+  2011ec: 4a 8d 3c 08                  	lea	rdi, [rax + r9]
+  2011f0: c4 e2 79 78 c0               	vpbroadcastb	xmm0, xmm0
+  2011f5: 66 66 2e 0f 1f 84 00 00 00 00 00     	nop	word ptr cs:[rax + rax]
+  201200: c5 fa 7f 04 08               	vmovdqu	xmmword ptr [rax + rcx], xmm0
+  201205: 48 83 c1 10                  	add	rcx, 0x10
+  201209: 49 39 c9                     	cmp	r9, rcx
+  20120c: 75 f2                        	jne	0x201200 <memset+0x90>
+  20120e: 49 39 d1                     	cmp	r9, rdx
+  201211: 75 04                        	jne	0x201217 <memset+0xa7>
+  201213: c5 f8 77                     	vzeroupper
+  201216: c3                           	ret
+  201217: 55                           	push	rbp
+  201218: 31 c9                        	xor	ecx, ecx
+  20121a: 48 89 e5                     	mov	rbp, rsp
+  20121d: 0f 1f 00                     	nop	dword ptr [rax]
+  201220: 40 88 34 0f                  	mov	byte ptr [rdi + rcx], sil
+  201224: 48 ff c1                     	inc	rcx
+  201227: 49 39 c8                     	cmp	r8, rcx
+  20122a: 75 f4                        	jne	0x201220 <memset+0xb0>
+  20122c: 5d                           	pop	rbp
+  20122d: c5 f8 77                     	vzeroupper
+  201230: c3                           	ret
+  201231: 48 01 c1                     	add	rcx, rax
+  201234: 83 e2 7f                     	and	edx, 0x7f
+  201237: 48 89 cf                     	mov	rdi, rcx
+  20123a: e9 46 ff ff ff               	jmp	0x201185 <memset+0x15>
+  20123f: 90                           	nop
+
+0000000000201240 <memcpy>:
+  201240: 48 89 f8                     	mov	rax, rdi
+  201243: 48 85 d2                     	test	rdx, rdx
+  201246: 0f 84 bc 00 00 00            	je	0x201308 <memcpy+0xc8>
+  20124c: 48 83 fa 10                  	cmp	rdx, 0x10
+  201250: 72 1c                        	jb	0x20126e <memcpy+0x2e>
+  201252: 48 89 c1                     	mov	rcx, rax
+  201255: 48 29 f1                     	sub	rcx, rsi
+  201258: 48 81 f9 80 00 00 00         	cmp	rcx, 0x80
+  20125f: 72 0d                        	jb	0x20126e <memcpy+0x2e>
+  201261: 48 81 fa 80 00 00 00         	cmp	rdx, 0x80
+  201268: 73 12                        	jae	0x20127c <memcpy+0x3c>
+  20126a: 31 c9                        	xor	ecx, ecx
+  20126c: eb 63                        	jmp	0x2012d1 <memcpy+0x91>
+  20126e: 48 89 f7                     	mov	rdi, rsi
+  201271: 49 89 c0                     	mov	r8, rax
+  201274: 49 89 d1                     	mov	r9, rdx
+  201277: e9 90 00 00 00               	jmp	0x20130c <memcpy+0xcc>
+  20127c: 48 89 d1                     	mov	rcx, rdx
+  20127f: 31 ff                        	xor	edi, edi
+  201281: 48 83 e1 80                  	and	rcx, -0x80
+  201285: 66 66 2e 0f 1f 84 00 00 00 00 00     	nop	word ptr cs:[rax + rax]
+  201290: c5 fc 10 04 3e               	vmovups	ymm0, ymmword ptr [rsi + rdi]
+  201295: c5 fc 10 4c 3e 20            	vmovups	ymm1, ymmword ptr [rsi + rdi + 0x20]
+  20129b: c5 fc 10 54 3e 40            	vmovups	ymm2, ymmword ptr [rsi + rdi + 0x40]
+  2012a1: c5 fc 10 5c 3e 60            	vmovups	ymm3, ymmword ptr [rsi + rdi + 0x60]
+  2012a7: c5 fc 11 04 38               	vmovups	ymmword ptr [rax + rdi], ymm0
+  2012ac: c5 fc 11 4c 38 20            	vmovups	ymmword ptr [rax + rdi + 0x20], ymm1
+  2012b2: c5 fc 11 54 38 40            	vmovups	ymmword ptr [rax + rdi + 0x40], ymm2
+  2012b8: c5 fc 11 5c 38 60            	vmovups	ymmword ptr [rax + rdi + 0x60], ymm3
+  2012be: 48 83 ef 80                  	sub	rdi, -0x80
+  2012c2: 48 39 f9                     	cmp	rcx, rdi
+  2012c5: 75 c9                        	jne	0x201290 <memcpy+0x50>
+  2012c7: 48 39 d1                     	cmp	rcx, rdx
+  2012ca: 74 3c                        	je	0x201308 <memcpy+0xc8>
+  2012cc: f6 c2 70                     	test	dl, 0x70
+  2012cf: 74 64                        	je	0x201335 <memcpy+0xf5>
+  2012d1: 49 89 d2                     	mov	r10, rdx
+  2012d4: 41 89 d1                     	mov	r9d, edx
+  2012d7: 49 83 e2 f0                  	and	r10, -0x10
+  2012db: 41 83 e1 0f                  	and	r9d, 0xf
+  2012df: 4a 8d 3c 16                  	lea	rdi, [rsi + r10]
+  2012e3: 4e 8d 04 10                  	lea	r8, [rax + r10]
+  2012e7: 66 0f 1f 84 00 00 00 00 00   	nop	word ptr [rax + rax]
+  2012f0: c5 f8 10 04 0e               	vmovups	xmm0, xmmword ptr [rsi + rcx]
+  2012f5: c5 f8 11 04 08               	vmovups	xmmword ptr [rax + rcx], xmm0
+  2012fa: 48 83 c1 10                  	add	rcx, 0x10
+  2012fe: 49 39 ca                     	cmp	r10, rcx
+  201301: 75 ed                        	jne	0x2012f0 <memcpy+0xb0>
+  201303: 49 39 d2                     	cmp	r10, rdx
+  201306: 75 04                        	jne	0x20130c <memcpy+0xcc>
+  201308: c5 f8 77                     	vzeroupper
+  20130b: c3                           	ret
+  20130c: 55                           	push	rbp
+  20130d: 31 c9                        	xor	ecx, ecx
+  20130f: 48 89 e5                     	mov	rbp, rsp
+  201312: 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00    	nop	word ptr cs:[rax + rax]
+  201320: 0f b6 14 0f                  	movzx	edx, byte ptr [rdi + rcx]
+  201324: 41 88 14 08                  	mov	byte ptr [r8 + rcx], dl
+  201328: 48 ff c1                     	inc	rcx
+  20132b: 49 39 c9                     	cmp	r9, rcx
+  20132e: 75 f0                        	jne	0x201320 <memcpy+0xe0>
+  201330: 5d                           	pop	rbp
+  201331: c5 f8 77                     	vzeroupper
+  201334: c3                           	ret
+  201335: 48 01 ce                     	add	rsi, rcx
+  201338: 83 e2 7f                     	and	edx, 0x7f
+  20133b: 4c 8d 04 08                  	lea	r8, [rax + rcx]
+  20133f: 48 89 f7                     	mov	rdi, rsi
+  201342: e9 2d ff ff ff               	jmp	0x201274 <memcpy+0x34>

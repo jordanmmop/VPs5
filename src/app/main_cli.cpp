@@ -32,8 +32,10 @@
 #include "host/HostMemory.h"
 #include "host/ThreadTuning.h"
 #include "input/Gamepad.h"
+#include "loader/ElfLoader.h"
 #include "ps5v/BuildInfo.h"
 #include "storage/ProgramLibrary.h"
+#include "x86/X86Disassembler.h"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -65,6 +67,9 @@ void printUsage() {
         "  ps5v-cli asm <source.pvxasm> -o <sortie.pvx>      assemble un programme\n"
         "  ps5v-cli disasm <fichier.pvx|.pvxasm>             desassemble le segment executable\n"
         "  ps5v-cli probe <fichier>                          identifie un fichier (sans l'executer)\n"
+        "  ps5v-cli elf <fichier.elf> [--load] [--base ADR]  analyse un ELF64 x86-64 non chiffre ; --load le\n"
+        "                                                    charge en memoire invitee (pas d'execution x86-64)\n"
+        "  ps5v-cli x86dis <fichier.elf> [--base ADR] [--max N]  desassemble le code x86-64 (Zydis, syntaxe Intel)\n"
         "  ps5v-cli bench [--cycles N] [--cores N] [--quantum N]  vitesse mesuree, 1 coeur puis N coeurs en parallele\n"
         "  ps5v-cli sysinfo                                  informations sur l'hote (CPU, RAM, Vulkan, manettes)\n"
         "  ps5v-cli features                                 etat reel des fonctionnalites\n"
@@ -268,6 +273,93 @@ int cmdProbe(const Args& args) {
     return r.runnable ? kExitOk : kExitLoad;
 }
 
+std::optional<uint64_t> baseOption(const Args& args, const loader::ElfImage& image) {
+    if (auto v = args.option("--base")) return parseNumber(*v);
+    return image.positionIndependent() ? loader::kDefaultPieBase : 0;
+}
+
+int cmdElf(const Args& args) {
+    if (args.positional.size() != 1) return std::cerr << "elf : un fichier est attendu\n", kExitUsage;
+    auto parsed = loader::readElfFile(args.positional[0]);
+    if (!parsed) return std::cerr << "elf : " << parsed.error() << '\n', kExitLoad;
+    const loader::ElfImage& img = parsed.value();
+    std::cout << std::format("Fichier     : {}\nType        : {} ({})\nMachine     : x86-64\nPoint d'entree : 0x{:x}\n"
+                             "Etendue     : 0x{:x} - 0x{:x}\nRelocations : {}\n",
+                             args.positional[0], loader::elfTypeName(img.type),
+                             img.positionIndependent() ? "position independante" : "adresses fixes", img.entry,
+                             img.lowestAddress, img.highestAddress, img.relocations.size());
+    std::cout << "\nSegments :\n  Type           Offset     Adresse virt.       Fichier    Memoire    Droits\n";
+    for (const auto& seg : img.segments) {
+        std::cout << std::format("  {:<14} 0x{:08x} 0x{:016x} 0x{:08x} 0x{:08x} {}\n", loader::segmentTypeName(seg.type),
+                                 seg.offset, seg.vaddr, seg.fileSize, seg.memSize, loader::segmentFlagsToString(seg.flags));
+    }
+    if (!img.sections.empty()) {
+        std::cout << "\nSections (informatif) :\n";
+        for (const auto& sec : img.sections) {
+            if (sec.name.empty()) continue;
+            std::cout << std::format("  {:<20} 0x{:016x} {:>8} octets{}\n", sec.name, sec.addr, sec.size,
+                                     (sec.flags & 0x4) ? "  [code]" : "");
+        }
+    }
+    if (!img.relocations.empty()) {
+        std::cout << "\nRelocations :\n";
+        for (const auto& r : img.relocations) {
+            std::cout << std::format("  0x{:016x} {} {:+#x}\n", r.offset, loader::relocationTypeName(r.type), r.addend);
+        }
+    }
+    for (const auto& note : img.notes) std::cout << "Remarque : " << note << '\n';
+
+    if (args.flag("--load")) {
+        const auto base = baseOption(args, img);
+        if (!base) return std::cerr << "elf : --base invalide\n", kExitUsage;
+        emu::GuestMemory memory;
+        auto loaded = loader::mapIntoMemory(img, memory, *base);
+        if (!loaded) return std::cerr << "elf : chargement refuse : " << loaded.error() << '\n', kExitLoad;
+        std::cout << std::format("\nCharge en memoire invitee (base 0x{:x}) :\n", loaded.value().base);
+        for (const auto& m : loaded.value().mappings) {
+            std::cout << std::format("  0x{:016x} - 0x{:016x}  {}\n", m.address, m.address + m.size,
+                                     emu::permToString(m.permissions));
+        }
+        std::cout << std::format("  entree 0x{:x}, {} relocation(s) appliquee(s), {} page(s) RELRO en lecture seule\n",
+                                 loaded.value().entry, loaded.value().relocationsApplied, loaded.value().relroPages);
+        std::cout << "Execution : non disponible (aucun CPU x86-64 n'est encore emule ; voir docs/roadmap.md).\n";
+    }
+    return kExitOk;
+}
+
+int cmdX86Dis(const Args& args) {
+    if (args.positional.size() != 1) return std::cerr << "x86dis : un fichier est attendu\n", kExitUsage;
+    auto parsed = loader::readElfFile(args.positional[0]);
+    if (!parsed) return std::cerr << "x86dis : " << parsed.error() << '\n', kExitLoad;
+    const loader::ElfImage& img = parsed.value();
+    // Default: the file's own addresses, like llvm-objdump (comparable listings).
+    uint64_t base = 0;
+    if (auto v = args.option("--base")) {
+        auto n = parseNumber(*v);
+        if (!n) return std::cerr << "x86dis : --base invalide\n", kExitUsage;
+        base = *n;
+    }
+    std::size_t limit = SIZE_MAX;
+    if (auto v = args.option("--max")) {
+        auto n = parseNumber(*v);
+        if (!n || *n == 0) return std::cerr << "x86dis : --max invalide\n", kExitUsage;
+        limit = static_cast<std::size_t>(*n);
+    }
+    std::cout << std::format("; {} - decodeur {}, syntaxe Intel\n", args.positional[0], x86::decoderVersion());
+    std::size_t shown = 0, invalid = 0;
+    for (const auto& range : x86::disassembleExecutable(img, base)) {
+        std::cout << std::format("\n; {} @ 0x{:x}\n", range.name, range.start);
+        for (const auto& ins : range.instructions) {
+            if (shown++ == limit) return kExitOk;
+            if (!ins.valid) ++invalid;
+            std::cout << std::format("{}{:>16x}: {:<30} {}\n", ins.address == base + img.entry ? "=>" : "  ",
+                                     ins.address, x86::bytesToHex(ins), ins.text);
+        }
+    }
+    std::cout << std::format("\n; {} instruction(s), {} octet(s) non decodable(s)\n", shown, invalid);
+    return kExitOk;
+}
+
 // Mixed ALU / memory / branch loop on every guest core (never terminates).
 // Core 0 starts the secondary cores; each core works on its own cache line.
 constexpr const char* kBenchSource = R"(
@@ -447,12 +539,15 @@ int main(int argc, char** argv) {
         return kExitUsage;
     }
     const std::string_view cmd = argv[1];
-    const Args args = parseArgs(argc, argv, 2, {"--max-cycles", "--hz", "--ram", "--trace", "--cycles", "--cores", "--quantum", "-o"});
+    const Args args = parseArgs(argc, argv, 2, {"--max-cycles", "--hz", "--ram", "--trace", "--cycles", "--cores", "--quantum", "-o",
+                                                       "--base", "--max"});
     int code = kExitUsage;
     if (cmd == "run") code = cmdRun(args);
     else if (cmd == "asm") code = cmdAsm(args);
     else if (cmd == "disasm") code = cmdDisasm(args);
     else if (cmd == "probe") code = cmdProbe(args);
+    else if (cmd == "elf") code = cmdElf(args);
+    else if (cmd == "x86dis") code = cmdX86Dis(args);
     else if (cmd == "bench") code = cmdBench(args);
     else if (cmd == "sysinfo") code = cmdSysinfo();
     else if (cmd == "features") code = cmdFeatures();

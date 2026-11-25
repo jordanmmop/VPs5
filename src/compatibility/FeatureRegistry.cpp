@@ -19,7 +19,7 @@ using S = FeatureStatus;
 constexpr std::array kFeatures = {
     // --- Experimental machine (not PS5 hardware) ------------------------------------------
     Feature{"Machine expérimentale", "Mémoire virtuelle invitée", S::Implemented,
-            "Espace 32 bits, pages de 4 Kio, permissions R/W/X, page 0 piégée, périphériques MMIO, "
+            "Espace 47 bits (table rapide sous 4 Gio), pages de 4 Kio, permissions R/W/X, page 0 piégée, périphériques MMIO, "
             "détection des fautes.",
             "tests unitaires GuestMemory*"},
     Feature{"Machine expérimentale", "CPU pédagogique PVX-1", S::Implemented,
@@ -84,11 +84,29 @@ constexpr std::array kFeatures = {
             "compilé et initialisé ; aucune manette physique testée par le projet"},
     Feature{"Entrées", "Clavier comme manette", S::Experimental, "Flèches, Z/X/A/S, Entrée, Retour arrière.",
             "vérifié manuellement (captures d'écran)"},
+    // --- x86-64: static analysis (no execution) -------------------------------------------------
+    Feature{"x86-64 (analyse)", "Chargeur ELF64 x86-64 non chiffré", S::Implemented,
+            "Exécutables ET_EXEC et PIE (ET_DYN) sans chargeur dynamique : segments PT_LOAD, BSS, permissions, "
+            "relocations R_X86_64_RELATIVE, RELRO, PIE chargé au-dessus de 4 Gio. Tout le reste est refusé avec un "
+            "message explicite ; un fichier chiffré ou signé n'est jamais déchiffré.",
+            "tests ElfLoaderTest* (8 programmes de test, fichiers tronqués/corrompus)"},
+    Feature{"x86-64 (analyse)", "Désassembleur x86-64 (Zydis)", S::Implemented,
+            "Décodage et désassemblage en syntaxe Intel (AVX/AVX2/BMI inclus), cibles de branchement à l'adresse "
+            "invitée, octets invalides signalés. Page « Analyse x86-64 » et ps5v-cli x86dis.",
+            "X86DisassemblerTest : 1 870 instructions identiques à llvm-objdump 18 (après normalisation documentée)"},
+    Feature{"x86-64 (analyse)", "Programmes de test x86-64 du projet", S::Implemented,
+            "Programmes C autonomes compilés avec Clang/LLD (statiques et PIE), avec une ABI de test propre au "
+            "projet (ce n'est pas l'ABI de la PS5).",
+            "binaires versionnés + scripts/build-x86-tests.sh + listings llvm-objdump de référence"},
     // --- Real PS5 emulation -------------------------------------------------------------------
     Feature{"PS5", "Processeur x86-64 (AMD Zen 2)", S::Absent,
-            "Aucune exécution de code x86-64. Piste étudiée : exécution native + interception (voir roadmap).", "-"},
-    Feature{"PS5", "Chargeur d'exécutables ELF", S::Absent, "Les ELF sont seulement identifies (FileProbe).",
-            "tests FileProbe*"},
+            "Le code x86-64 est décodé pour l'analyse mais jamais exécuté. Pistes étudiées : interpréteur d'un "
+            "sous-ensemble ou exécution native + interception (voir roadmap).",
+            "-"},
+    Feature{"PS5", "Chargeur d'exécutables PS5", S::Absent,
+            "Le chargeur ELF64 générique ne prend en charge aucun exécutable PS5 (modules, liaison dynamique, ABI) ; "
+            "les fichiers chiffrés ou signés sont refusés.",
+            "tests FileProbe*, ElfLoaderTest.RefusesEncryptedOrNonElfFiles"},
     Feature{"PS5", "Noyau / système d'exploitation invité", S::Absent, "Aucun appel système PS5 émulé.", "-"},
     Feature{"PS5", "GPU AMD RDNA 2", S::Absent,
             "Aucun processeur de commandes ni recompilation de shaders. Le rendu Vulkan actuel n'affiche que "

@@ -28,7 +28,7 @@ std::string_view toString(FaultReason reason) {
         case FaultReason::None: return "aucune";
         case FaultReason::Unmapped: return "adresse non mappee";
         case FaultReason::Protection: return "violation de protection";
-        case FaultReason::OutOfRange: return "hors de l'espace d'adressage 32 bits";
+        case FaultReason::OutOfRange: return "hors de l'espace d'adressage invite (47 bits)";
     }
     return "?";
 }
@@ -68,7 +68,7 @@ void GuestMemory::checkRange(uint64_t base, uint64_t size) const {
             std::format("mapping 0x{:X}+0x{:X} non aligne sur 4 KiB", base, size));
     }
     if (base >= kAddressSpaceSize || size > kAddressSpaceSize - base) {
-        throw std::invalid_argument(std::format("mapping 0x{:X}+0x{:X} hors de l'espace 32 bits", base, size));
+        throw std::invalid_argument(std::format("mapping 0x{:X}+0x{:X} hors de l'espace d'adressage (47 bits)", base, size));
     }
     for (uint64_t a = base; a < base + size; a += kPageSize) {
         if (lookup(a)) {
@@ -77,10 +77,46 @@ void GuestMemory::checkRange(uint64_t base, uint64_t size) const {
     }
 }
 
+const GuestMemory::Page* GuestMemory::lookupHigh(uint64_t address) const {
+    if (address >= kAddressSpaceSize) return nullptr;
+    const uint64_t idx = address >> kPageBits;
+    const Level2* l2 = high_[(idx >> (3 * kRadixBits)) & (kRadixSize - 1)].get();
+    if (!l2) return nullptr;
+    const Level3* l3 = l2->next[(idx >> (2 * kRadixBits)) & (kRadixSize - 1)].get();
+    if (!l3) return nullptr;
+    const Leaf* leaf = l3->next[(idx >> kRadixBits) & (kRadixSize - 1)].get();
+    if (!leaf) return nullptr;
+    const Page& p = (*leaf)[idx & (kRadixSize - 1)];
+    return p.mapped ? &p : nullptr;
+}
+
+GuestMemory::Page* GuestMemory::findEntry(uint64_t pageIndex) {
+    if (pageIndex < (kLowLimit >> kPageBits)) {
+        auto& l2 = l1_[pageIndex >> kL2Bits];
+        return l2 ? &(*l2)[pageIndex & (kL2Size - 1)] : nullptr;
+    }
+    if (pageIndex >= (kAddressSpaceSize >> kPageBits)) return nullptr;
+    Level2* l2 = high_[(pageIndex >> (3 * kRadixBits)) & (kRadixSize - 1)].get();
+    if (!l2) return nullptr;
+    Level3* l3 = l2->next[(pageIndex >> (2 * kRadixBits)) & (kRadixSize - 1)].get();
+    if (!l3) return nullptr;
+    Leaf* leaf = l3->next[(pageIndex >> kRadixBits) & (kRadixSize - 1)].get();
+    return leaf ? &(*leaf)[pageIndex & (kRadixSize - 1)] : nullptr;
+}
+
 GuestMemory::Page& GuestMemory::pageForMapping(uint64_t pageIndex) {
-    auto& l2 = l1_[pageIndex >> kL2Bits];
-    if (!l2) l2 = std::make_unique<L2Table>();
-    return (*l2)[pageIndex & (kL2Size - 1)];
+    if (pageIndex < (kLowLimit >> kPageBits)) {
+        auto& l2 = l1_[pageIndex >> kL2Bits];
+        if (!l2) l2 = std::make_unique<L2Table>();
+        return (*l2)[pageIndex & (kL2Size - 1)];
+    }
+    auto& l2 = high_[(pageIndex >> (3 * kRadixBits)) & (kRadixSize - 1)];
+    if (!l2) l2 = std::make_unique<Level2>();
+    auto& l3 = l2->next[(pageIndex >> (2 * kRadixBits)) & (kRadixSize - 1)];
+    if (!l3) l3 = std::make_unique<Level3>();
+    auto& leaf = l3->next[(pageIndex >> kRadixBits) & (kRadixSize - 1)];
+    if (!leaf) leaf = std::make_unique<Leaf>();
+    return (*leaf)[pageIndex & (kRadixSize - 1)];
 }
 
 void GuestMemory::mapRam(std::string name, uint64_t base, uint64_t size, uint8_t perms) {
@@ -108,18 +144,15 @@ void GuestMemory::mapMmio(std::string name, uint64_t base, uint64_t size, MmioDe
 void GuestMemory::setPermissions(uint64_t base, uint64_t size, uint8_t perms) {
     const uint64_t first = base & ~(kPageSize - 1);
     const uint64_t last = base + size;
-    for (uint64_t a = first; a < last; a += kPageSize) {
-        if (a >= kAddressSpaceSize) break;
-        const uint64_t idx = a >> kPageBits;
-        auto& l2 = l1_[idx >> kL2Bits];
-        if (!l2) continue;
-        Page& p = (*l2)[idx & (kL2Size - 1)];
-        if (p.mapped && !p.mmio) p.perms = perms;
+    for (uint64_t a = first; a < last && a < kAddressSpaceSize; a += kPageSize) {
+        Page* p = findEntry(a >> kPageBits);
+        if (p && p->mapped && !p->mmio) p->perms = perms;
     }
 }
 
 void GuestMemory::unmapAll() {
     for (auto& l2 : l1_) l2.reset();
+    for (auto& top : high_) top.reset();
     ram_.clear();
     mmioRegions_.clear();
     mappedRamBytes_ = 0;

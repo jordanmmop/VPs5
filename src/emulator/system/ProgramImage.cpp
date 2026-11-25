@@ -73,7 +73,7 @@ std::string validateProgram(const ProgramImage& image) {
             return std::format("segment {} : permissions invalides ({})", i, s.permissions);
         }
         if (s.address >= GuestMemory::kAddressSpaceSize || s.memorySize > GuestMemory::kAddressSpaceSize - s.address) {
-            return std::format("segment {} : 0x{:X}+0x{:X} hors de l'espace 32 bits", i, s.address, s.memorySize);
+            return std::format("segment {} : 0x{:X}+0x{:X} hors de l'espace d'adressage", i, s.address, s.memorySize);
         }
         if (s.address < GuestMemory::kPageSize) {
             return std::format("segment {} : la page 0 est reservee (piege pointeur nul)", i);

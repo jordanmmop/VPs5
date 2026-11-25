@@ -18,6 +18,7 @@ namespace ps5v::ui {
 class EmulatorBridge;
 class DisplayPage;
 class LibraryPage;
+class X86AnalysisPage;
 
 struct MainWindowOptions {
     QString configPath;
@@ -31,9 +32,11 @@ public:
     MainWindow(const EmulatorConfig& config, MainWindowOptions options, QWidget* parent = nullptr);
     ~MainWindow() override;
 
-    // Page names: dashboard, library, display, diagnostics, performance, logs,
-    // controllers, features, about.
+    // Page names: dashboard, library, display, diagnostics, performance, hardware,
+    // x86, logs, controllers, features, about.
     bool showPage(const QString& name);
+    // Opens an ELF64 x86-64 file in the analysis page (static analysis only).
+    void analyzeX86(const QString& path);
     bool loadAndStart(const QString& path, QString* error);
     // Writes the window (and, separately, the rendered frame) to PNG files.
     bool saveScreenshots(const QString& windowPng, const QString& framePng);
@@ -58,6 +61,7 @@ private:
     QStackedWidget* stack_;
     DisplayPage* display_;
     LibraryPage* library_;
+    X86AnalysisPage* x86_;
     QLabel* statusState_;
     QLabel* statusProgram_;
     QLabel* statusGuest_;

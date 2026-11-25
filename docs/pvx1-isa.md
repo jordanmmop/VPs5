@@ -77,7 +77,7 @@ Exemple complet : `tests/homebrew/smp_parallel_sum.pvxasm`.
 | Vecteur | Cause |
 |---|---|
 | 0 | opcode non défini, registre de contrôle inexistant |
-| 1 | faute mémoire (non mappé, protection, hors 32 bits) |
+| 1 | faute mémoire (non mappé, protection, hors de l'espace d'adressage 47 bits) |
 | 2 | division par zéro |
 | 3 | PC non aligné |
 | 16 + n | ligne d'interruption n (0 minuteur, 1 VSync, 2 manette) |

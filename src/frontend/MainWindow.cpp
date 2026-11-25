@@ -37,7 +37,7 @@ const QList<PageDef>& pageDefs() {
         {"dashboard", QStringLiteral("Tableau de bord")}, {"library", QStringLiteral("Bibliothèque")},
         {"display", QStringLiteral("Affichage")},         {"diagnostics", QStringLiteral("Diagnostic")},
         {"performance", QStringLiteral("Performances")},  {"hardware", QStringLiteral("Matériel")},
-        {"logs", QStringLiteral("Journal")},
+        {"x86", QStringLiteral("Analyse x86-64")},         {"logs", QStringLiteral("Journal")},
         {"controllers", QStringLiteral("Manettes")},      {"features", QStringLiteral("Fonctionnalités")},
         {"about", QStringLiteral("À propos")},
     };
@@ -96,6 +96,8 @@ MainWindow::MainWindow(const EmulatorConfig& config, MainWindowOptions options, 
     auto* hardware = new HardwarePage(*bridge_, host_, stack_);
     hardware->setRenderViewProvider([this] { return display_->renderView(); });
     stack_->addWidget(hardware);
+    x86_ = new X86AnalysisPage(stack_);
+    stack_->addWidget(x86_);
     stack_->addWidget(new LogPage(options_.logSink, options_.logFilePath, stack_));
     stack_->addWidget(new ControllersPage(*bridge_, stack_));
     stack_->addWidget(new FeaturesPage(stack_));
@@ -144,6 +146,11 @@ bool MainWindow::showPage(const QString& name) {
         }
     }
     return false;
+}
+
+void MainWindow::analyzeX86(const QString& path) {
+    x86_->analyze(path);
+    showPage(QStringLiteral("x86"));
 }
 
 bool MainWindow::loadAndStart(const QString& path, QString* error) {

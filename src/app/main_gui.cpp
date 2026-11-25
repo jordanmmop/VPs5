@@ -49,7 +49,8 @@ int main(int argc, char** argv) {
     const QCommandLineOption frameOpt(QStringLiteral("frame-screenshot"), QStringLiteral("Capture de l'image rendue (PNG)."), QStringLiteral("png"));
     const QCommandLineOption quitOpt(QStringLiteral("quit-after"), QStringLiteral("Quitte apres N millisecondes."), QStringLiteral("ms"));
     const QCommandLineOption configOpt(QStringLiteral("config"), QStringLiteral("Fichier de configuration a utiliser."), QStringLiteral("ini"));
-    parser.addOptions({runOpt, pageOpt, backendOpt, shotOpt, frameOpt, quitOpt, configOpt});
+    const QCommandLineOption analyzeOpt(QStringLiteral("analyze"), QStringLiteral("Analyse un ELF64 x86-64 (sans l'executer)."), QStringLiteral("fichier"));
+    parser.addOptions({runOpt, pageOpt, backendOpt, shotOpt, frameOpt, quitOpt, configOpt, analyzeOpt});
     parser.process(app);
 
     const QString configPath = parser.isSet(configOpt)
@@ -106,6 +107,7 @@ int main(int argc, char** argv) {
     window.show();
 
     if (parser.isSet(pageOpt)) window.showPage(parser.value(pageOpt));
+    if (parser.isSet(analyzeOpt)) window.analyzeX86(parser.value(analyzeOpt));
     if (parser.isSet(runOpt)) {
         QString error;
         if (!window.loadAndStart(parser.value(runOpt), &error)) logError("App", "--run : {}", error.toStdString());

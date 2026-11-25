@@ -66,9 +66,12 @@ struct MemoryRegion {
     std::string hostNotes;     // RAM only: how the host memory was obtained
 };
 
-// Guest physical/virtual address space of the experimental machine.
+// Guest address space (experimental machine and x86-64 test programs).
 //
-// * 32-bit address space (4 GiB) split in 4 KiB pages, two-level page table.
+// * 47-bit address space (the canonical lower half used by x86-64 user code),
+//   4 KiB pages. Below 4 GiB a two-level table gives the fast path used by the
+//   PVX-1 interpreter; above, a four-level radix tree (512 entries per level)
+//   is allocated on demand.
 // * Each page carries R/W/X permissions; every CPU access is checked.
 // * RAM regions are backed by one contiguous host allocation each.
 // * MMIO pages forward accesses to an MmioDevice.
@@ -83,7 +86,9 @@ class GuestMemory {
 public:
     static constexpr unsigned kPageBits = 12;
     static constexpr uint64_t kPageSize = 1ULL << kPageBits;
-    static constexpr uint64_t kAddressSpaceSize = 1ULL << 32;
+    static constexpr unsigned kAddressBits = 47;
+    static constexpr uint64_t kAddressSpaceSize = 1ULL << kAddressBits;
+    static constexpr uint64_t kLowLimit = 1ULL << 32;  // fast two-level table below this address
 
     GuestMemory();
     ~GuestMemory();
@@ -137,6 +142,16 @@ private:
     static constexpr std::size_t kL2Size = 1U << kL2Bits;
     static constexpr std::size_t kL1Size = 1U << (32 - kPageBits - kL2Bits);
     using L2Table = std::array<Page, kL2Size>;
+    // High addresses: page index bits split 9/9/9/9 (top level uses 8 of them).
+    static constexpr unsigned kRadixBits = 9;
+    static constexpr std::size_t kRadixSize = 1U << kRadixBits;
+    using Leaf = std::array<Page, kRadixSize>;
+    struct Level3 {
+        std::array<std::unique_ptr<Leaf>, kRadixSize> next;
+    };
+    struct Level2 {
+        std::array<std::unique_ptr<Level3>, kRadixSize> next;
+    };
 
     struct RamBlock {
         std::string name;
@@ -146,13 +161,16 @@ private:
     };
 
     [[nodiscard]] const Page* lookup(uint64_t address) const {
-        if (address >= kAddressSpaceSize) return nullptr;
+        if (address >= kLowLimit) return lookupHigh(address);
         const uint64_t pageIndex = address >> kPageBits;
         const L2Table* l2 = l1_[pageIndex >> kL2Bits].get();
         if (!l2) return nullptr;
         const Page& p = (*l2)[pageIndex & (kL2Size - 1)];
         return p.mapped ? &p : nullptr;
     }
+    [[nodiscard]] const Page* lookupHigh(uint64_t address) const;
+    // Existing page entry (mapped or not), or nullptr if its table was never allocated.
+    Page* findEntry(uint64_t pageIndex);
     Page& pageForMapping(uint64_t pageIndex);
     void checkRange(uint64_t base, uint64_t size) const;
     bool fault(uint64_t address, Access access, FaultReason reason, unsigned size);
@@ -163,6 +181,7 @@ private:
     bool writeSlow(uint64_t address, T value);
 
     std::array<std::unique_ptr<L2Table>, kL1Size> l1_;
+    std::array<std::unique_ptr<Level2>, kRadixSize> high_;
     std::vector<RamBlock> ram_;
     std::vector<MemoryRegion> mmioRegions_;
     uint64_t mappedRamBytes_ = 0;

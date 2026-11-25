@@ -71,6 +71,44 @@ if(PS5V_WITH_SDL3)
 endif()
 
 # ---------------------------------------------------------------------------
+# Zydis (x86-64 instruction decoder, MIT). Decoder + formatter only.
+# ---------------------------------------------------------------------------
+set(PS5V_HAS_ZYDIS OFF)
+find_package(Zydis CONFIG QUIET)
+if(TARGET Zydis::Zydis)
+    add_library(ps5v_zydis INTERFACE)
+    target_link_libraries(ps5v_zydis INTERFACE Zydis::Zydis)
+    set(PS5V_HAS_ZYDIS ON)
+    message(STATUS "Zydis: systeme")
+elseif(PS5V_FETCH_DEPS)
+    message(STATUS "Zydis: telechargement v4.1.1")
+    set(ZYDIS_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+    set(ZYDIS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(ZYDIS_BUILD_DOXYGEN OFF CACHE BOOL "" FORCE)
+    set(ZYDIS_BUILD_SHARED_LIB OFF CACHE BOOL "" FORCE)
+    set(ZYDIS_FEATURE_ENCODER OFF CACHE BOOL "" FORCE)
+    set(ZYAN_SYSTEM_ZYCORE OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(zydis
+        GIT_REPOSITORY https://github.com/zyantific/zydis.git
+        GIT_TAG        v4.1.1
+        GIT_SHALLOW    TRUE
+        GIT_SUBMODULES dependencies/zycore)
+    FetchContent_MakeAvailable(zydis)
+    # Third-party headers: no project warnings on them.
+    foreach(_zt Zydis Zycore)
+        get_target_property(_zinc ${_zt} INTERFACE_INCLUDE_DIRECTORIES)
+        set_target_properties(${_zt} PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_zinc}")
+    endforeach()
+    add_library(ps5v_zydis INTERFACE)
+    target_link_libraries(ps5v_zydis INTERFACE Zydis)
+    # The v4.1.1 tag still declares 0x0004000100000000 (4.1.0) in Zydis.h.
+    target_compile_definitions(ps5v_zydis INTERFACE PS5V_ZYDIS_RELEASE="4.1.1")
+    set(PS5V_HAS_ZYDIS ON)
+else()
+    message(FATAL_ERROR "Zydis introuvable et PS5V_FETCH_DEPS=OFF")
+endif()
+
+# ---------------------------------------------------------------------------
 # Qt 6 (GUI only)
 # ---------------------------------------------------------------------------
 if(PS5V_BUILD_GUI)

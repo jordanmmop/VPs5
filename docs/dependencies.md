@@ -9,6 +9,7 @@ Politique : utiliser le paquet installé si CMake le trouve, sinon télécharger
 | SDL | 3.4.18 (archive officielle, SHA-256 `9c75cf16…34a3`) | manettes Xbox/DualSense/génériques, vibration, LED | FetchContent (statique) ou paquet `SDL3` | zlib |
 | GoogleTest | 1.17.0 (tag `v1.17.0`) | tests unitaires et d'intégration | FetchContent ou paquet `GTest` | BSD-3-Clause |
 | Vulkan-Headers | 1.4.335 (tag `v1.4.335`) | en-têtes Vulkan (le chargeur vient du pilote) | `find_package(Vulkan)` ou FetchContent | Apache-2.0 / MIT |
+| Zydis (+ Zycore) | 4.1.1 (tag `v4.1.1`, sous-module `dependencies/zycore`) | décodage et désassemblage x86-64 (encodeur désactivé) | FetchContent (statique) ou paquet `Zydis` | MIT |
 | glslang (outil) | 15.x | régénérer le SPIR-V (`scripts/compile-shaders.*`) — **pas requis pour compiler** | Vulkan SDK / `glslang-tools` | BSD-3 / Apache-2.0 |
 
 Pourquoi ces choix :
@@ -18,8 +19,15 @@ Pourquoi ces choix :
   donc quand même (repli logiciel).
 - **SDL3 en statique** : pas de DLL supplémentaire à distribuer. Seul le sous-système manette est utilisé
   (audio, rendu, GPU, caméra désactivés à la compilation).
+- **Zydis plutôt qu'un décodeur maison** : x86-64 compte des milliers de formes d'instructions ; Zydis est
+  maintenu, complet (jusqu'à AVX-512), en C sans dépendance, et sa sortie est vérifiée contre
+  `llvm-objdump` par les tests ([elf-x86.md](elf-x86.md)). Ses en-têtes sont inclus comme en-têtes système
+  (pas d'avertissements du projet sur du code tiers).
 - **SPIR-V embarqué** (`src/graphics/shaders/generated/*.h`, généré depuis les `.vert/.frag`) : aucune
   dépendance au compilateur de shaders pour compiler le projet.
+
+Programmes x86-64 de test : Clang / LLD / llvm-objdump 18.1.3 (`scripts/build-x86-tests.sh`) — **pas requis
+pour compiler** : les binaires et les listings de référence sont versionnés dans `tests/x86/`.
 
 Outils vérifiés dans l'environnement de développement de cette version : GCC 13.3, Clang 18.1, CMake 3.28,
 Ninja 1.11, Qt 6.4.2, Mesa 25.2 (llvmpipe, Vulkan 1.4), MinGW-w64 GCC 13 (compilation croisée Windows,

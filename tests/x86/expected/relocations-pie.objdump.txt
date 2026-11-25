@@ -1,0 +1,299 @@
+
+bin/relocations-pie.elf:	file format elf64-x86-64
+
+Disassembly of section .text:
+
+0000000000001300 <square>:
+    1300: 55                           	push	rbp
+    1301: 48 89 f8                     	mov	rax, rdi
+    1304: 48 89 e5                     	mov	rbp, rsp
+    1307: 48 0f af c7                  	imul	rax, rdi
+    130b: 5d                           	pop	rbp
+    130c: c3                           	ret
+    130d: 0f 1f 00                     	nop	dword ptr [rax]
+
+0000000000001310 <twice>:
+    1310: 55                           	push	rbp
+    1311: 48 89 e5                     	mov	rbp, rsp
+    1314: 48 8d 04 3f                  	lea	rax, [rdi + rdi]
+    1318: 5d                           	pop	rbp
+    1319: c3                           	ret
+    131a: 66 0f 1f 44 00 00            	nop	word ptr [rax + rax]
+
+0000000000001320 <plus_one>:
+    1320: 55                           	push	rbp
+    1321: 48 89 e5                     	mov	rbp, rsp
+    1324: 48 8d 47 01                  	lea	rax, [rdi + 0x1]
+    1328: 5d                           	pop	rbp
+    1329: c3                           	ret
+    132a: 66 0f 1f 44 00 00            	nop	word ptr [rax + rax]
+
+0000000000001330 <_start>:
+    1330: 55                           	push	rbp
+    1331: 48 89 e5                     	mov	rbp, rsp
+    1334: 41 57                        	push	r15
+    1336: 41 56                        	push	r14
+    1338: 53                           	push	rbx
+    1339: 48 83 ec 18                  	sub	rsp, 0x18
+    133d: bf 07 00 00 00               	mov	edi, 0x7
+    1342: ff 15 08 25 00 00            	call	qword ptr [rip + 0x2508] # 0x3850 <operations>
+    1348: 48 89 05 41 25 00 00         	mov	qword ptr [rip + 0x2541], rax # 0x3890 <results>
+    134f: 48 8b 3d 1a 25 00 00         	mov	rdi, qword ptr [rip + 0x251a] # 0x3870 <names>
+    1356: b8 02 00 00 00               	mov	eax, 0x2
+    135b: 48 bb cd cc cc cc cc cc cc cc	movabs	rbx, -0x3333333333333333
+    1365: 0f 05                        	syscall
+    1367: 48 8d 3d 70 ef ff ff         	lea	rdi, [rip - 0x1090]     # 0x2de
+    136e: b8 02 00 00 00               	mov	eax, 0x2
+    1373: 0f 05                        	syscall
+    1375: b8 14 00 00 00               	mov	eax, 0x14
+    137a: c6 45 e4 00                  	mov	byte ptr [rbp - 0x1c], 0x0
+    137e: 48 8b 15 0b 25 00 00         	mov	rdx, qword ptr [rip + 0x250b] # 0x3890 <results>
+    1385: 66 66 2e 0f 1f 84 00 00 00 00 00     	nop	word ptr cs:[rax + rax]
+    1390: c4 e2 f3 f6 cb               	mulx	rcx, rcx, rbx
+    1395: 89 d7                        	mov	edi, edx
+    1397: 48 c1 e9 03                  	shr	rcx, 0x3
+    139b: 8d 34 09                     	lea	esi, [rcx + rcx]
+    139e: 8d 34 b6                     	lea	esi, [rsi + 4*rsi]
+    13a1: 29 f7                        	sub	edi, esi
+    13a3: 40 80 cf 30                  	or	dil, 0x30
+    13a7: 40 88 7c 05 cf               	mov	byte ptr [rbp + rax - 0x31], dil
+    13ac: 48 ff c8                     	dec	rax
+    13af: 48 83 fa 09                  	cmp	rdx, 0x9
+    13b3: 48 89 ca                     	mov	rdx, rcx
+    13b6: 77 d8                        	ja	0x1390 <_start+0x60>
+    13b8: 48 8d 7c 05 d0               	lea	rdi, [rbp + rax - 0x30]
+    13bd: b8 02 00 00 00               	mov	eax, 0x2
+    13c2: 0f 05                        	syscall
+    13c4: b8 01 00 00 00               	mov	eax, 0x1
+    13c9: bf 0a 00 00 00               	mov	edi, 0xa
+    13ce: 0f 05                        	syscall
+    13d0: bf 07 00 00 00               	mov	edi, 0x7
+    13d5: 4c 8b 35 b4 24 00 00         	mov	r14, qword ptr [rip + 0x24b4] # 0x3890 <results>
+    13dc: ff 15 76 24 00 00            	call	qword ptr [rip + 0x2476] # 0x3858 <operations+0x8>
+    13e2: 48 89 05 af 24 00 00         	mov	qword ptr [rip + 0x24af], rax # 0x3898 <results+0x8>
+    13e9: 48 8b 3d 88 24 00 00         	mov	rdi, qword ptr [rip + 0x2488] # 0x3878 <names+0x8>
+    13f0: b8 02 00 00 00               	mov	eax, 0x2
+    13f5: 0f 05                        	syscall
+    13f7: 48 8d 3d e0 ee ff ff         	lea	rdi, [rip - 0x1120]     # 0x2de
+    13fe: b8 02 00 00 00               	mov	eax, 0x2
+    1403: 0f 05                        	syscall
+    1405: b8 14 00 00 00               	mov	eax, 0x14
+    140a: c6 45 e4 00                  	mov	byte ptr [rbp - 0x1c], 0x0
+    140e: 48 8b 15 83 24 00 00         	mov	rdx, qword ptr [rip + 0x2483] # 0x3898 <results+0x8>
+    1415: 66 66 2e 0f 1f 84 00 00 00 00 00     	nop	word ptr cs:[rax + rax]
+    1420: c4 e2 f3 f6 cb               	mulx	rcx, rcx, rbx
+    1425: 89 d7                        	mov	edi, edx
+    1427: 48 c1 e9 03                  	shr	rcx, 0x3
+    142b: 8d 34 09                     	lea	esi, [rcx + rcx]
+    142e: 8d 34 b6                     	lea	esi, [rsi + 4*rsi]
+    1431: 29 f7                        	sub	edi, esi
+    1433: 40 80 cf 30                  	or	dil, 0x30
+    1437: 40 88 7c 05 cf               	mov	byte ptr [rbp + rax - 0x31], dil
+    143c: 48 ff c8                     	dec	rax
+    143f: 48 83 fa 09                  	cmp	rdx, 0x9
+    1443: 48 89 ca                     	mov	rdx, rcx
+    1446: 77 d8                        	ja	0x1420 <_start+0xf0>
+    1448: 48 8d 7c 05 d0               	lea	rdi, [rbp + rax - 0x30]
+    144d: b8 02 00 00 00               	mov	eax, 0x2
+    1452: 0f 05                        	syscall
+    1454: b8 01 00 00 00               	mov	eax, 0x1
+    1459: bf 0a 00 00 00               	mov	edi, 0xa
+    145e: 0f 05                        	syscall
+    1460: bf 07 00 00 00               	mov	edi, 0x7
+    1465: 4c 8b 3d 2c 24 00 00         	mov	r15, qword ptr [rip + 0x242c] # 0x3898 <results+0x8>
+    146c: ff 15 ee 23 00 00            	call	qword ptr [rip + 0x23ee] # 0x3860 <operations+0x10>
+    1472: 48 89 05 27 24 00 00         	mov	qword ptr [rip + 0x2427], rax # 0x38a0 <results+0x10>
+    1479: 48 8b 3d 00 24 00 00         	mov	rdi, qword ptr [rip + 0x2400] # 0x3880 <names+0x10>
+    1480: b8 02 00 00 00               	mov	eax, 0x2
+    1485: 0f 05                        	syscall
+    1487: 48 8d 3d 50 ee ff ff         	lea	rdi, [rip - 0x11b0]     # 0x2de
+    148e: b8 02 00 00 00               	mov	eax, 0x2
+    1493: 0f 05                        	syscall
+    1495: b8 14 00 00 00               	mov	eax, 0x14
+    149a: c6 45 e4 00                  	mov	byte ptr [rbp - 0x1c], 0x0
+    149e: 48 8b 15 fb 23 00 00         	mov	rdx, qword ptr [rip + 0x23fb] # 0x38a0 <results+0x10>
+    14a5: 66 66 2e 0f 1f 84 00 00 00 00 00     	nop	word ptr cs:[rax + rax]
+    14b0: c4 e2 f3 f6 cb               	mulx	rcx, rcx, rbx
+    14b5: 89 d7                        	mov	edi, edx
+    14b7: 48 c1 e9 03                  	shr	rcx, 0x3
+    14bb: 8d 34 09                     	lea	esi, [rcx + rcx]
+    14be: 8d 34 b6                     	lea	esi, [rsi + 4*rsi]
+    14c1: 29 f7                        	sub	edi, esi
+    14c3: 40 80 cf 30                  	or	dil, 0x30
+    14c7: 40 88 7c 05 cf               	mov	byte ptr [rbp + rax - 0x31], dil
+    14cc: 48 ff c8                     	dec	rax
+    14cf: 48 83 fa 09                  	cmp	rdx, 0x9
+    14d3: 48 89 ca                     	mov	rdx, rcx
+    14d6: 77 d8                        	ja	0x14b0 <_start+0x180>
+    14d8: 48 8d 7c 05 d0               	lea	rdi, [rbp + rax - 0x30]
+    14dd: b8 02 00 00 00               	mov	eax, 0x2
+    14e2: 0f 05                        	syscall
+    14e4: b8 01 00 00 00               	mov	eax, 0x1
+    14e9: bf 0a 00 00 00               	mov	edi, 0xa
+    14ee: 4d 01 f7                     	add	r15, r14
+    14f1: 0f 05                        	syscall
+    14f3: 31 c0                        	xor	eax, eax
+    14f5: 4c 03 3d a4 23 00 00         	add	r15, qword ptr [rip + 0x23a4] # 0x38a0 <results+0x10>
+    14fc: c4 c1 f9 6e c7               	vmovq	xmm0, r15
+    1501: c5 fd d4 05 9f 23 00 00      	vpaddq	ymm0, ymm0, ymmword ptr [rip + 0x239f] # 0x38a8 <results+0x18>
+    1509: c5 fd d4 05 b7 23 00 00      	vpaddq	ymm0, ymm0, ymmword ptr [rip + 0x23b7] # 0x38c8 <results+0x38>
+    1511: c5 fd d4 05 cf 23 00 00      	vpaddq	ymm0, ymm0, ymmword ptr [rip + 0x23cf] # 0x38e8 <results+0x58>
+    1519: c5 fd d4 05 e7 23 00 00      	vpaddq	ymm0, ymm0, ymmword ptr [rip + 0x23e7] # 0x3908 <results+0x78>
+    1521: c5 fd d4 05 ff 23 00 00      	vpaddq	ymm0, ymm0, ymmword ptr [rip + 0x23ff] # 0x3928 <results+0x98>
+    1529: c5 fd d4 05 17 24 00 00      	vpaddq	ymm0, ymm0, ymmword ptr [rip + 0x2417] # 0x3948 <results+0xb8>
+    1531: c5 fd d4 05 2f 24 00 00      	vpaddq	ymm0, ymm0, ymmword ptr [rip + 0x242f] # 0x3968 <results+0xd8>
+    1539: c5 fd d4 05 47 24 00 00      	vpaddq	ymm0, ymm0, ymmword ptr [rip + 0x2447] # 0x3988 <results+0xf8>
+    1541: c5 fd d4 05 5f 24 00 00      	vpaddq	ymm0, ymm0, ymmword ptr [rip + 0x245f] # 0x39a8 <results+0x118>
+    1549: c5 fd d4 05 77 24 00 00      	vpaddq	ymm0, ymm0, ymmword ptr [rip + 0x2477] # 0x39c8 <results+0x138>
+    1551: c5 fd d4 05 8f 24 00 00      	vpaddq	ymm0, ymm0, ymmword ptr [rip + 0x248f] # 0x39e8 <results+0x158>
+    1559: c5 fd d4 05 a7 24 00 00      	vpaddq	ymm0, ymm0, ymmword ptr [rip + 0x24a7] # 0x3a08 <results+0x178>
+    1561: c5 fd d4 05 bf 24 00 00      	vpaddq	ymm0, ymm0, ymmword ptr [rip + 0x24bf] # 0x3a28 <results+0x198>
+    1569: c5 fd d4 05 d7 24 00 00      	vpaddq	ymm0, ymm0, ymmword ptr [rip + 0x24d7] # 0x3a48 <results+0x1b8>
+    1571: c5 fd d4 05 ef 24 00 00      	vpaddq	ymm0, ymm0, ymmword ptr [rip + 0x24ef] # 0x3a68 <results+0x1d8>
+    1579: c4 e3 7d 39 c1 01            	vextracti128	xmm1, ymm0, 0x1
+    157f: c5 f9 d4 c1                  	vpaddq	xmm0, xmm0, xmm1
+    1583: c5 f9 70 c8 ee               	vpshufd	xmm1, xmm0, 0xee        # xmm1 = xmm0[2,3,2,3]
+    1588: c5 f9 d4 c1                  	vpaddq	xmm0, xmm0, xmm1
+    158c: c4 e1 f9 7e c7               	vmovq	rdi, xmm0
+    1591: 48 03 3d f0 24 00 00         	add	rdi, qword ptr [rip + 0x24f0] # 0x3a88 <results+0x1f8>
+    1598: 0f 05                        	syscall
+    159a: cc                           	int3
+    159b: cc                           	int3
+    159c: cc                           	int3
+    159d: cc                           	int3
+    159e: cc                           	int3
+    159f: cc                           	int3
+
+00000000000015a0 <memset>:
+    15a0: 48 89 f8                     	mov	rax, rdi
+    15a3: 48 85 d2                     	test	rdx, rdx
+    15a6: 0f 84 97 00 00 00            	je	0x1643 <memset+0xa3>
+    15ac: 48 83 fa 10                  	cmp	rdx, 0x10
+    15b0: 73 0b                        	jae	0x15bd <memset+0x1d>
+    15b2: 48 89 c7                     	mov	rdi, rax
+    15b5: 49 89 d0                     	mov	r8, rdx
+    15b8: e9 8a 00 00 00               	jmp	0x1647 <memset+0xa7>
+    15bd: 48 81 fa 80 00 00 00         	cmp	rdx, 0x80
+    15c4: 73 04                        	jae	0x15ca <memset+0x2a>
+    15c6: 31 c9                        	xor	ecx, ecx
+    15c8: eb 40                        	jmp	0x160a <memset+0x6a>
+    15ca: c5 f9 6e c6                  	vmovd	xmm0, esi
+    15ce: 48 89 d1                     	mov	rcx, rdx
+    15d1: 31 ff                        	xor	edi, edi
+    15d3: 48 83 e1 80                  	and	rcx, -0x80
+    15d7: c4 e2 7d 78 c0               	vpbroadcastb	ymm0, xmm0
+    15dc: 0f 1f 40 00                  	nop	dword ptr [rax]
+    15e0: c5 fe 7f 04 38               	vmovdqu	ymmword ptr [rax + rdi], ymm0
+    15e5: c5 fe 7f 44 38 20            	vmovdqu	ymmword ptr [rax + rdi + 0x20], ymm0
+    15eb: c5 fe 7f 44 38 40            	vmovdqu	ymmword ptr [rax + rdi + 0x40], ymm0
+    15f1: c5 fe 7f 44 38 60            	vmovdqu	ymmword ptr [rax + rdi + 0x60], ymm0
+    15f7: 48 83 ef 80                  	sub	rdi, -0x80
+    15fb: 48 39 f9                     	cmp	rcx, rdi
+    15fe: 75 e0                        	jne	0x15e0 <memset+0x40>
+    1600: 48 39 d1                     	cmp	rcx, rdx
+    1603: 74 3e                        	je	0x1643 <memset+0xa3>
+    1605: f6 c2 70                     	test	dl, 0x70
+    1608: 74 57                        	je	0x1661 <memset+0xc1>
+    160a: c5 f9 6e c6                  	vmovd	xmm0, esi
+    160e: 49 89 d1                     	mov	r9, rdx
+    1611: 41 89 d0                     	mov	r8d, edx
+    1614: 49 83 e1 f0                  	and	r9, -0x10
+    1618: 41 83 e0 0f                  	and	r8d, 0xf
+    161c: 4a 8d 3c 08                  	lea	rdi, [rax + r9]
+    1620: c4 e2 79 78 c0               	vpbroadcastb	xmm0, xmm0
+    1625: 66 66 2e 0f 1f 84 00 00 00 00 00     	nop	word ptr cs:[rax + rax]
+    1630: c5 fa 7f 04 08               	vmovdqu	xmmword ptr [rax + rcx], xmm0
+    1635: 48 83 c1 10                  	add	rcx, 0x10
+    1639: 49 39 c9                     	cmp	r9, rcx
+    163c: 75 f2                        	jne	0x1630 <memset+0x90>
+    163e: 49 39 d1                     	cmp	r9, rdx
+    1641: 75 04                        	jne	0x1647 <memset+0xa7>
+    1643: c5 f8 77                     	vzeroupper
+    1646: c3                           	ret
+    1647: 55                           	push	rbp
+    1648: 31 c9                        	xor	ecx, ecx
+    164a: 48 89 e5                     	mov	rbp, rsp
+    164d: 0f 1f 00                     	nop	dword ptr [rax]
+    1650: 40 88 34 0f                  	mov	byte ptr [rdi + rcx], sil
+    1654: 48 ff c1                     	inc	rcx
+    1657: 49 39 c8                     	cmp	r8, rcx
+    165a: 75 f4                        	jne	0x1650 <memset+0xb0>
+    165c: 5d                           	pop	rbp
+    165d: c5 f8 77                     	vzeroupper
+    1660: c3                           	ret
+    1661: 48 01 c1                     	add	rcx, rax
+    1664: 83 e2 7f                     	and	edx, 0x7f
+    1667: 48 89 cf                     	mov	rdi, rcx
+    166a: e9 46 ff ff ff               	jmp	0x15b5 <memset+0x15>
+    166f: 90                           	nop
+
+0000000000001670 <memcpy>:
+    1670: 48 89 f8                     	mov	rax, rdi
+    1673: 48 85 d2                     	test	rdx, rdx
+    1676: 0f 84 bc 00 00 00            	je	0x1738 <memcpy+0xc8>
+    167c: 48 83 fa 10                  	cmp	rdx, 0x10
+    1680: 72 1c                        	jb	0x169e <memcpy+0x2e>
+    1682: 48 89 c1                     	mov	rcx, rax
+    1685: 48 29 f1                     	sub	rcx, rsi
+    1688: 48 81 f9 80 00 00 00         	cmp	rcx, 0x80
+    168f: 72 0d                        	jb	0x169e <memcpy+0x2e>
+    1691: 48 81 fa 80 00 00 00         	cmp	rdx, 0x80
+    1698: 73 12                        	jae	0x16ac <memcpy+0x3c>
+    169a: 31 c9                        	xor	ecx, ecx
+    169c: eb 63                        	jmp	0x1701 <memcpy+0x91>
+    169e: 48 89 f7                     	mov	rdi, rsi
+    16a1: 49 89 c0                     	mov	r8, rax
+    16a4: 49 89 d1                     	mov	r9, rdx
+    16a7: e9 90 00 00 00               	jmp	0x173c <memcpy+0xcc>
+    16ac: 48 89 d1                     	mov	rcx, rdx
+    16af: 31 ff                        	xor	edi, edi
+    16b1: 48 83 e1 80                  	and	rcx, -0x80
+    16b5: 66 66 2e 0f 1f 84 00 00 00 00 00     	nop	word ptr cs:[rax + rax]
+    16c0: c5 fc 10 04 3e               	vmovups	ymm0, ymmword ptr [rsi + rdi]
+    16c5: c5 fc 10 4c 3e 20            	vmovups	ymm1, ymmword ptr [rsi + rdi + 0x20]
+    16cb: c5 fc 10 54 3e 40            	vmovups	ymm2, ymmword ptr [rsi + rdi + 0x40]
+    16d1: c5 fc 10 5c 3e 60            	vmovups	ymm3, ymmword ptr [rsi + rdi + 0x60]
+    16d7: c5 fc 11 04 38               	vmovups	ymmword ptr [rax + rdi], ymm0
+    16dc: c5 fc 11 4c 38 20            	vmovups	ymmword ptr [rax + rdi + 0x20], ymm1
+    16e2: c5 fc 11 54 38 40            	vmovups	ymmword ptr [rax + rdi + 0x40], ymm2
+    16e8: c5 fc 11 5c 38 60            	vmovups	ymmword ptr [rax + rdi + 0x60], ymm3
+    16ee: 48 83 ef 80                  	sub	rdi, -0x80
+    16f2: 48 39 f9                     	cmp	rcx, rdi
+    16f5: 75 c9                        	jne	0x16c0 <memcpy+0x50>
+    16f7: 48 39 d1                     	cmp	rcx, rdx
+    16fa: 74 3c                        	je	0x1738 <memcpy+0xc8>
+    16fc: f6 c2 70                     	test	dl, 0x70
+    16ff: 74 64                        	je	0x1765 <memcpy+0xf5>
+    1701: 49 89 d2                     	mov	r10, rdx
+    1704: 41 89 d1                     	mov	r9d, edx
+    1707: 49 83 e2 f0                  	and	r10, -0x10
+    170b: 41 83 e1 0f                  	and	r9d, 0xf
+    170f: 4a 8d 3c 16                  	lea	rdi, [rsi + r10]
+    1713: 4e 8d 04 10                  	lea	r8, [rax + r10]
+    1717: 66 0f 1f 84 00 00 00 00 00   	nop	word ptr [rax + rax]
+    1720: c5 f8 10 04 0e               	vmovups	xmm0, xmmword ptr [rsi + rcx]
+    1725: c5 f8 11 04 08               	vmovups	xmmword ptr [rax + rcx], xmm0
+    172a: 48 83 c1 10                  	add	rcx, 0x10
+    172e: 49 39 ca                     	cmp	r10, rcx
+    1731: 75 ed                        	jne	0x1720 <memcpy+0xb0>
+    1733: 49 39 d2                     	cmp	r10, rdx
+    1736: 75 04                        	jne	0x173c <memcpy+0xcc>
+    1738: c5 f8 77                     	vzeroupper
+    173b: c3                           	ret
+    173c: 55                           	push	rbp
+    173d: 31 c9                        	xor	ecx, ecx
+    173f: 48 89 e5                     	mov	rbp, rsp
+    1742: 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00    	nop	word ptr cs:[rax + rax]
+    1750: 0f b6 14 0f                  	movzx	edx, byte ptr [rdi + rcx]
+    1754: 41 88 14 08                  	mov	byte ptr [r8 + rcx], dl
+    1758: 48 ff c1                     	inc	rcx
+    175b: 49 39 c9                     	cmp	r9, rcx
+    175e: 75 f0                        	jne	0x1750 <memcpy+0xe0>
+    1760: 5d                           	pop	rbp
+    1761: c5 f8 77                     	vzeroupper
+    1764: c3                           	ret
+    1765: 48 01 ce                     	add	rsi, rcx
+    1768: 83 e2 7f                     	and	edx, 0x7f
+    176b: 4c 8d 04 08                  	lea	r8, [rax + rcx]
+    176f: 48 89 f7                     	mov	rdi, rsi
+    1772: e9 2d ff ff ff               	jmp	0x16a4 <memcpy+0x34>

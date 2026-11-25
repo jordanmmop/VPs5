@@ -1,0 +1,383 @@
+
+bin/simd-static.elf:	file format elf64-x86-64
+
+Disassembly of section .text:
+
+0000000000201570 <_start>:
+  201570: 55                           	push	rbp
+  201571: c5 fc 28 05 07 ee ff ff      	vmovaps	ymm0, ymmword ptr [rip - 0x11f9] # 0x200380
+  201579: c5 fc 28 0d 5f ee ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x11a1] # 0x2003e0
+  201581: c5 fc 28 15 97 ef ff ff      	vmovaps	ymm2, ymmword ptr [rip - 0x1069] # 0x200520
+  201589: c5 fc 28 1d cf ed ff ff      	vmovaps	ymm3, ymmword ptr [rip - 0x1231] # 0x200360
+  201591: c5 fc 28 25 87 ec ff ff      	vmovaps	ymm4, ymmword ptr [rip - 0x1379] # 0x200220
+  201599: c5 fc 28 2d 9f ef ff ff      	vmovaps	ymm5, ymmword ptr [rip - 0x1061] # 0x200540
+  2015a1: c5 fc 28 35 d7 ee ff ff      	vmovaps	ymm6, ymmword ptr [rip - 0x1129] # 0x200480
+  2015a9: c5 fc 28 3d 8f ee ff ff      	vmovaps	ymm7, ymmword ptr [rip - 0x1171] # 0x200440
+  2015b1: c5 7c 28 05 a7 ee ff ff      	vmovaps	ymm8, ymmword ptr [rip - 0x1159] # 0x200460
+  2015b9: c4 41 28 57 d2               	vxorps	xmm10, xmm10, xmm10
+  2015be: 48 89 e5                     	mov	rbp, rsp
+  2015c1: c5 fc 29 05 37 17 00 00      	vmovaps	ymmword ptr [rip + 0x1737], ymm0 # 0x202d00 <data_a>
+  2015c9: c5 fc 28 05 af ec ff ff      	vmovaps	ymm0, ymmword ptr [rip - 0x1351] # 0x200280
+  2015d1: c5 fc 29 05 47 17 00 00      	vmovaps	ymmword ptr [rip + 0x1747], ymm0 # 0x202d20 <data_a+0x20>
+  2015d9: c5 fc 28 05 7f eb ff ff      	vmovaps	ymm0, ymmword ptr [rip - 0x1481] # 0x200160
+  2015e1: c5 fc 29 05 57 17 00 00      	vmovaps	ymmword ptr [rip + 0x1757], ymm0 # 0x202d40 <data_a+0x40>
+  2015e9: c5 fc 28 05 ef eb ff ff      	vmovaps	ymm0, ymmword ptr [rip - 0x1411] # 0x2001e0
+  2015f1: c5 fc 29 05 67 17 00 00      	vmovaps	ymmword ptr [rip + 0x1767], ymm0 # 0x202d60 <data_a+0x60>
+  2015f9: c5 fc 29 0d 7f 17 00 00      	vmovaps	ymmword ptr [rip + 0x177f], ymm1 # 0x202d80 <data_a+0x80>
+  201601: c5 fc 28 0d 17 ed ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x12e9] # 0x200320
+  201609: c4 e2 7d 18 05 4e ef ff ff   	vbroadcastss	ymm0, dword ptr [rip - 0x10b2] # 0x200560
+  201612: c5 fc 29 0d 86 17 00 00      	vmovaps	ymmword ptr [rip + 0x1786], ymm1 # 0x202da0 <data_a+0xa0>
+  20161a: c5 fc 28 0d 7e ee ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x1182] # 0x2004a0
+  201622: c5 fc 29 05 d6 1a 00 00      	vmovaps	ymmword ptr [rip + 0x1ad6], ymm0 # 0x203100 <data_b>
+  20162a: c5 fc 29 05 ee 1a 00 00      	vmovaps	ymmword ptr [rip + 0x1aee], ymm0 # 0x203120 <data_b+0x20>
+  201632: c5 fc 29 05 06 1b 00 00      	vmovaps	ymmword ptr [rip + 0x1b06], ymm0 # 0x203140 <data_b+0x40>
+  20163a: c5 fc 29 05 1e 1b 00 00      	vmovaps	ymmword ptr [rip + 0x1b1e], ymm0 # 0x203160 <data_b+0x60>
+  201642: c5 fc 29 05 36 1b 00 00      	vmovaps	ymmword ptr [rip + 0x1b36], ymm0 # 0x203180 <data_b+0x80>
+  20164a: c5 fc 29 05 4e 1b 00 00      	vmovaps	ymmword ptr [rip + 0x1b4e], ymm0 # 0x2031a0 <data_b+0xa0>
+  201652: c5 fc 29 05 66 1b 00 00      	vmovaps	ymmword ptr [rip + 0x1b66], ymm0 # 0x2031c0 <data_b+0xc0>
+  20165a: c5 fc 29 05 7e 1b 00 00      	vmovaps	ymmword ptr [rip + 0x1b7e], ymm0 # 0x2031e0 <data_b+0xe0>
+  201662: c5 fc 29 05 96 1b 00 00      	vmovaps	ymmword ptr [rip + 0x1b96], ymm0 # 0x203200 <data_b+0x100>
+  20166a: c5 fc 29 05 ae 1b 00 00      	vmovaps	ymmword ptr [rip + 0x1bae], ymm0 # 0x203220 <data_b+0x120>
+  201672: c5 fc 29 05 c6 1b 00 00      	vmovaps	ymmword ptr [rip + 0x1bc6], ymm0 # 0x203240 <data_b+0x140>
+  20167a: c5 fc 29 05 de 1b 00 00      	vmovaps	ymmword ptr [rip + 0x1bde], ymm0 # 0x203260 <data_b+0x160>
+  201682: c5 fc 29 05 f6 1b 00 00      	vmovaps	ymmword ptr [rip + 0x1bf6], ymm0 # 0x203280 <data_b+0x180>
+  20168a: c5 fc 29 05 0e 1c 00 00      	vmovaps	ymmword ptr [rip + 0x1c0e], ymm0 # 0x2032a0 <data_b+0x1a0>
+  201692: c5 fc 29 05 26 1c 00 00      	vmovaps	ymmword ptr [rip + 0x1c26], ymm0 # 0x2032c0 <data_b+0x1c0>
+  20169a: c5 fc 29 05 3e 1c 00 00      	vmovaps	ymmword ptr [rip + 0x1c3e], ymm0 # 0x2032e0 <data_b+0x1e0>
+  2016a2: c5 fc 29 05 56 1c 00 00      	vmovaps	ymmword ptr [rip + 0x1c56], ymm0 # 0x203300 <data_b+0x200>
+  2016aa: c5 fc 29 05 6e 1c 00 00      	vmovaps	ymmword ptr [rip + 0x1c6e], ymm0 # 0x203320 <data_b+0x220>
+  2016b2: c5 fc 29 05 86 1c 00 00      	vmovaps	ymmword ptr [rip + 0x1c86], ymm0 # 0x203340 <data_b+0x240>
+  2016ba: c5 fc 29 05 9e 1c 00 00      	vmovaps	ymmword ptr [rip + 0x1c9e], ymm0 # 0x203360 <data_b+0x260>
+  2016c2: c5 fc 29 05 b6 1c 00 00      	vmovaps	ymmword ptr [rip + 0x1cb6], ymm0 # 0x203380 <data_b+0x280>
+  2016ca: c5 fc 29 05 ce 1c 00 00      	vmovaps	ymmword ptr [rip + 0x1cce], ymm0 # 0x2033a0 <data_b+0x2a0>
+  2016d2: c5 fc 29 05 e6 1c 00 00      	vmovaps	ymmword ptr [rip + 0x1ce6], ymm0 # 0x2033c0 <data_b+0x2c0>
+  2016da: c5 fc 29 05 fe 1c 00 00      	vmovaps	ymmword ptr [rip + 0x1cfe], ymm0 # 0x2033e0 <data_b+0x2e0>
+  2016e2: c5 fc 29 05 16 1d 00 00      	vmovaps	ymmword ptr [rip + 0x1d16], ymm0 # 0x203400 <data_b+0x300>
+  2016ea: c5 fc 29 05 2e 1d 00 00      	vmovaps	ymmword ptr [rip + 0x1d2e], ymm0 # 0x203420 <data_b+0x320>
+  2016f2: c5 fc 29 05 46 1d 00 00      	vmovaps	ymmword ptr [rip + 0x1d46], ymm0 # 0x203440 <data_b+0x340>
+  2016fa: c5 fc 29 05 5e 1d 00 00      	vmovaps	ymmword ptr [rip + 0x1d5e], ymm0 # 0x203460 <data_b+0x360>
+  201702: c5 fc 29 05 76 1d 00 00      	vmovaps	ymmword ptr [rip + 0x1d76], ymm0 # 0x203480 <data_b+0x380>
+  20170a: c5 fc 29 05 8e 1d 00 00      	vmovaps	ymmword ptr [rip + 0x1d8e], ymm0 # 0x2034a0 <data_b+0x3a0>
+  201712: c5 fc 29 05 a6 1d 00 00      	vmovaps	ymmword ptr [rip + 0x1da6], ymm0 # 0x2034c0 <data_b+0x3c0>
+  20171a: c5 fc 29 05 be 1d 00 00      	vmovaps	ymmword ptr [rip + 0x1dbe], ymm0 # 0x2034e0 <data_b+0x3e0>
+  201722: c5 fc 29 0d 96 16 00 00      	vmovaps	ymmword ptr [rip + 0x1696], ymm1 # 0x202dc0 <data_a+0xc0>
+  20172a: c5 fc 28 0d 6e eb ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x1492] # 0x2002a0
+  201732: c5 fc 29 0d a6 16 00 00      	vmovaps	ymmword ptr [rip + 0x16a6], ymm1 # 0x202de0 <data_a+0xe0>
+  20173a: c5 fc 28 0d 5e ec ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x13a2] # 0x2003a0
+  201742: c5 fc 29 0d b6 16 00 00      	vmovaps	ymmword ptr [rip + 0x16b6], ymm1 # 0x202e00 <data_a+0x100>
+  20174a: c5 fc 28 0d ae ea ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x1552] # 0x200200
+  201752: c5 fc 29 0d c6 16 00 00      	vmovaps	ymmword ptr [rip + 0x16c6], ymm1 # 0x202e20 <data_a+0x120>
+  20175a: c5 fc 28 0d 7e eb ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x1482] # 0x2002e0
+  201762: c5 fc 29 0d d6 16 00 00      	vmovaps	ymmword ptr [rip + 0x16d6], ymm1 # 0x202e40 <data_a+0x140>
+  20176a: c5 fc 28 0d ce eb ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x1432] # 0x200340
+  201772: c5 fc 29 0d e6 16 00 00      	vmovaps	ymmword ptr [rip + 0x16e6], ymm1 # 0x202e60 <data_a+0x160>
+  20177a: c5 fc 28 0d 3e ec ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x13c2] # 0x2003c0
+  201782: c5 fc 29 0d f6 16 00 00      	vmovaps	ymmword ptr [rip + 0x16f6], ymm1 # 0x202e80 <data_a+0x180>
+  20178a: c5 fc 28 0d 2e ed ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x12d2] # 0x2004c0
+  201792: c5 fc 29 0d 06 17 00 00      	vmovaps	ymmword ptr [rip + 0x1706], ymm1 # 0x202ea0 <data_a+0x1a0>
+  20179a: c5 fc 28 0d 1e eb ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x14e2] # 0x2002c0
+  2017a2: c5 fc 29 0d 16 17 00 00      	vmovaps	ymmword ptr [rip + 0x1716], ymm1 # 0x202ec0 <data_a+0x1c0>
+  2017aa: c5 fc 28 0d 2e ed ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x12d2] # 0x2004e0
+  2017b2: c5 fc 29 0d 26 17 00 00      	vmovaps	ymmword ptr [rip + 0x1726], ymm1 # 0x202ee0 <data_a+0x1e0>
+  2017ba: c5 fc 28 0d de e9 ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x1622] # 0x2001a0
+  2017c2: c5 fc 29 0d 36 17 00 00      	vmovaps	ymmword ptr [rip + 0x1736], ymm1 # 0x202f00 <data_a+0x200>
+  2017ca: c5 fc 28 0d 8e ea ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x1572] # 0x200260
+  2017d2: c5 fc 29 0d 46 17 00 00      	vmovaps	ymmword ptr [rip + 0x1746], ymm1 # 0x202f20 <data_a+0x220>
+  2017da: c5 fc 28 0d 1e ec ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x13e2] # 0x200400
+  2017e2: c5 fc 29 0d 56 17 00 00      	vmovaps	ymmword ptr [rip + 0x1756], ymm1 # 0x202f40 <data_a+0x240>
+  2017ea: c5 fc 28 0d 2e ec ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x13d2] # 0x200420
+  2017f2: c5 fc 29 0d 66 17 00 00      	vmovaps	ymmword ptr [rip + 0x1766], ymm1 # 0x202f60 <data_a+0x260>
+  2017fa: c5 fc 28 0d fe ec ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x1302] # 0x200500
+  201802: c5 fc 29 0d 76 17 00 00      	vmovaps	ymmword ptr [rip + 0x1776], ymm1 # 0x202f80 <data_a+0x280>
+  20180a: c5 fc 28 0d ae e9 ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x1652] # 0x2001c0
+  201812: c5 fc 29 0d 86 17 00 00      	vmovaps	ymmword ptr [rip + 0x1786], ymm1 # 0x202fa0 <data_a+0x2a0>
+  20181a: c5 fc 28 0d 1e ea ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x15e2] # 0x200240
+  201822: c5 fc 29 0d 96 17 00 00      	vmovaps	ymmword ptr [rip + 0x1796], ymm1 # 0x202fc0 <data_a+0x2c0>
+  20182a: c5 fc 28 0d 4e e9 ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x16b2] # 0x200180
+  201832: c5 fc 29 0d a6 17 00 00      	vmovaps	ymmword ptr [rip + 0x17a6], ymm1 # 0x202fe0 <data_a+0x2e0>
+  20183a: c5 fc 28 0d be ea ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x1542] # 0x200300
+  201842: c5 fc 29 0d b6 17 00 00      	vmovaps	ymmword ptr [rip + 0x17b6], ymm1 # 0x203000 <data_a+0x300>
+  20184a: c5 fc 29 15 ce 17 00 00      	vmovaps	ymmword ptr [rip + 0x17ce], ymm2 # 0x203020 <data_a+0x320>
+  201852: c5 fc 29 1d e6 17 00 00      	vmovaps	ymmword ptr [rip + 0x17e6], ymm3 # 0x203040 <data_a+0x340>
+  20185a: c5 fc 29 25 fe 17 00 00      	vmovaps	ymmword ptr [rip + 0x17fe], ymm4 # 0x203060 <data_a+0x360>
+  201862: c5 fc 29 2d 16 18 00 00      	vmovaps	ymmword ptr [rip + 0x1816], ymm5 # 0x203080 <data_a+0x380>
+  20186a: c5 fc 29 35 2e 18 00 00      	vmovaps	ymmword ptr [rip + 0x182e], ymm6 # 0x2030a0 <data_a+0x3a0>
+  201872: c5 fc 29 3d 46 18 00 00      	vmovaps	ymmword ptr [rip + 0x1846], ymm7 # 0x2030c0 <data_a+0x3c0>
+  20187a: c5 7c 29 05 5e 18 00 00      	vmovaps	ymmword ptr [rip + 0x185e], ymm8 # 0x2030e0 <data_a+0x3e0>
+  201882: c5 7c 28 0d 76 14 00 00      	vmovaps	ymm9, ymmword ptr [rip + 0x1476] # 0x202d00 <data_a>
+  20188a: c5 7c 28 1d ce 16 00 00      	vmovaps	ymm11, ymmword ptr [rip + 0x16ce] # 0x202f60 <data_a+0x260>
+  201892: c4 62 35 b8 15 65 18 00 00   	vfmadd231ps	ymm10, ymm9, ymmword ptr [rip + 0x1865] # ymm10 = (ymm9 * mem) + ymm10
+                                                                        # 0x203100 <data_b>
+  20189b: c5 7c 28 0d 7d 14 00 00      	vmovaps	ymm9, ymmword ptr [rip + 0x147d] # 0x202d20 <data_a+0x20>
+  2018a3: c4 62 2d 98 0d 74 18 00 00   	vfmadd132ps	ymm9, ymm10, ymmword ptr [rip + 0x1874] # ymm9 = (ymm9 * mem) + ymm10
+                                                                        # 0x203120 <data_b+0x20>
+  2018ac: c5 7c 28 15 8c 14 00 00      	vmovaps	ymm10, ymmword ptr [rip + 0x148c] # 0x202d40 <data_a+0x40>
+  2018b4: c4 62 35 98 15 83 18 00 00   	vfmadd132ps	ymm10, ymm9, ymmword ptr [rip + 0x1883] # ymm10 = (ymm10 * mem) + ymm9
+                                                                        # 0x203140 <data_b+0x40>
+  2018bd: c5 7c 28 0d 9b 14 00 00      	vmovaps	ymm9, ymmword ptr [rip + 0x149b] # 0x202d60 <data_a+0x60>
+  2018c5: c4 62 2d 98 0d 92 18 00 00   	vfmadd132ps	ymm9, ymm10, ymmword ptr [rip + 0x1892] # ymm9 = (ymm9 * mem) + ymm10
+                                                                        # 0x203160 <data_b+0x60>
+  2018ce: c5 7c 28 15 aa 14 00 00      	vmovaps	ymm10, ymmword ptr [rip + 0x14aa] # 0x202d80 <data_a+0x80>
+  2018d6: c4 62 35 98 15 a1 18 00 00   	vfmadd132ps	ymm10, ymm9, ymmword ptr [rip + 0x18a1] # ymm10 = (ymm10 * mem) + ymm9
+                                                                        # 0x203180 <data_b+0x80>
+  2018df: c5 7c 28 0d b9 14 00 00      	vmovaps	ymm9, ymmword ptr [rip + 0x14b9] # 0x202da0 <data_a+0xa0>
+  2018e7: c4 62 2d 98 0d b0 18 00 00   	vfmadd132ps	ymm9, ymm10, ymmword ptr [rip + 0x18b0] # ymm9 = (ymm9 * mem) + ymm10
+                                                                        # 0x2031a0 <data_b+0xa0>
+  2018f0: c5 7c 28 15 c8 14 00 00      	vmovaps	ymm10, ymmword ptr [rip + 0x14c8] # 0x202dc0 <data_a+0xc0>
+  2018f8: c4 62 35 98 15 bf 18 00 00   	vfmadd132ps	ymm10, ymm9, ymmword ptr [rip + 0x18bf] # ymm10 = (ymm10 * mem) + ymm9
+                                                                        # 0x2031c0 <data_b+0xc0>
+  201901: c5 7c 28 0d d7 14 00 00      	vmovaps	ymm9, ymmword ptr [rip + 0x14d7] # 0x202de0 <data_a+0xe0>
+  201909: c4 62 2d 98 0d ce 18 00 00   	vfmadd132ps	ymm9, ymm10, ymmword ptr [rip + 0x18ce] # ymm9 = (ymm9 * mem) + ymm10
+                                                                        # 0x2031e0 <data_b+0xe0>
+  201912: c5 7c 28 15 e6 14 00 00      	vmovaps	ymm10, ymmword ptr [rip + 0x14e6] # 0x202e00 <data_a+0x100>
+  20191a: c4 62 35 98 15 dd 18 00 00   	vfmadd132ps	ymm10, ymm9, ymmword ptr [rip + 0x18dd] # ymm10 = (ymm10 * mem) + ymm9
+                                                                        # 0x203200 <data_b+0x100>
+  201923: c5 7c 28 0d f5 14 00 00      	vmovaps	ymm9, ymmword ptr [rip + 0x14f5] # 0x202e20 <data_a+0x120>
+  20192b: c4 62 2d 98 0d ec 18 00 00   	vfmadd132ps	ymm9, ymm10, ymmword ptr [rip + 0x18ec] # ymm9 = (ymm9 * mem) + ymm10
+                                                                        # 0x203220 <data_b+0x120>
+  201934: c5 7c 28 15 04 15 00 00      	vmovaps	ymm10, ymmword ptr [rip + 0x1504] # 0x202e40 <data_a+0x140>
+  20193c: c4 62 35 98 15 fb 18 00 00   	vfmadd132ps	ymm10, ymm9, ymmword ptr [rip + 0x18fb] # ymm10 = (ymm10 * mem) + ymm9
+                                                                        # 0x203240 <data_b+0x140>
+  201945: c5 7c 28 0d 13 15 00 00      	vmovaps	ymm9, ymmword ptr [rip + 0x1513] # 0x202e60 <data_a+0x160>
+  20194d: c4 62 2d 98 0d 0a 19 00 00   	vfmadd132ps	ymm9, ymm10, ymmword ptr [rip + 0x190a] # ymm9 = (ymm9 * mem) + ymm10
+                                                                        # 0x203260 <data_b+0x160>
+  201956: c5 7c 28 15 22 15 00 00      	vmovaps	ymm10, ymmword ptr [rip + 0x1522] # 0x202e80 <data_a+0x180>
+  20195e: c4 62 35 98 15 19 19 00 00   	vfmadd132ps	ymm10, ymm9, ymmword ptr [rip + 0x1919] # ymm10 = (ymm10 * mem) + ymm9
+                                                                        # 0x203280 <data_b+0x180>
+  201967: c5 7c 28 0d 31 15 00 00      	vmovaps	ymm9, ymmword ptr [rip + 0x1531] # 0x202ea0 <data_a+0x1a0>
+  20196f: c4 62 2d 98 0d 28 19 00 00   	vfmadd132ps	ymm9, ymm10, ymmword ptr [rip + 0x1928] # ymm9 = (ymm9 * mem) + ymm10
+                                                                        # 0x2032a0 <data_b+0x1a0>
+  201978: c5 7c 28 15 40 15 00 00      	vmovaps	ymm10, ymmword ptr [rip + 0x1540] # 0x202ec0 <data_a+0x1c0>
+  201980: c4 62 35 98 15 37 19 00 00   	vfmadd132ps	ymm10, ymm9, ymmword ptr [rip + 0x1937] # ymm10 = (ymm10 * mem) + ymm9
+                                                                        # 0x2032c0 <data_b+0x1c0>
+  201989: c5 7c 28 0d 4f 15 00 00      	vmovaps	ymm9, ymmword ptr [rip + 0x154f] # 0x202ee0 <data_a+0x1e0>
+  201991: c4 62 2d 98 0d 46 19 00 00   	vfmadd132ps	ymm9, ymm10, ymmword ptr [rip + 0x1946] # ymm9 = (ymm9 * mem) + ymm10
+                                                                        # 0x2032e0 <data_b+0x1e0>
+  20199a: c5 7c 28 15 5e 15 00 00      	vmovaps	ymm10, ymmword ptr [rip + 0x155e] # 0x202f00 <data_a+0x200>
+  2019a2: c4 62 35 98 15 55 19 00 00   	vfmadd132ps	ymm10, ymm9, ymmword ptr [rip + 0x1955] # ymm10 = (ymm10 * mem) + ymm9
+                                                                        # 0x203300 <data_b+0x200>
+  2019ab: c5 7c 28 0d 6d 15 00 00      	vmovaps	ymm9, ymmword ptr [rip + 0x156d] # 0x202f20 <data_a+0x220>
+  2019b3: c4 62 2d 98 0d 64 19 00 00   	vfmadd132ps	ymm9, ymm10, ymmword ptr [rip + 0x1964] # ymm9 = (ymm9 * mem) + ymm10
+                                                                        # 0x203320 <data_b+0x220>
+  2019bc: c5 7c 28 15 7c 15 00 00      	vmovaps	ymm10, ymmword ptr [rip + 0x157c] # 0x202f40 <data_a+0x240>
+  2019c4: c4 62 35 98 15 73 19 00 00   	vfmadd132ps	ymm10, ymm9, ymmword ptr [rip + 0x1973] # ymm10 = (ymm10 * mem) + ymm9
+                                                                        # 0x203340 <data_b+0x240>
+  2019cd: c5 7c 28 0d ab 15 00 00      	vmovaps	ymm9, ymmword ptr [rip + 0x15ab] # 0x202f80 <data_a+0x280>
+  2019d5: c4 62 2d 98 1d 82 19 00 00   	vfmadd132ps	ymm11, ymm10, ymmword ptr [rip + 0x1982] # ymm11 = (ymm11 * mem) + ymm10
+                                                                        # 0x203360 <data_b+0x260>
+  2019de: c4 62 25 98 0d 99 19 00 00   	vfmadd132ps	ymm9, ymm11, ymmword ptr [rip + 0x1999] # ymm9 = (ymm9 * mem) + ymm11
+                                                                        # 0x203380 <data_b+0x280>
+  2019e7: c4 62 7d b8 0d b0 15 00 00   	vfmadd231ps	ymm9, ymm0, ymmword ptr [rip + 0x15b0] # ymm9 = (ymm0 * mem) + ymm9
+                                                                        # 0x202fa0 <data_a+0x2a0>
+  2019f0: c4 62 7d b8 0d c7 15 00 00   	vfmadd231ps	ymm9, ymm0, ymmword ptr [rip + 0x15c7] # ymm9 = (ymm0 * mem) + ymm9
+                                                                        # 0x202fc0 <data_a+0x2c0>
+  2019f9: c4 62 7d b8 0d de 15 00 00   	vfmadd231ps	ymm9, ymm0, ymmword ptr [rip + 0x15de] # ymm9 = (ymm0 * mem) + ymm9
+                                                                        # 0x202fe0 <data_a+0x2e0>
+  201a02: c4 62 7d b8 c9               	vfmadd231ps	ymm9, ymm0, ymm1 # ymm9 = (ymm0 * ymm1) + ymm9
+  201a07: c4 62 7d b8 ca               	vfmadd231ps	ymm9, ymm0, ymm2 # ymm9 = (ymm0 * ymm2) + ymm9
+  201a0c: c4 62 7d b8 cb               	vfmadd231ps	ymm9, ymm0, ymm3 # ymm9 = (ymm0 * ymm3) + ymm9
+  201a11: c4 62 7d b8 cc               	vfmadd231ps	ymm9, ymm0, ymm4 # ymm9 = (ymm0 * ymm4) + ymm9
+  201a16: c4 62 7d b8 cd               	vfmadd231ps	ymm9, ymm0, ymm5 # ymm9 = (ymm0 * ymm5) + ymm9
+  201a1b: c4 62 7d b8 ce               	vfmadd231ps	ymm9, ymm0, ymm6 # ymm9 = (ymm0 * ymm6) + ymm9
+  201a20: c4 62 7d b8 cf               	vfmadd231ps	ymm9, ymm0, ymm7 # ymm9 = (ymm0 * ymm7) + ymm9
+  201a25: c4 62 3d b8 c8               	vfmadd231ps	ymm9, ymm8, ymm0 # ymm9 = (ymm8 * ymm0) + ymm9
+  201a2a: c5 f8 57 c0                  	vxorps	xmm0, xmm0, xmm0
+  201a2e: c5 b2 58 c0                  	vaddss	xmm0, xmm9, xmm0
+  201a32: c4 c1 7a 16 c9               	vmovshdup	xmm1, xmm9      # xmm1 = xmm9[1,1,3,3]
+  201a37: c5 fa 58 c1                  	vaddss	xmm0, xmm0, xmm1
+  201a3b: c4 c1 31 c6 c9 01            	vshufpd	xmm1, xmm9, xmm9, 0x1   # xmm1 = xmm9[1,0]
+  201a41: c5 fa 58 c1                  	vaddss	xmm0, xmm0, xmm1
+  201a45: c4 c1 30 c6 c9 ff            	vshufps	xmm1, xmm9, xmm9, 0xff  # xmm1 = xmm9[3,3,3,3]
+  201a4b: c5 fa 58 c1                  	vaddss	xmm0, xmm0, xmm1
+  201a4f: c4 63 7d 19 c9 01            	vextractf128	xmm1, ymm9, 0x1
+  201a55: c5 fa 16 d1                  	vmovshdup	xmm2, xmm1      # xmm2 = xmm1[1,1,3,3]
+  201a59: c5 fa 58 c1                  	vaddss	xmm0, xmm0, xmm1
+  201a5d: c5 fa 58 c2                  	vaddss	xmm0, xmm0, xmm2
+  201a61: c5 f1 c6 d1 01               	vshufpd	xmm2, xmm1, xmm1, 0x1   # xmm2 = xmm1[1,0]
+  201a66: c5 f0 c6 c9 ff               	vshufps	xmm1, xmm1, xmm1, 0xff  # xmm1 = xmm1[3,3,3,3]
+  201a6b: c5 fa 58 c2                  	vaddss	xmm0, xmm0, xmm2
+  201a6f: c5 fa 58 c1                  	vaddss	xmm0, xmm0, xmm1
+  201a73: c4 e1 fa 2c c0               	vcvttss2si	rax, xmm0
+  201a78: c5 fa 5c 05 e4 ea ff ff      	vsubss	xmm0, xmm0, dword ptr [rip - 0x151c] # 0x200564
+  201a80: 48 89 c1                     	mov	rcx, rax
+  201a83: 48 c1 f9 3f                  	sar	rcx, 0x3f
+  201a87: c4 e1 fa 2c f8               	vcvttss2si	rdi, xmm0
+  201a8c: 48 21 cf                     	and	rdi, rcx
+  201a8f: 48 09 c7                     	or	rdi, rax
+  201a92: c5 f8 77                     	vzeroupper
+  201a95: e8 16 00 00 00               	call	0x201ab0 <ps5v_print_u64>
+  201a9a: b8 01 00 00 00               	mov	eax, 0x1
+  201a9f: bf 0a 00 00 00               	mov	edi, 0xa
+  201aa4: 0f 05                        	syscall
+  201aa6: 31 c0                        	xor	eax, eax
+  201aa8: 31 ff                        	xor	edi, edi
+  201aaa: 0f 05                        	syscall
+  201aac: 0f 1f 40 00                  	nop	dword ptr [rax]
+
+0000000000201ab0 <ps5v_print_u64>:
+  201ab0: 55                           	push	rbp
+  201ab1: 48 89 e5                     	mov	rbp, rsp
+  201ab4: 48 89 fa                     	mov	rdx, rdi
+  201ab7: b8 14 00 00 00               	mov	eax, 0x14
+  201abc: 48 b9 cd cc cc cc cc cc cc cc	movabs	rcx, -0x3333333333333333
+  201ac6: c6 45 f4 00                  	mov	byte ptr [rbp - 0xc], 0x0
+  201aca: 66 0f 1f 44 00 00            	nop	word ptr [rax + rax]
+  201ad0: c4 e2 cb f6 f1               	mulx	rsi, rsi, rcx
+  201ad5: 41 89 d0                     	mov	r8d, edx
+  201ad8: 48 c1 ee 03                  	shr	rsi, 0x3
+  201adc: 8d 3c 36                     	lea	edi, [rsi + rsi]
+  201adf: 8d 3c bf                     	lea	edi, [rdi + 4*rdi]
+  201ae2: 41 29 f8                     	sub	r8d, edi
+  201ae5: 41 80 c8 30                  	or	r8b, 0x30
+  201ae9: 44 88 44 05 df               	mov	byte ptr [rbp + rax - 0x21], r8b
+  201aee: 48 ff c8                     	dec	rax
+  201af1: 48 83 fa 09                  	cmp	rdx, 0x9
+  201af5: 48 89 f2                     	mov	rdx, rsi
+  201af8: 77 d6                        	ja	0x201ad0 <ps5v_print_u64+0x20>
+  201afa: 48 8d 7c 05 e0               	lea	rdi, [rbp + rax - 0x20]
+  201aff: b8 02 00 00 00               	mov	eax, 0x2
+  201b04: 0f 05                        	syscall
+  201b06: 5d                           	pop	rbp
+  201b07: c3                           	ret
+  201b08: cc                           	int3
+  201b09: cc                           	int3
+  201b0a: cc                           	int3
+  201b0b: cc                           	int3
+  201b0c: cc                           	int3
+  201b0d: cc                           	int3
+  201b0e: cc                           	int3
+  201b0f: cc                           	int3
+
+0000000000201b10 <memset>:
+  201b10: 48 89 f8                     	mov	rax, rdi
+  201b13: 48 85 d2                     	test	rdx, rdx
+  201b16: 0f 84 97 00 00 00            	je	0x201bb3 <memset+0xa3>
+  201b1c: 48 83 fa 10                  	cmp	rdx, 0x10
+  201b20: 73 0b                        	jae	0x201b2d <memset+0x1d>
+  201b22: 48 89 c7                     	mov	rdi, rax
+  201b25: 49 89 d0                     	mov	r8, rdx
+  201b28: e9 8a 00 00 00               	jmp	0x201bb7 <memset+0xa7>
+  201b2d: 48 81 fa 80 00 00 00         	cmp	rdx, 0x80
+  201b34: 73 04                        	jae	0x201b3a <memset+0x2a>
+  201b36: 31 c9                        	xor	ecx, ecx
+  201b38: eb 40                        	jmp	0x201b7a <memset+0x6a>
+  201b3a: c5 f9 6e c6                  	vmovd	xmm0, esi
+  201b3e: 48 89 d1                     	mov	rcx, rdx
+  201b41: 31 ff                        	xor	edi, edi
+  201b43: 48 83 e1 80                  	and	rcx, -0x80
+  201b47: c4 e2 7d 78 c0               	vpbroadcastb	ymm0, xmm0
+  201b4c: 0f 1f 40 00                  	nop	dword ptr [rax]
+  201b50: c5 fe 7f 04 38               	vmovdqu	ymmword ptr [rax + rdi], ymm0
+  201b55: c5 fe 7f 44 38 20            	vmovdqu	ymmword ptr [rax + rdi + 0x20], ymm0
+  201b5b: c5 fe 7f 44 38 40            	vmovdqu	ymmword ptr [rax + rdi + 0x40], ymm0
+  201b61: c5 fe 7f 44 38 60            	vmovdqu	ymmword ptr [rax + rdi + 0x60], ymm0
+  201b67: 48 83 ef 80                  	sub	rdi, -0x80
+  201b6b: 48 39 f9                     	cmp	rcx, rdi
+  201b6e: 75 e0                        	jne	0x201b50 <memset+0x40>
+  201b70: 48 39 d1                     	cmp	rcx, rdx
+  201b73: 74 3e                        	je	0x201bb3 <memset+0xa3>
+  201b75: f6 c2 70                     	test	dl, 0x70
+  201b78: 74 57                        	je	0x201bd1 <memset+0xc1>
+  201b7a: c5 f9 6e c6                  	vmovd	xmm0, esi
+  201b7e: 49 89 d1                     	mov	r9, rdx
+  201b81: 41 89 d0                     	mov	r8d, edx
+  201b84: 49 83 e1 f0                  	and	r9, -0x10
+  201b88: 41 83 e0 0f                  	and	r8d, 0xf
+  201b8c: 4a 8d 3c 08                  	lea	rdi, [rax + r9]
+  201b90: c4 e2 79 78 c0               	vpbroadcastb	xmm0, xmm0
+  201b95: 66 66 2e 0f 1f 84 00 00 00 00 00     	nop	word ptr cs:[rax + rax]
+  201ba0: c5 fa 7f 04 08               	vmovdqu	xmmword ptr [rax + rcx], xmm0
+  201ba5: 48 83 c1 10                  	add	rcx, 0x10
+  201ba9: 49 39 c9                     	cmp	r9, rcx
+  201bac: 75 f2                        	jne	0x201ba0 <memset+0x90>
+  201bae: 49 39 d1                     	cmp	r9, rdx
+  201bb1: 75 04                        	jne	0x201bb7 <memset+0xa7>
+  201bb3: c5 f8 77                     	vzeroupper
+  201bb6: c3                           	ret
+  201bb7: 55                           	push	rbp
+  201bb8: 31 c9                        	xor	ecx, ecx
+  201bba: 48 89 e5                     	mov	rbp, rsp
+  201bbd: 0f 1f 00                     	nop	dword ptr [rax]
+  201bc0: 40 88 34 0f                  	mov	byte ptr [rdi + rcx], sil
+  201bc4: 48 ff c1                     	inc	rcx
+  201bc7: 49 39 c8                     	cmp	r8, rcx
+  201bca: 75 f4                        	jne	0x201bc0 <memset+0xb0>
+  201bcc: 5d                           	pop	rbp
+  201bcd: c5 f8 77                     	vzeroupper
+  201bd0: c3                           	ret
+  201bd1: 48 01 c1                     	add	rcx, rax
+  201bd4: 83 e2 7f                     	and	edx, 0x7f
+  201bd7: 48 89 cf                     	mov	rdi, rcx
+  201bda: e9 46 ff ff ff               	jmp	0x201b25 <memset+0x15>
+  201bdf: 90                           	nop
+
+0000000000201be0 <memcpy>:
+  201be0: 48 89 f8                     	mov	rax, rdi
+  201be3: 48 85 d2                     	test	rdx, rdx
+  201be6: 0f 84 bc 00 00 00            	je	0x201ca8 <memcpy+0xc8>
+  201bec: 48 83 fa 10                  	cmp	rdx, 0x10
+  201bf0: 72 1c                        	jb	0x201c0e <memcpy+0x2e>
+  201bf2: 48 89 c1                     	mov	rcx, rax
+  201bf5: 48 29 f1                     	sub	rcx, rsi
+  201bf8: 48 81 f9 80 00 00 00         	cmp	rcx, 0x80
+  201bff: 72 0d                        	jb	0x201c0e <memcpy+0x2e>
+  201c01: 48 81 fa 80 00 00 00         	cmp	rdx, 0x80
+  201c08: 73 12                        	jae	0x201c1c <memcpy+0x3c>
+  201c0a: 31 c9                        	xor	ecx, ecx
+  201c0c: eb 63                        	jmp	0x201c71 <memcpy+0x91>
+  201c0e: 48 89 f7                     	mov	rdi, rsi
+  201c11: 49 89 c0                     	mov	r8, rax
+  201c14: 49 89 d1                     	mov	r9, rdx
+  201c17: e9 90 00 00 00               	jmp	0x201cac <memcpy+0xcc>
+  201c1c: 48 89 d1                     	mov	rcx, rdx
+  201c1f: 31 ff                        	xor	edi, edi
+  201c21: 48 83 e1 80                  	and	rcx, -0x80
+  201c25: 66 66 2e 0f 1f 84 00 00 00 00 00     	nop	word ptr cs:[rax + rax]
+  201c30: c5 fc 10 04 3e               	vmovups	ymm0, ymmword ptr [rsi + rdi]
+  201c35: c5 fc 10 4c 3e 20            	vmovups	ymm1, ymmword ptr [rsi + rdi + 0x20]
+  201c3b: c5 fc 10 54 3e 40            	vmovups	ymm2, ymmword ptr [rsi + rdi + 0x40]
+  201c41: c5 fc 10 5c 3e 60            	vmovups	ymm3, ymmword ptr [rsi + rdi + 0x60]
+  201c47: c5 fc 11 04 38               	vmovups	ymmword ptr [rax + rdi], ymm0
+  201c4c: c5 fc 11 4c 38 20            	vmovups	ymmword ptr [rax + rdi + 0x20], ymm1
+  201c52: c5 fc 11 54 38 40            	vmovups	ymmword ptr [rax + rdi + 0x40], ymm2
+  201c58: c5 fc 11 5c 38 60            	vmovups	ymmword ptr [rax + rdi + 0x60], ymm3
+  201c5e: 48 83 ef 80                  	sub	rdi, -0x80
+  201c62: 48 39 f9                     	cmp	rcx, rdi
+  201c65: 75 c9                        	jne	0x201c30 <memcpy+0x50>
+  201c67: 48 39 d1                     	cmp	rcx, rdx
+  201c6a: 74 3c                        	je	0x201ca8 <memcpy+0xc8>
+  201c6c: f6 c2 70                     	test	dl, 0x70
+  201c6f: 74 64                        	je	0x201cd5 <memcpy+0xf5>
+  201c71: 49 89 d2                     	mov	r10, rdx
+  201c74: 41 89 d1                     	mov	r9d, edx
+  201c77: 49 83 e2 f0                  	and	r10, -0x10
+  201c7b: 41 83 e1 0f                  	and	r9d, 0xf
+  201c7f: 4a 8d 3c 16                  	lea	rdi, [rsi + r10]
+  201c83: 4e 8d 04 10                  	lea	r8, [rax + r10]
+  201c87: 66 0f 1f 84 00 00 00 00 00   	nop	word ptr [rax + rax]
+  201c90: c5 f8 10 04 0e               	vmovups	xmm0, xmmword ptr [rsi + rcx]
+  201c95: c5 f8 11 04 08               	vmovups	xmmword ptr [rax + rcx], xmm0
+  201c9a: 48 83 c1 10                  	add	rcx, 0x10
+  201c9e: 49 39 ca                     	cmp	r10, rcx
+  201ca1: 75 ed                        	jne	0x201c90 <memcpy+0xb0>
+  201ca3: 49 39 d2                     	cmp	r10, rdx
+  201ca6: 75 04                        	jne	0x201cac <memcpy+0xcc>
+  201ca8: c5 f8 77                     	vzeroupper
+  201cab: c3                           	ret
+  201cac: 55                           	push	rbp
+  201cad: 31 c9                        	xor	ecx, ecx
+  201caf: 48 89 e5                     	mov	rbp, rsp
+  201cb2: 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00    	nop	word ptr cs:[rax + rax]
+  201cc0: 0f b6 14 0f                  	movzx	edx, byte ptr [rdi + rcx]
+  201cc4: 41 88 14 08                  	mov	byte ptr [r8 + rcx], dl
+  201cc8: 48 ff c1                     	inc	rcx
+  201ccb: 49 39 c9                     	cmp	r9, rcx
+  201cce: 75 f0                        	jne	0x201cc0 <memcpy+0xe0>
+  201cd0: 5d                           	pop	rbp
+  201cd1: c5 f8 77                     	vzeroupper
+  201cd4: c3                           	ret
+  201cd5: 48 01 ce                     	add	rsi, rcx
+  201cd8: 83 e2 7f                     	and	edx, 0x7f
+  201cdb: 4c 8d 04 08                  	lea	r8, [rax + rcx]
+  201cdf: 48 89 f7                     	mov	rdi, rsi
+  201ce2: e9 2d ff ff ff               	jmp	0x201c14 <memcpy+0x34>

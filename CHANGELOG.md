@@ -2,6 +2,36 @@
 
 Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable).
 
+## [0.3.0] — 2026-11-25 — chargeur ELF64 et décodeur x86-64 (analyse statique)
+
+### Ajouté
+- **Programmes x86-64 de test** (`tests/x86`) : 4 programmes C autonomes (`hello`, `fibonacci`,
+  `relocations`, `simd` AVX2/FMA) compilés avec Clang/LLD 18 en versions statique et PIE, avec une ABI de
+  test propre au projet ; génération reproductible à l'octet près (`scripts/build-x86-tests.sh`) et
+  listings `llvm-objdump` de référence versionnés.
+- **Chargeur ELF64** (`src/loader`) : ELF64 x86-64 `ET_EXEC` et PIE sans chargeur dynamique, segments,
+  BSS, droits par page, relocations `R_X86_64_RELATIVE`, RELRO en lecture seule, PIE chargé au-dessus de
+  4 Gio. Refus explicite de tout fichier chiffré, signé ou non pris en charge (32 bits, autre architecture,
+  liaison dynamique, autres relocations…) ; lecture bornée des fichiers non fiables.
+- **Désassembleur x86-64** (`src/x86`) avec **Zydis 4.1.1** (MIT) : syntaxe Intel alignée sur
+  `llvm-objdump`, cibles de branchement à l'adresse invitée, octets invalides signalés.
+- **Mémoire invitée 64 bits** : espace de 47 bits, table radix à quatre niveaux au-delà de 4 Gio
+  (chemin rapide inchangé en dessous).
+- `ps5v-cli elf <fichier> [--load] [--base ADR]`, `ps5v-cli x86dis <fichier> [--base ADR] [--max N]` ;
+  `ps5v-cli probe` valide désormais les ELF avec le chargeur.
+- Page **Analyse x86-64** dans l'interface (résumé, carte mémoire effective, listing) et option
+  `PS5Virtual --analyze <fichier>` ; programmes de test copiés dans `<exe>/x86-tests`.
+- Inventaire des fonctionnalités : zone « x86-64 (analyse) » ; la zone « PS5 » reste entièrement « absent ».
+- 161 tests (20 nouveaux), dont la comparaison des 1 870 instructions des programmes de test avec
+  `llvm-objdump` : adresses et longueurs identiques ; 1 451 textes identiques tels quels, 419 après
+  normalisation de 5 conventions d'écriture documentées (`docs/elf-x86.md`).
+
+### Mesuré
+- Interpréteur PVX-1 après l'extension 64 bits : 126 à 131 MIPS par cœur (≈127 en 0.2.0).
+
+### Non fait
+- Aucune instruction x86-64 n'est exécutée (étape 0.4) ; aucun exécutable PS5 n'est pris en charge.
+
 ## [0.2.0] — 2026-11-25 — exploitation du matériel du PC
 
 ### Ajouté

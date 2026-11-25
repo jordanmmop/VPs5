@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(PS5Virtual
-    VERSION 0.2.0
+    VERSION 0.3.0
     DESCRIPTION "Environnement d'emulation experimental (PS5 Virtual)"
     LANGUAGES CXX)
 
@@ -40,13 +40,18 @@ configure_file(src/core/BuildInfo.h.in ${CMAKE_BINARY_DIR}/generated/ps5v/BuildI
 # The GUI library and ps5v-cli use <exe dir>/homebrew as their default program
 # directory: copy the test/demo programs next to each executable after it is
 # built (works with single- and multi-config generators such as Visual Studio).
+# The x86-64 test programs (tests/x86/bin, built by scripts/build-x86-tests.sh)
+# go to <exe dir>/x86-tests for the analysis page and ps5v-cli elf/x86dis.
 file(GLOB PS5V_HOMEBREW_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/homebrew/*.pvxasm)
+file(GLOB PS5V_X86_TEST_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/x86/bin/*.elf)
 function(ps5v_copy_homebrew target)
     # A separate always-run target (copy_if_different is cheap) so that edited
     # programs are refreshed even when the executable itself is up to date.
     add_custom_target(${target}_homebrew ALL
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${target}>/homebrew"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PS5V_HOMEBREW_FILES} "$<TARGET_FILE_DIR:${target}>/homebrew"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${target}>/x86-tests"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PS5V_X86_TEST_FILES} "$<TARGET_FILE_DIR:${target}>/x86-tests"
         COMMENT "Copie des programmes homebrew a cote de ${target}"
         VERBATIM)
     add_dependencies(${target}_homebrew ${target})
