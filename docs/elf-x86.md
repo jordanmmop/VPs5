@@ -10,9 +10,8 @@ encore l'exécuter. Elle se compose de quatre éléments, chacun vérifié par d
 | Décodeur / désassembleur x86-64 (Zydis 4.1.1) | `src/x86/` | `X86DisassemblerTest` : 1 870 instructions comparées à `llvm-objdump` |
 | Mémoire invitée étendue à 64 bits (47 bits utiles) | `src/emulator/memory/` | `GuestMemoryTest` (cas au-delà de 4 Gio) |
 
-**Ce qui n'est pas fait** : aucune instruction x86-64 n'est exécutée. Le chargeur place un programme en
-mémoire invitée et le décodeur le désassemble ; l'exécution est l'objet de l'étape 0.4
-([roadmap.md](roadmap.md)). Aucun exécutable PS5 n'est pris en charge.
+**Suite (v0.4)** : ces programmes sont désormais exécutés par un interpréteur x86-64 et comparés à
+l'exécution native, voir [x86-interpreter.md](x86-interpreter.md). Aucun exécutable PS5 n'est pris en charge.
 
 ## 1. Programmes de test x86-64
 
@@ -25,6 +24,8 @@ Sources C autonomes (sans libc, sans SDK) dans `tests/x86/src/`, compilés par
 | `fibonacci` | boucles, divisions par constante (`mulx`, BMI2), pile |
 | `relocations` | tables globales de pointeurs → relocations `R_X86_64_RELATIVE` en PIE, `.data`, `.bss` |
 | `simd` | AVX2 / FMA (`vfmadd231ps`, `vbroadcastss`…), données alignées sur 32 octets |
+| `benchmark` (v0.4) | charge de mesure : crible d'Ératosthène, hachage 64 bits, produit scalaire vectorisé |
+| `fault`, `spin` (v0.4) | écriture à une adresse non mappée ; boucle infinie (arrêt par budget / délai) |
 
 - `*-static.elf` : `ET_EXEC`, adresses fixes (base 0x200000 de `ld.lld`).
 - `*-pie.elf` : `ET_DYN` sans chargeur dynamique (`-pie --no-dynamic-linker`), relogeable.

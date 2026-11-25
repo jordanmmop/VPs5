@@ -148,9 +148,10 @@ bool MainWindow::showPage(const QString& name) {
     return false;
 }
 
-void MainWindow::analyzeX86(const QString& path) {
+void MainWindow::analyzeX86(const QString& path, bool run) {
     x86_->analyze(path);
     showPage(QStringLiteral("x86"));
+    if (run) x86_->execute(false);
 }
 
 bool MainWindow::loadAndStart(const QString& path, QString* error) {

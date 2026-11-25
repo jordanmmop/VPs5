@@ -50,7 +50,8 @@ target_link_libraries(ps5v_loader PUBLIC ps5v_emulator)
 ps5v_set_warnings(ps5v_loader)
 
 # --- x86: x86-64 decoder (Zydis), analysis only ------------------------------------------
-add_library(ps5v_x86 STATIC x86/X86Disassembler.cpp)
+add_library(ps5v_x86 STATIC x86/X86Disassembler.cpp x86/X86Interpreter.cpp x86/X86Program.cpp
+    x86/NativeRunner.cpp)
 target_link_libraries(ps5v_x86 PUBLIC ps5v_loader PRIVATE ps5v_zydis)
 ps5v_set_warnings(ps5v_x86)
 

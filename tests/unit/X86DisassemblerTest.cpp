@@ -94,8 +94,9 @@ loader::ElfImage load(const std::string& name) {
     return r ? std::move(r).value() : loader::ElfImage{};
 }
 
-const char* kBinaries[] = {"hello-static",       "hello-pie", "fibonacci-static", "fibonacci-pie",
-                           "relocations-static", "relocations-pie", "simd-static",   "simd-pie"};
+const char* kBinaries[] = {"hello-static",       "hello-pie",       "fibonacci-static", "fibonacci-pie",
+                           "relocations-static", "relocations-pie", "simd-static",      "simd-pie",
+                           "benchmark-static",   "benchmark-pie"};
 
 }  // namespace
 
@@ -133,7 +134,7 @@ TEST(X86DisassemblerTest, MatchesLlvmObjdumpOnEveryTestProgram) {
             if (strip(ours[i].text) == strip(reference[i].text)) ++identical;
         }
     }
-    EXPECT_GT(total, 1500U);  // all eight reference listings were compared
+    EXPECT_GT(total, 1500U);  // every reference listing was compared
     std::cout << "[ x86 ] " << total << " instructions comparees a llvm-objdump, " << identical
               << " identiques sans aucune normalisation autre que les espaces\n";
 }

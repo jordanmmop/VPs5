@@ -84,24 +84,38 @@ constexpr std::array kFeatures = {
             "compilé et initialisé ; aucune manette physique testée par le projet"},
     Feature{"Entrées", "Clavier comme manette", S::Experimental, "Flèches, Z/X/A/S, Entrée, Retour arrière.",
             "vérifié manuellement (captures d'écran)"},
-    // --- x86-64: static analysis (no execution) -------------------------------------------------
-    Feature{"x86-64 (analyse)", "Chargeur ELF64 x86-64 non chiffré", S::Implemented,
+    // --- x86-64 (project test programs; NOT PS5 software) ------------------------------------------
+    Feature{"x86-64", "Interpréteur x86-64 (sous-ensemble défini)", S::Implemented,
+            "214 mnémoniques : instructions entières du code C compilé, BMI1/BMI2, AVX/AVX2/FMA (encodage VEX), "
+            "mode 64 bits utilisateur, un cœur. Toute instruction hors du sous-ensemble (x87, SSE non VEX, AVX-512, "
+            "instructions système, chaînes, TLS FS/GS...) arrête le programme avec un message explicite.",
+            "10 programmes de test : sorties exactes ; 333 formes d'instructions comparées au processeur hôte "
+            "(entrées aléatoires) ; fautes précises testées"},
+    Feature{"x86-64", "Appels système interceptés (ABI de test)", S::Implemented,
+            "exit / putchar / puts pour les programmes du projet. Ce n'est PAS l'interface système de la PS5.",
+            "tests X86Program*, X86Interpreter*"},
+    Feature{"x86-64", "Exécution native comparée", S::Experimental,
+            "Les programmes de test s'exécutent aussi directement sur le processeur hôte (syscall remplacé par un "
+            "piège) pour servir de référence et mesurer l'écart de vitesse. Sans isolation : réservé aux "
+            "programmes du projet.",
+            "exécuté sous Linux (tests X86ProgramTest*) ; chemin Windows (VEH) compilé, non exécuté"},
+    Feature{"x86-64", "Chargeur ELF64 x86-64 non chiffré", S::Implemented,
             "Exécutables ET_EXEC et PIE (ET_DYN) sans chargeur dynamique : segments PT_LOAD, BSS, permissions, "
             "relocations R_X86_64_RELATIVE, RELRO, PIE chargé au-dessus de 4 Gio. Tout le reste est refusé avec un "
             "message explicite ; un fichier chiffré ou signé n'est jamais déchiffré.",
             "tests ElfLoaderTest* (8 programmes de test, fichiers tronqués/corrompus)"},
-    Feature{"x86-64 (analyse)", "Désassembleur x86-64 (Zydis)", S::Implemented,
+    Feature{"x86-64", "Désassembleur x86-64 (Zydis)", S::Implemented,
             "Décodage et désassemblage en syntaxe Intel (AVX/AVX2/BMI inclus), cibles de branchement à l'adresse "
             "invitée, octets invalides signalés. Page « Analyse x86-64 » et ps5v-cli x86dis.",
-            "X86DisassemblerTest : 1 870 instructions identiques à llvm-objdump 18 (après normalisation documentée)"},
-    Feature{"x86-64 (analyse)", "Programmes de test x86-64 du projet", S::Implemented,
+            "X86DisassemblerTest : 2 467 instructions identiques à llvm-objdump 18 (après normalisation documentée)"},
+    Feature{"x86-64", "Programmes de test x86-64 du projet", S::Implemented,
             "Programmes C autonomes compilés avec Clang/LLD (statiques et PIE), avec une ABI de test propre au "
             "projet (ce n'est pas l'ABI de la PS5).",
             "binaires versionnés + scripts/build-x86-tests.sh + listings llvm-objdump de référence"},
     // --- Real PS5 emulation -------------------------------------------------------------------
     Feature{"PS5", "Processeur x86-64 (AMD Zen 2)", S::Absent,
-            "Le code x86-64 est décodé pour l'analyse mais jamais exécuté. Pistes étudiées : interpréteur d'un "
-            "sous-ensemble ou exécution native + interception (voir roadmap).",
+            "Un interpréteur exécute un sous-ensemble x86-64 sur les programmes de test du projet (zone x86-64), "
+            "mais aucun logiciel PS5 : ni multi-cœur x86, ni instructions système, ni environnement PS5.",
             "-"},
     Feature{"PS5", "Chargeur d'exécutables PS5", S::Absent,
             "Le chargeur ELF64 générique ne prend en charge aucun exécutable PS5 (modules, liaison dynamique, ABI) ; "

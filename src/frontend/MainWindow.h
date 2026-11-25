@@ -35,8 +35,9 @@ public:
     // Page names: dashboard, library, display, diagnostics, performance, hardware,
     // x86, logs, controllers, features, about.
     bool showPage(const QString& name);
-    // Opens an ELF64 x86-64 file in the analysis page (static analysis only).
-    void analyzeX86(const QString& path);
+    // Opens an ELF64 x86-64 file in the analysis page; `run` also executes it
+    // in the interpreter.
+    void analyzeX86(const QString& path, bool run = false);
     bool loadAndStart(const QString& path, QString* error);
     // Writes the window (and, separately, the rendered frame) to PNG files.
     bool saveScreenshots(const QString& windowPng, const QString& framePng);

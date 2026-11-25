@@ -25,4 +25,4 @@ Le SPIR-V embarqué (`src/graphics/shaders/generated/`) est généré à partir 
 Aucune ressource graphique, sonore, police ou logo propriétaire n'est utilisée. L'icône de l'application
 est dessinée à l'exécution (`frontend/Theme.cpp`). Les programmes de `tests/homebrew/` et `tests/x86/` ont été écrits
 pour le projet (les binaires de `tests/x86/bin` sont produits à partir de ces sources par
-`scripts/build-x86-tests.sh`).
+`scripts/build-x86-tests.sh` ; `tests/unit/X86DiffCases.inc` est généré par `scripts/gen-x86-diff-cases.py`).

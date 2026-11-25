@@ -19,7 +19,8 @@ add_executable(ps5v_unit_tests
     unit/HostTest.cpp
     unit/HardwareProfileTest.cpp
     unit/ElfLoaderTest.cpp
-    unit/X86DisassemblerTest.cpp)
+    unit/X86DisassemblerTest.cpp
+    unit/X86InterpreterTest.cpp)
 target_include_directories(ps5v_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/unit)
 target_link_libraries(ps5v_unit_tests PRIVATE ${PS5V_TEST_LIBS})
 target_compile_definitions(ps5v_unit_tests PRIVATE PS5V_X86_DIR="${CMAKE_CURRENT_SOURCE_DIR}/x86")
@@ -75,7 +76,16 @@ if(PS5V_BUILD_CLI)
     add_test(NAME cli.x86dis_static COMMAND ps5v-cli x86dis ${CMAKE_CURRENT_SOURCE_DIR}/x86/bin/hello-static.elf)
     set_tests_properties(cli.x86dis_static PROPERTIES
         PASS_REGULAR_EXPRESSION "=> +201150: 55 +push rbp.*0 octet\\(s\\) non decodable")
+    # x86-64 interpreter (and, with --compare, native execution as the reference).
+    add_test(NAME cli.x86run_relocations COMMAND ps5v-cli x86run ${CMAKE_CURRENT_SOURCE_DIR}/x86/bin/relocations-pie.elf)
+    set_tests_properties(cli.x86run_relocations PROPERTIES
+        PASS_REGULAR_EXPRESSION "carre \\(7\\) = 49.*double \\(7\\) = 14.*plus un \\(7\\) = 8.*code de sortie : 71")
+    add_test(NAME cli.x86run_fault_is_reported COMMAND ps5v-cli x86run ${CMAKE_CURRENT_SOURCE_DIR}/x86/bin/fault-static.elf)
+    set_tests_properties(cli.x86run_fault_is_reported PROPERTIES WILL_FAIL TRUE)
+    add_test(NAME cli.x86run_compare COMMAND ps5v-cli x86run ${CMAKE_CURRENT_SOURCE_DIR}/x86/bin/simd-static.elf --compare)
+    set_tests_properties(cli.x86run_compare PROPERTIES PASS_REGULAR_EXPRESSION "IDENTIQUES")
     set_tests_properties(cli.version cli.run_hello cli.run_fault_reports_error cli.asm_roundtrip
                          cli.probe_rejects_unknown cli.elf_load_pie cli.elf_refuses_non_elf cli.x86dis_static
+                         cli.x86run_relocations cli.x86run_fault_is_reported cli.x86run_compare
                          PROPERTIES LABELS cli)
 endif()

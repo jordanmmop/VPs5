@@ -6,6 +6,8 @@
 #include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMessageBox>
+#include <QMetaObject>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -19,7 +21,9 @@
 #include "frontend/Widgets.h"
 #include "frontend/pages/Pages.h"
 #include "loader/ElfLoader.h"
+#include "x86/NativeRunner.h"
 #include "x86/X86Disassembler.h"
+#include "x86/X86Program.h"
 
 namespace ps5v::ui {
 
@@ -40,10 +44,10 @@ X86AnalysisPage::X86AnalysisPage(QWidget* parent) : QWidget(parent) {
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(28, 24, 28, 24);
     root->addWidget(makePageHeader(
-        QStringLiteral("Analyse ELF64 / x86-64"),
-        QStringLiteral("Analyse statique de programmes x86-64 non chiffrés : en-têtes, segments, relocations, "
-                       "chargement en mémoire invitée et désassemblage (%1). Rien n'est exécuté ; les fichiers "
-                       "chiffrés ou signés sont refusés.")
+        QStringLiteral("Analyse et exécution x86-64"),
+        QStringLiteral("Programmes x86-64 non chiffrés : en-têtes, segments, chargement en mémoire invitée, "
+                       "désassemblage (%1) et exécution dans l'interpréteur (sous-ensemble d'instructions, ABI de "
+                       "test du projet — pas l'ABI de la PS5). Les fichiers chiffrés ou signés sont refusés.")
             .arg(QLatin1String(x86::decoderVersion())),
         this));
 
@@ -63,12 +67,34 @@ X86AnalysisPage::X86AnalysisPage(QWidget* parent) : QWidget(parent) {
     root->addWidget(path_);
 
     auto* split = new QSplitter(Qt::Horizontal, this);
-    summary_ = new QTextBrowser(split);
+    auto* left = new QWidget(split);
+    auto* leftLayout = new QVBoxLayout(left);
+    leftLayout->setContentsMargins(0, 0, 0, 0);
+    summary_ = new QTextBrowser(left);
+    auto* runBar = new QHBoxLayout;
+    run_ = new QPushButton(QStringLiteral("Exécuter (interpréteur)"), left);
+    run_->setObjectName(QStringLiteral("Primary"));
+    compare_ = new QPushButton(QStringLiteral("Comparer avec l'exécution native"), left);
+    const std::string nativeWhy = x86::nativeExecutionUnavailableReason();
+    compare_->setEnabled(nativeWhy.empty());
+    compare_->setToolTip(nativeWhy.empty()
+                             ? QStringLiteral("Exécute aussi le programme directement sur ce processeur (sans "
+                                              "isolation : réservé aux programmes de test du projet) et compare.")
+                             : QString::fromStdString(nativeWhy));
+    runBar->addWidget(run_);
+    runBar->addWidget(compare_);
+    runOutput_ = new QPlainTextEdit(left);
+    runOutput_->setReadOnly(true);
+    runOutput_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    runOutput_->setPlaceholderText(QStringLiteral("Sortie du programme et mesures"));
+    leftLayout->addWidget(summary_, 3);
+    leftLayout->addLayout(runBar);
+    leftLayout->addWidget(runOutput_, 2);
     listing_ = new QPlainTextEdit(split);
     listing_->setReadOnly(true);
     listing_->setLineWrapMode(QPlainTextEdit::NoWrap);
     listing_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    split->addWidget(summary_);
+    split->addWidget(left);
     split->addWidget(listing_);
     split->setStretchFactor(0, 2);
     split->setStretchFactor(1, 3);
@@ -83,7 +109,80 @@ X86AnalysisPage::X86AnalysisPage(QWidget* parent) : QWidget(parent) {
     connect(samples_, &QComboBox::currentIndexChanged, this, [this](int index) {
         if (index >= 0) analyze(samples_->itemData(index).toString());
     });
+    connect(run_, &QPushButton::clicked, this, [this] { execute(false); });
+    connect(compare_, &QPushButton::clicked, this, [this] {
+        // Native execution has no isolation: confirm for files that are not the project's test programs.
+        if (QFileInfo(current_).absolutePath() != QDir(testProgramDirectory()).absolutePath() &&
+            QMessageBox::question(this, QStringLiteral("Exécution native"),
+                                  QStringLiteral("Ce fichier n'est pas un programme de test du projet. L'exécution "
+                                                 "native n'est pas isolée : le code s'exécute avec les droits de PS5 "
+                                                 "Virtual. Continuer ?")) != QMessageBox::Yes) {
+            return;
+        }
+        execute(true);
+    });
+    run_->setEnabled(false);
+    compare_->setEnabled(false);
     rescan();
+}
+
+X86AnalysisPage::~X86AnalysisPage() {
+    if (worker_.joinable()) worker_.join();
+}
+
+void X86AnalysisPage::execute(bool compareWithNative) {
+    if (current_.isEmpty() || worker_.joinable()) return;
+    run_->setEnabled(false);
+    compare_->setEnabled(false);
+    runOutput_->setPlainText(QStringLiteral("Exécution en cours…"));
+    const std::string path = current_.toStdString();
+    worker_ = std::thread([this, path, compareWithNative] {
+        std::string text;
+        auto parsed = loader::readElfFile(path);
+        if (!parsed) {
+            text = "Fichier refuse : " + parsed.error();
+        } else if (auto run = x86::runProgram(parsed.value()); !run) {
+            text = "Chargement refuse : " + run.error();
+        } else {
+            const x86::ProgramRunResult& r = run.value();
+            const auto fin = [](const x86::StopInfo& st) {
+                return st.reason == x86::StopReason::Exited ? std::format("termine, code de sortie {}", st.exitCode)
+                                                            : std::string(x86::toString(st.reason)) + " : " + st.message;
+            };
+            text = std::format("Interpreteur x86-64 : {}\n  {} instructions en {:.4f} s ({:.1f} MIPS), {} appels "
+                               "systeme, {} blocs decodes\n",
+                               fin(r.stop), r.instructions, r.seconds,
+                               r.seconds > 0 ? static_cast<double>(r.instructions) / r.seconds / 1e6 : 0.0, r.syscalls,
+                               r.blocks);
+            if (compareWithNative) {
+                auto nat = x86::runNative(parsed.value());
+                if (!nat) {
+                    text += "Execution native impossible : " + nat.error() + "\n";
+                } else {
+                    const x86::NativeRunResult& n = nat.value();
+                    const bool same = n.output == r.output && n.stop.reason == r.stop.reason &&
+                                      n.stop.exitCode == r.stop.exitCode;
+                    text += std::format("Execution native : {}\n  {:.4f} s ({} syscall remplaces par un piege)\n",
+                                        fin(n.stop), n.seconds, n.patchedSyscalls);
+                    if (n.seconds > 0 && r.seconds > 0) {
+                        text += std::format("  l'interpreteur est {:.1f} fois plus lent\n", r.seconds / n.seconds);
+                    }
+                    text += same ? "Resultats IDENTIQUES (sortie et fin du programme)\n"
+                                 : "Resultats DIFFERENTS\n--- sortie native ---\n" + n.output + "\n";
+                }
+            }
+            text += "--- sortie du programme (interpreteur) ---\n" + r.output;
+        }
+        QMetaObject::invokeMethod(
+            this,
+            [this, text = QString::fromStdString(text)] {
+                if (worker_.joinable()) worker_.join();
+                runOutput_->setPlainText(text);
+                run_->setEnabled(true);
+                compare_->setEnabled(x86::nativeExecutionUnavailableReason().empty());
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 void X86AnalysisPage::rescan() {
@@ -108,10 +207,19 @@ void X86AnalysisPage::analyze(const QString& path) {
     }
     path_->setText(QDir::toNativeSeparators(path));
     listing_->clear();
+    runOutput_->clear();
+    current_.clear();
+    run_->setEnabled(false);
+    compare_->setEnabled(false);
     auto parsed = loader::readElfFile(path.toStdString());
     if (!parsed) {
         summary_->setHtml(QStringLiteral("<h3>Fichier refusé</h3><p>%1</p>").arg(esc(parsed.error())));
         return;
+    }
+    current_ = path;
+    if (!worker_.joinable()) {
+        run_->setEnabled(true);
+        compare_->setEnabled(x86::nativeExecutionUnavailableReason().empty());
     }
     const loader::ElfImage& img = parsed.value();
 
@@ -148,8 +256,9 @@ void X86AnalysisPage::analyze(const QString& path) {
         html += QStringLiteral("<p><b>Chargement refusé :</b> %1</p>").arg(esc(loaded.error()));
     }
     for (const auto& note : img.notes) html += QStringLiteral("<p><i>%1</i></p>").arg(esc(note));
-    html += QStringLiteral("<p><b>Exécution :</b> non disponible — aucun processeur x86-64 n'est encore émulé "
-                           "(voir la feuille de route).</p>");
+    html += QStringLiteral("<p><b>Exécution :</b> interpréteur x86-64 (sous-ensemble d'instructions) avec l'ABI de "
+                           "test du projet ; une instruction hors du sous-ensemble arrête le programme avec un message "
+                           "explicite.</p>");
     summary_->setHtml(html);
 
     // Disassembly at the file's own addresses (comparable with llvm-objdump).

@@ -32,22 +32,30 @@ Ce travail prépare l'émulation des 8 cœurs / 16 threads de la PS5 (étapes su
 
 Détails : [elf-x86.md](elf-x86.md). Aucune instruction x86-64 n'est encore exécutée.
 
-## Étape 0.4 — prochaine étape proposée : premières exécutions x86-64 (prototype mesuré)
+## Étape 0.4 — interpréteur x86-64 d'un sous-ensemble, exécution native comparée (faite)
 
-Objectif : exécuter les 8 programmes de `tests/x86` chargés par le chargeur ELF64 et obtenir exactement
-leurs sorties attendues (texte affiché et code de sortie), avec l'ABI de test du projet.
+| Objectif | Statut | Vérification |
+|---|---|---|
+| Les 8 programmes de test affichent exactement leur sortie attendue | fait | `X86ProgramTest` (+ `benchmark`) |
+| Instruction non prise en charge → erreur explicite, jamais d'approximation | fait | `X86InterpreterTest.Unsupported*` |
+| AVX / AVX2 / FMA | fait | test différentiel (333 formes, 6,66 M exécutions en campagne longue) |
+| Comparaison mesurée avec l'exécution native | fait | `ps5v-cli x86run --compare` : 53 à 76 fois plus lent que le natif |
 
-1. **Interpréteur x86-64 d'un sous-ensemble**, construit sur le décodeur Zydis : registres généraux,
-   `rflags`, instructions entières utilisées par les programmes de test (`mov`, `lea`, arithmétique,
-   logique, décalages, `mul`/`mulx`/`div`, `jcc`, `call`/`ret`, `push`/`pop`), pile invitée, `syscall`
-   intercepté vers l'ABI de test. Tout opcode non pris en charge produit une faute explicite (adresse,
-   octets, mnémonique) au lieu d'un comportement approximatif.
-2. **SSE/AVX2/FMA** pour `simd` (registres `xmm`/`ymm`), en dernier.
-3. *Tests* : sortie de chaque programme comparée à la valeur attendue écrite dans sa source ; tests
-   unitaires par instruction (drapeaux comparés à une exécution native sur l'hôte x86-64 quand elle est
-   possible) ; mesure de la vitesse (instructions/s) comme pour PVX-1.
-4. Étude comparative ensuite : exécution native isolée avec interception des `syscall` (plus rapide, mais
-   plus complexe à isoler, surtout sous Windows) — décision fondée sur des mesures.
+Détails : [x86-interpreter.md](x86-interpreter.md).
+
+## Étape 0.5 — prochaine étape proposée : couche système minimale pour les programmes de test
+
+Toujours sans logiciel PS5 : enrichir l'environnement des programmes x86-64 du projet pour se rapprocher
+de ce qu'un vrai programme attend, chaque service étant motivé par un programme de test écrit pour lui.
+
+1. **Mémoire dynamique** (réservation / libération de pages, droits) et **temps** (horloge monotone) dans
+   l'ABI de test ; **TLS** par la base FS.
+2. **Threads invités x86-64** sur plusieurs cœurs, en réutilisant l'ordonnancement SMP de la machine
+   PVX-1 (v0.2) : création, attente, instructions atomiques (`lock cmpxchg`, `xadd`), barrières.
+3. **Extensions du sous-ensemble** guidées par du code compilé réel (SSE non VEX, chaînes `rep movs` /
+   `rep stos`), chaque ajout validé par le test différentiel.
+4. *Mesures* : programmes multi-threads comparés au natif ; profilage pour décider si une recompilation
+   dynamique est justifiée.
 
 ## Étapes suivantes (ordre indicatif)
 - Couche HLE minimale (sortie console, temps, mémoire, threads) guidée uniquement par les programmes de test.

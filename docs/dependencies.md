@@ -26,8 +26,9 @@ Pourquoi ces choix :
 - **SPIR-V embarqué** (`src/graphics/shaders/generated/*.h`, généré depuis les `.vert/.frag`) : aucune
   dépendance au compilateur de shaders pour compiler le projet.
 
-Programmes x86-64 de test : Clang / LLD / llvm-objdump 18.1.3 (`scripts/build-x86-tests.sh`) — **pas requis
-pour compiler** : les binaires et les listings de référence sont versionnés dans `tests/x86/`.
+Programmes x86-64 de test : Clang / LLD / llvm-objdump 18.1.3 (`scripts/build-x86-tests.sh`) et encodages du
+test différentiel : llvm-mc 18.1.3 (`scripts/gen-x86-diff-cases.py`) — **pas requis pour compiler** : les
+binaires, les listings de référence et la table des cas sont versionnés.
 
 Outils vérifiés dans l'environnement de développement de cette version : GCC 13.3, Clang 18.1, CMake 3.28,
 Ninja 1.11, Qt 6.4.2, Mesa 25.2 (llvmpipe, Vulkan 1.4), MinGW-w64 GCC 13 (compilation croisée Windows,

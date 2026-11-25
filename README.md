@@ -2,11 +2,12 @@
 
 Projet expérimental dont l'objectif **à long terme** est l'émulation de la PlayStation 5 sous Windows 10/11.
 
-> **État réel (v0.3.0)** : aucun logiciel PS5 ne peut être exécuté. Cette version fournit l'infrastructure
+> **État réel (v0.4.0)** : aucun logiciel PS5 ne peut être exécuté. Cette version fournit l'infrastructure
 > d'émulation — mémoire virtuelle 64 bits, processeur pédagogique, interruptions, ordonnanceur, rendu
 > Vulkan, manettes, diagnostic, tests — validée sur une **machine expérimentale** inventée pour le projet
-> (processeur **PVX-1**), ainsi qu'un **chargeur ELF64 et un désassembleur x86-64** qui *analysent* des
-> programmes x86-64 de test sans les exécuter. PVX-1 n'est **pas** le processeur de la PS5 (AMD Zen 2 x86-64).
+> (processeur **PVX-1**), un **chargeur ELF64**, un **désassembleur x86-64** et un **interpréteur x86-64
+> d'un sous-ensemble d'instructions** qui exécute les programmes x86-64 de test du projet (avec une ABI de
+> test inventée pour le projet, pas celle de la PS5). PVX-1 n'est **pas** le processeur de la PS5.
 > L'inventaire honnête des fonctionnalités est dans l'application (page « Fonctionnalités »),
 > dans `ps5v-cli features` et dans [docs/limitations.md](docs/limitations.md).
 
@@ -29,7 +30,9 @@ Projet expérimental dont l'objectif **à long terme** est l'émulation de la Pl
 | Manettes via SDL3 (Xbox, DualSense…), clavier comme manette | Expérimental | aucune manette physique testée |
 | **Chargeur ELF64 x86-64** (non chiffré, statique ou PIE ; refus explicite des fichiers chiffrés/signés) | Implémenté | tests unitaires + CLI |
 | **Désassembleur x86-64** (Zydis 4.1.1), page « Analyse x86-64 » | Implémenté | 1 870 instructions comparées à `llvm-objdump` |
-| Exécution de code x86-64, OS, GPU RDNA 2, audio, SSD de la PS5 | **Absent** | — |
+| **Interpréteur x86-64** (214 mnémoniques : entiers, BMI, AVX/AVX2/FMA ; instruction hors sous-ensemble → erreur explicite) | Implémenté | 8 programmes de test + benchmark : sorties exactes ; 333 formes comparées au processeur réel |
+| Exécution native des programmes de test (référence et mesures, sans isolation) | Expérimental | Linux ; chemin Windows compilé, non exécuté |
+| Logiciel PS5 : environnement système, GPU RDNA 2, audio, SSD | **Absent** | — |
 
 **Validation Windows** : le code Windows (API Win32) compile sans avertissement pour Windows x64
 (compilation croisée MinGW-w64), mais la compilation **MSVC + Qt** et l'exécution sous Windows 10/11
@@ -96,7 +99,7 @@ Options CMake utiles : `-DPS5V_BUILD_GUI=OFF` (sans Qt : cœur, CLI et tests uni
 ## Lancer les tests
 
 ```powershell
-ctest --preset windows-vs2022-release            # 161 tests
+ctest --preset windows-vs2022-release            # 179 tests
 ctest --preset windows-vs2022-release -L unit    # seulement les tests unitaires (labels : unit, integration, homebrew, cli)
 ```
 
@@ -119,6 +122,16 @@ build\windows-vs2022\bin\Release\ps5v-cli.exe x86dis tests\x86\bin\simd-static.e
 build\windows-vs2022\bin\Release\PS5Virtual.exe --analyze tests\x86\bin\hello-pie.elf
 ```
 
+Exécution x86-64 (interpréteur ; détails, mesures et limites : [docs/x86-interpreter.md](docs/x86-interpreter.md)) :
+
+```powershell
+build\windows-vs2022\bin\Release\ps5v-cli.exe x86run tests\x86\bin\relocations-pie.elf
+build\windows-vs2022\bin\Release\ps5v-cli.exe x86run tests\x86\bin\benchmark-static.elf --compare
+```
+
+`--compare` exécute aussi le programme directement sur le processeur (sans isolation : uniquement pour les
+programmes de test du projet) et affiche les deux sorties, les temps et l'écart de vitesse.
+
 Exploitation du matériel (détails : [docs/hardware.md](docs/hardware.md)) :
 
 ```powershell
@@ -134,7 +147,7 @@ la croix directionnelle, le stick gauche ou les flèches du clavier).
 
 Options de `PS5Virtual.exe` pour l'automatisation : `--run <programme>`, `--page <nom>`,
 `--backend auto|vulkan|software`, `--screenshot <png>`, `--frame-screenshot <png>`, `--quit-after <ms>`,
-`--config <ini>`, `--analyze <elf>`.
+`--config <ini>`, `--analyze <elf>` (avec `--analyze-run` pour l'exécuter dans l'interpréteur).
 
 Configuration : `%LOCALAPPDATA%\PS5Virtual\ps5virtual.ini` (modifiable dans *Configuration…*).
 Journal : `%LOCALAPPDATA%\PS5Virtual\logs\ps5virtual.log`.
@@ -171,13 +184,14 @@ src/graphics        sonde Vulkan, statistiques de trames ; qt/ vues de rendu Vul
 src/input           manettes (SDL3)
 src/storage         bibliothèque de programmes
 src/loader          chargeur ELF64 x86-64 (non chiffré)
-src/x86             décodeur / désassembleur x86-64 (Zydis)
+src/x86             désassembleur (Zydis), interpréteur x86-64, ABI de test, exécution native comparée
 src/host            topologie CPU, réglage des threads, mémoire hôte, profil matériel
 src/compatibility   inventaire des fonctionnalités, identification de fichiers
 src/frontend        interface Qt 6 (pages, fenêtre de configuration)
 src/app             points d'entrée PS5Virtual (GUI) et ps5v-cli
 tests/unit|integration|homebrew   GoogleTest + programmes de test écrits pour le projet
 tests/x86           programmes x86-64 de test (sources C, binaires, listings llvm-objdump de référence)
+tests/unit/X86DiffCases.inc   instructions du test différentiel (générées par scripts/gen-x86-diff-cases.py)
 docs/               architecture, feuille de route, limites, ISA PVX-1, informations publiques PS5
 scripts/            analyse d'environnement, compilation Windows, shaders, programmes x86-64 de test
 ```
@@ -187,6 +201,7 @@ scripts/            analyse d'environnement, compilation Windows, shaders, progr
 - [docs/architecture.md](docs/architecture.md) — architecture, choix techniques, difficultés
 - [docs/hardware.md](docs/hardware.md) — exploitation du processeur, de la mémoire et du GPU, mesures
 - [docs/elf-x86.md](docs/elf-x86.md) — chargeur ELF64, désassembleur x86-64, programmes de test, mémoire 64 bits
+- [docs/x86-interpreter.md](docs/x86-interpreter.md) — interpréteur x86-64, test différentiel, exécution native, mesures
 - [docs/roadmap.md](docs/roadmap.md) — étapes, critères de validation, prochaine étape
 - [docs/limitations.md](docs/limitations.md) — limites actuelles et blocages
 - [docs/pvx1-isa.md](docs/pvx1-isa.md) — spécification du processeur pédagogique et de la machine

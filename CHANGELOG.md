@@ -2,6 +2,38 @@
 
 Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable).
 
+## [0.4.0] — 2026-11-25 — interpréteur x86-64 et exécution native comparée
+
+### Ajouté
+- **Interpréteur x86-64** (`src/x86/X86Interpreter`) construit sur le décodeur Zydis : 214 mnémoniques
+  (entiers du code C compilé, BMI1/BMI2, AVX/AVX2/FMA en VEX), drapeaux exacts, registres `ymm`, blocs de
+  base mis en cache (pages non inscriptibles uniquement) et chaînés, fautes précises (`#DE`, `#UD`, `#GP`
+  d'alignement, fautes mémoire). Toute instruction hors du sous-ensemble arrête le programme avec un
+  message explicite (adresse, octets, instruction, raison).
+- **Appels système interceptés** : `syscall` transmis à l'ABI de test du projet (exit, putchar, puts).
+- **Exécution native comparée** (`src/x86/NativeRunner`) : `syscall` remplacé par `ud2`, piège traité par
+  l'hôte (SIGILL sur pile de signal alternative sous Linux, gestionnaire vectorisé sous Windows), pile
+  dédiée, délai maximal. Sans isolation : réservée aux programmes de test.
+- `ps5v-cli x86run <elf> [--max N] [--trace N] [--native] [--compare] [--timeout S]` ; boutons *Exécuter* et
+  *Comparer avec l'exécution native* dans la page Analyse x86-64 ; option `--analyze-run`.
+- Programmes de test `benchmark` (crible, hachage, produit scalaire), `fault`, `spin`.
+- **Test différentiel** : 333 formes d'instructions exécutées par l'interpréteur et par le processeur hôte
+  avec des entrées aléatoires (`scripts/gen-x86-diff-cases.py`, encodages `llvm-mc`). 179 tests au total.
+
+### Mesuré
+- Les 8 programmes de test (et `benchmark`) : sorties exactes dans l'interpréteur, identiques à l'exécution
+  native. Campagne différentielle longue : 6 660 000 exécutions, aucune divergence.
+- `benchmark` (59,9 M instructions) : interpréteur 116 à 135 MIPS, **53 à 76 fois plus lent** que
+  l'exécution native (Release, Xeon 2,1 GHz).
+
+### Corrigé (trouvé par les nouveaux tests)
+- Décalage ou rotation 32 bits de compte nul : les 32 bits hauts du registre sont mis à zéro, comme sur le
+  processeur réel.
+- Exécution native en Release : retour du gestionnaire de piège refusé par la glibc renforcée.
+
+### Non vérifié
+- Exécution native sous Windows (compilée par MinGW uniquement) ; propagation des NaN à deux opérandes NaN.
+
 ## [0.3.0] — 2026-11-25 — chargeur ELF64 et décodeur x86-64 (analyse statique)
 
 ### Ajouté

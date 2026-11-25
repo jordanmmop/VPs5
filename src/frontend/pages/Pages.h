@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <memory>
+#include <thread>
 
 #include "core/Config.h"
 #include "core/Logger.h"
@@ -173,19 +174,29 @@ private:
     QLabel* active_;
 };
 
-// Static analysis of plain ELF64 x86-64 programs: headers, segments, load map
-// and disassembly (Zydis). Nothing is executed.
+// Plain ELF64 x86-64 programs: headers, segments, load map, disassembly
+// (Zydis), execution in the x86-64 interpreter and, on request, measured
+// comparison with native execution (project test programs).
 class X86AnalysisPage final : public QWidget {
     Q_OBJECT
 public:
     explicit X86AnalysisPage(QWidget* parent = nullptr);
+    ~X86AnalysisPage() override;
     void analyze(const QString& path);
+    // Runs the current file in the interpreter (in a worker thread);
+    // `compareWithNative` also runs it natively and compares.
+    void execute(bool compareWithNative);
 private:
     void rescan();
     QComboBox* samples_;
     QLabel* path_;
     QTextBrowser* summary_;
     QPlainTextEdit* listing_;
+    QPushButton* run_;
+    QPushButton* compare_;
+    QPlainTextEdit* runOutput_;
+    QString current_;
+    std::thread worker_;
 };
 
 // What the emulator uses on this PC (CPU cores, memory, GPU, thread tuning),

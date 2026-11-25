@@ -36,6 +36,8 @@
 #include "ps5v/BuildInfo.h"
 #include "storage/ProgramLibrary.h"
 #include "x86/X86Disassembler.h"
+#include "x86/X86Program.h"
+#include "x86/NativeRunner.h"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -49,7 +51,9 @@ constexpr int kExitOk = 0;
 constexpr int kExitUsage = 1;
 constexpr int kExitLoad = 2;
 constexpr int kExitFault = 3;
+constexpr int kExitUnsupported = 4;
 constexpr int kExitTimeout = 5;
+constexpr int kExitMismatch = 6;
 
 void printUsage() {
     std::cout << std::format(
@@ -70,11 +74,21 @@ void printUsage() {
         "  ps5v-cli elf <fichier.elf> [--load] [--base ADR]  analyse un ELF64 x86-64 non chiffre ; --load le\n"
         "                                                    charge en memoire invitee (pas d'execution x86-64)\n"
         "  ps5v-cli x86dis <fichier.elf> [--base ADR] [--max N]  desassemble le code x86-64 (Zydis, syntaxe Intel)\n"
+        "  ps5v-cli x86run <fichier.elf> [options]           execute un programme x86-64 de test (interpreteur,\n"
+        "                                                    ABI de test du projet : ce n'est pas l'ABI de la PS5)\n"
+        "      --max N          budget d'instructions (defaut 10000000000)\n"
+        "      --trace N        affiche les N dernieres instructions en cas d'arret anormal\n"
+        "      --quiet          n'affiche pas la sortie du programme\n"
+        "      --native         execution native sur le processeur hote (SANS isolation : reservee aux\n"
+        "                       programmes de test du projet ; syscall remplace par un piege)\n"
+        "      --compare        interpreteur puis natif : sorties comparees et temps mesures\n"
+        "      --timeout S      delai maximal de l'execution native en secondes (defaut 60)\n"
         "  ps5v-cli bench [--cycles N] [--cores N] [--quantum N]  vitesse mesuree, 1 coeur puis N coeurs en parallele\n"
         "  ps5v-cli sysinfo                                  informations sur l'hote (CPU, RAM, Vulkan, manettes)\n"
         "  ps5v-cli features                                 etat reel des fonctionnalites\n"
         "  ps5v-cli version\n\n"
-        "Codes de sortie : 0 succes, 1 usage, 2 chargement, 3 faute CPU, 5 budget epuise,\n"
+        "Codes de sortie : 0 succes, 1 usage, 2 chargement, 3 faute CPU, 4 instruction non prise en charge,\n"
+        "                  5 budget epuise, 6 resultats differents (--compare),\n"
         "                  sinon le code passe par le programme a SYS_EXIT.\n",
         build::kProjectName, build::kVersion);
 }
@@ -360,6 +374,111 @@ int cmdX86Dis(const Args& args) {
     return kExitOk;
 }
 
+int cmdX86Run(const Args& args) {
+    if (args.positional.size() != 1) return std::cerr << "x86run : un fichier est attendu\n", kExitUsage;
+    auto parsed = loader::readElfFile(args.positional[0]);
+    if (!parsed) return std::cerr << "x86run : " << parsed.error() << '\n', kExitLoad;
+    x86::ProgramRunOptions options;
+    if (auto v = args.option("--max")) {
+        auto n = parseNumber(*v);
+        if (!n || *n == 0) return std::cerr << "x86run : --max invalide\n", kExitUsage;
+        options.maxInstructions = *n;
+    }
+    if (auto v = args.option("--trace")) {
+        auto n = parseNumber(*v);
+        if (!n || *n > 4096) return std::cerr << "x86run : --trace invalide (0..4096)\n", kExitUsage;
+        options.traceDepth = static_cast<std::size_t>(*n);
+    }
+    const bool quiet = args.flag("--quiet");
+    auto stopCode = [](const x86::StopInfo& st) {
+        switch (st.reason) {
+            case x86::StopReason::Exited: return static_cast<int>(st.exitCode & 0xFF);
+            case x86::StopReason::InstructionLimit: return kExitTimeout;
+            case x86::StopReason::Unsupported: return kExitUnsupported;
+            default: return kExitFault;
+        }
+    };
+    x86::NativeRunOptions nativeOptions;
+    if (auto v = args.option("--timeout")) {
+        try {
+            nativeOptions.timeoutSeconds = std::stod(*v);
+        } catch (...) {
+            nativeOptions.timeoutSeconds = 0;
+        }
+        if (!(nativeOptions.timeoutSeconds > 0)) return std::cerr << "x86run : --timeout invalide\n", kExitUsage;
+    }
+    if (args.flag("--native")) {
+        auto nat = x86::runNative(parsed.value(), nativeOptions);
+        if (!nat) return std::cerr << "x86run : " << nat.error() << '\n', kExitLoad;
+        const x86::NativeRunResult& r = nat.value();
+        if (!quiet) std::cout << r.output << std::flush;
+        const std::string_view state =
+            r.stop.reason == x86::StopReason::InstructionLimit ? "delai depasse" : x86::toString(r.stop.reason);
+        std::cerr << std::format("[natif] {} : {:.4f} s, {} appels systeme ({} sites syscall remplaces), base 0x{:X}\n",
+                                 state, r.seconds, r.syscalls, r.patchedSyscalls, r.base);
+        if (r.stop.reason == x86::StopReason::Exited) {
+            std::cerr << std::format("[natif] code de sortie : {}\n", r.stop.exitCode);
+        } else {
+            std::cerr << "[natif] " << r.stop.message << '\n';
+        }
+        return stopCode(r.stop);
+    }
+    if (args.flag("--compare")) {
+        auto interp = x86::runProgram(parsed.value(), options);
+        if (!interp) return std::cerr << "x86run : chargement refuse : " << interp.error() << '\n', kExitLoad;
+        auto nat = x86::runNative(parsed.value(), nativeOptions);
+        if (!nat) return std::cerr << "x86run : " << nat.error() << '\n', kExitLoad;
+        const auto& a = interp.value();
+        const auto& b = nat.value();
+        if (!quiet) std::cout << a.output << std::flush;
+        auto describe = [](const x86::StopInfo& st) {
+            return st.reason == x86::StopReason::Exited ? std::format("code {}", st.exitCode) : st.message;
+        };
+        const bool same = a.output == b.output && a.stop.reason == b.stop.reason && a.stop.exitCode == b.stop.exitCode;
+        std::cout << std::format("\n                 {:>14} {:>14}\n", "interpreteur", "natif");
+        std::cout << std::format("  fin            {:>14} {:>14}\n", describe(a.stop), describe(b.stop));
+        std::cout << std::format("  sortie         {:>14} {:>14}\n", std::format("{} octets", a.output.size()),
+                                 std::format("{} octets", b.output.size()));
+        std::cout << std::format("  temps          {:>12.4f} s {:>12.4f} s\n", a.seconds, b.seconds);
+        std::cout << std::format("  instructions   {:>14}\n", a.instructions);
+        if (a.seconds > 0 && b.seconds > 0) {
+            std::cout << std::format("  vitesse        {:>9.1f} MIPS {:>9.1f} MIPS (estimation : meme nombre d'instructions)\n",
+                                     static_cast<double>(a.instructions) / a.seconds / 1e6,
+                                     static_cast<double>(a.instructions) / b.seconds / 1e6);
+            std::cout << std::format("  rapport        l'interpreteur est {:.1f} fois plus lent que l'execution native\n",
+                                     a.seconds / b.seconds);
+        }
+        std::cout << (same ? "  resultat       IDENTIQUES (sortie et fin du programme)\n"
+                           : "  resultat       DIFFERENTS\n");
+        return same ? kExitOk : kExitMismatch;
+    }
+    if (!quiet) {
+        options.onOutput = [](std::string_view text) { std::cout << text << std::flush; };
+    }
+    auto run = x86::runProgram(parsed.value(), options);
+    if (!run) return std::cerr << "x86run : chargement refuse : " << run.error() << '\n', kExitLoad;
+    const x86::ProgramRunResult& r = run.value();
+    const double mips = r.seconds > 0 ? static_cast<double>(r.instructions) / r.seconds / 1e6 : 0.0;
+    std::cerr << std::format("[x86] {} : {} instructions en {:.4f} s ({:.1f} MIPS), {} appels systeme, {} blocs decodes\n",
+                             x86::toString(r.stop.reason), r.instructions, r.seconds, mips, r.syscalls, r.blocks);
+    switch (r.stop.reason) {
+        case x86::StopReason::Exited:
+            std::cerr << std::format("[x86] code de sortie : {}\n", r.stop.exitCode);
+            return static_cast<int>(r.stop.exitCode & 0xFF);
+        case x86::StopReason::InstructionLimit:
+            std::cerr << std::format("[x86] arret a 0x{:X} : budget de {} instructions epuise\n", r.stop.address,
+                                     options.maxInstructions);
+            return kExitTimeout;
+        default:
+            std::cerr << "[x86] " << r.stop.message << '\n';
+            if (!r.trace.empty()) {
+                std::cerr << "[x86] dernieres instructions executees :\n";
+                for (uint64_t a : r.trace) std::cerr << std::format("       0x{:X}\n", a);
+            }
+            return r.stop.reason == x86::StopReason::Unsupported ? kExitUnsupported : kExitFault;
+    }
+}
+
 // Mixed ALU / memory / branch loop on every guest core (never terminates).
 // Core 0 starts the secondary cores; each core works on its own cache line.
 constexpr const char* kBenchSource = R"(
@@ -540,7 +659,7 @@ int main(int argc, char** argv) {
     }
     const std::string_view cmd = argv[1];
     const Args args = parseArgs(argc, argv, 2, {"--max-cycles", "--hz", "--ram", "--trace", "--cycles", "--cores", "--quantum", "-o",
-                                                       "--base", "--max"});
+                                                       "--base", "--max", "--timeout"});
     int code = kExitUsage;
     if (cmd == "run") code = cmdRun(args);
     else if (cmd == "asm") code = cmdAsm(args);
@@ -548,6 +667,7 @@ int main(int argc, char** argv) {
     else if (cmd == "probe") code = cmdProbe(args);
     else if (cmd == "elf") code = cmdElf(args);
     else if (cmd == "x86dis") code = cmdX86Dis(args);
+    else if (cmd == "x86run") code = cmdX86Run(args);
     else if (cmd == "bench") code = cmdBench(args);
     else if (cmd == "sysinfo") code = cmdSysinfo();
     else if (cmd == "features") code = cmdFeatures();

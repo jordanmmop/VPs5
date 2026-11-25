@@ -1,4 +1,4 @@
-# Architecture de PS5 Virtual (v0.3.0)
+# Architecture de PS5 Virtual (v0.4.0)
 
 ## 1. Analyse de l'environnement (étape 1)
 
@@ -68,10 +68,13 @@ FAULT_ADDR, EPC), exceptions vectorisées avec repli en état « faute » si auc
 détectée, coût en cycles par instruction (table), trace circulaire optionnelle. L'assembleur deux passes et
 le désassembleur partagent la table `Isa.cpp` (un test vérifie l'aller-retour pour chaque instruction).
 
-### ELF64 et x86-64 (`loader`, `x86`) — analyse statique
+### ELF64 et x86-64 (`loader`, `x86`)
 `loader/ElfLoader` valide un ELF64 x86-64 non chiffré (lecture bornée, refus explicites) et le place en
-mémoire invitée (segments, BSS, droits, `R_X86_64_RELATIVE`, RELRO). `x86/X86Disassembler` décode et
-désassemble avec Zydis. Ni l'un ni l'autre n'exécute de code. Voir [elf-x86.md](elf-x86.md).
+mémoire invitée (segments, BSS, droits, `R_X86_64_RELATIVE`, RELRO). `x86/X86Disassembler` désassemble
+avec Zydis ([elf-x86.md](elf-x86.md)). `x86/X86Interpreter` exécute un sous-ensemble x86-64 (blocs
+décodés mis en cache et chaînés, fautes précises, refus explicite du reste) ; `x86/X86Program` fournit
+l'ABI de test ; `x86/NativeRunner` exécute les mêmes programmes sur le processeur hôte (syscall → `ud2`,
+piège traité par l'hôte) comme référence et pour les mesures ([x86-interpreter.md](x86-interpreter.md)).
 
 ### Temps et événements (`emulator/scheduler`, `system/Machine`)
 L'horloge de référence est le compteur de cycles invité. `Machine::run(n)` exécute le CPU jusqu'au

@@ -50,7 +50,8 @@ int main(int argc, char** argv) {
     const QCommandLineOption quitOpt(QStringLiteral("quit-after"), QStringLiteral("Quitte apres N millisecondes."), QStringLiteral("ms"));
     const QCommandLineOption configOpt(QStringLiteral("config"), QStringLiteral("Fichier de configuration a utiliser."), QStringLiteral("ini"));
     const QCommandLineOption analyzeOpt(QStringLiteral("analyze"), QStringLiteral("Analyse un ELF64 x86-64 (sans l'executer)."), QStringLiteral("fichier"));
-    parser.addOptions({runOpt, pageOpt, backendOpt, shotOpt, frameOpt, quitOpt, configOpt, analyzeOpt});
+    const QCommandLineOption analyzeRunOpt(QStringLiteral("analyze-run"), QStringLiteral("Avec --analyze : execute aussi le programme dans l'interpreteur x86-64."));
+    parser.addOptions({runOpt, pageOpt, backendOpt, shotOpt, frameOpt, quitOpt, configOpt, analyzeOpt, analyzeRunOpt});
     parser.process(app);
 
     const QString configPath = parser.isSet(configOpt)
@@ -107,7 +108,7 @@ int main(int argc, char** argv) {
     window.show();
 
     if (parser.isSet(pageOpt)) window.showPage(parser.value(pageOpt));
-    if (parser.isSet(analyzeOpt)) window.analyzeX86(parser.value(analyzeOpt));
+    if (parser.isSet(analyzeOpt)) window.analyzeX86(parser.value(analyzeOpt), parser.isSet(analyzeRunOpt));
     if (parser.isSet(runOpt)) {
         QString error;
         if (!window.loadAndStart(parser.value(runOpt), &error)) logError("App", "--run : {}", error.toStdString());
