@@ -1,0 +1,26 @@
+# Dépendances
+
+Politique : utiliser le paquet installé si CMake le trouve, sinon télécharger une version **épinglée**
+(`cmake/Dependencies.cmake`). `-DPS5V_FETCH_DEPS=OFF` interdit tout téléchargement.
+
+| Dépendance | Version | Utilité | Obtention | Licence |
+|---|---|---|---|---|
+| Qt (Core, Gui, Widgets) | ≥ 6.4 (CI : 6.8.3 LTS Windows, 6.4.2 Ubuntu 24.04) | interface, `QVulkanWindow` | installée par l'utilisateur | LGPL-3.0 (liaison dynamique) |
+| SDL | 3.4.18 (archive officielle, SHA-256 `9c75cf16…34a3`) | manettes Xbox/DualSense/génériques, vibration, LED | FetchContent (statique) ou paquet `SDL3` | zlib |
+| GoogleTest | 1.17.0 (tag `v1.17.0`) | tests unitaires et d'intégration | FetchContent ou paquet `GTest` | BSD-3-Clause |
+| Vulkan-Headers | 1.4.335 (tag `v1.4.335`) | en-têtes Vulkan (le chargeur vient du pilote) | `find_package(Vulkan)` ou FetchContent | Apache-2.0 / MIT |
+| glslang (outil) | 15.x | régénérer le SPIR-V (`scripts/compile-shaders.*`) — **pas requis pour compiler** | Vulkan SDK / `glslang-tools` | BSD-3 / Apache-2.0 |
+
+Pourquoi ces choix :
+
+- **Pas de lien avec le Vulkan SDK** : `vulkan-1.dll` est fourni par le pilote GPU. Le moteur Qt le charge
+  dynamiquement et `graphics/VulkanProbe` l'ouvre avec `LoadLibrary`/`dlopen`. Un poste sans Vulkan démarre
+  donc quand même (repli logiciel).
+- **SDL3 en statique** : pas de DLL supplémentaire à distribuer. Seul le sous-système manette est utilisé
+  (audio, rendu, GPU, caméra désactivés à la compilation).
+- **SPIR-V embarqué** (`src/graphics/shaders/generated/*.h`, généré depuis les `.vert/.frag`) : aucune
+  dépendance au compilateur de shaders pour compiler le projet.
+
+Outils vérifiés dans l'environnement de développement de cette version : GCC 13.3, Clang 18.1, CMake 3.28,
+Ninja 1.11, Qt 6.4.2, Mesa 25.2 (llvmpipe, Vulkan 1.4). La chaîne Windows (MSVC 2022 + Qt 6.8.3) est
+compilée et testée par le workflow `.github/workflows/ci.yml`.

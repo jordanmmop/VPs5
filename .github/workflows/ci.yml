@@ -16,12 +16,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Installer Qt 6.8 (MSVC 2022 x64)
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: '6.8.3'
-          arch: 'win64_msvc2022_64'
-          cache: true
+      - name: Installer Qt 6.8 LTS (MSVC 2022 x64) avec aqtinstall
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check "aqtinstall>=3.1,<4"
+          python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -O "$env:RUNNER_TEMP\Qt"
+          "QT_ROOT_DIR=$env:RUNNER_TEMP\Qt\6.8.3\msvc2022_64" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Analyse de l'environnement
         shell: pwsh

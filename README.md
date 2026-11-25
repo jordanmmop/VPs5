@@ -1,0 +1,160 @@
+# PS5 Virtual
+
+Projet expérimental dont l'objectif **à long terme** est l'émulation de la PlayStation 5 sous Windows 10/11.
+
+> **État réel (v0.1.0)** : aucun logiciel PS5 ne peut être exécuté. Cette version fournit l'infrastructure
+> d'émulation — mémoire virtuelle, processeur pédagogique, interruptions, ordonnanceur, rendu Vulkan,
+> manettes, diagnostic, tests — validée sur une **machine expérimentale** inventée pour le projet
+> (processeur **PVX-1**). PVX-1 n'est **pas** le processeur de la PS5 (AMD Zen 2 x86-64).
+> L'inventaire honnête des fonctionnalités est dans l'application (page « Fonctionnalités »),
+> dans `ps5v-cli features` et dans [docs/limitations.md](docs/limitations.md).
+
+## Ce qui fonctionne réellement
+
+| Composant | État | Vérification |
+|---|---|---|
+| Mémoire invitée 32 bits paginée (4 Kio, R/W/X, MMIO, page 0 piégée) | Implémenté | tests unitaires |
+| CPU pédagogique PVX-1 (59 instructions, 16 registres 64 bits, exceptions vectorisées) | Implémenté | tests unitaires + programmes homebrew |
+| Assembleur / désassembleur PVX-1, format binaire `.pvx` | Implémenté | tests unitaires |
+| Contrôleur d'interruptions, minuteur, VSync, console, framebuffer 320×180, registres manette | Implémenté | tests d'intégration |
+| Ordonnanceur à événements discrets cadencé par les cycles invités | Implémenté | tests unitaires |
+| Exécution multi-thread cadencée sur une fréquence cible, pause, pas à pas | Implémenté | tests d'intégration |
+| Journalisation (console, fichier, tampon), configuration INI | Implémenté | tests unitaires |
+| Interface Qt 6 (9 pages + configuration), mesures réelles CPU / mémoire / fréquence / rendu | Implémenté | captures automatisées |
+| Rendu Vulkan (`QVulkanWindow`) avec temps GPU par requêtes timestamp, repli logiciel | Expérimental | validé sur Vulkan logiciel (llvmpipe) uniquement |
+| Manettes via SDL3 (Xbox, DualSense…), clavier comme manette | Expérimental | aucune manette physique testée |
+| Processeur x86-64, OS, GPU RDNA 2, audio, SSD de la PS5 | **Absent** | — |
+
+## Prérequis (Windows 10 1809+ / Windows 11, x64)
+
+| Outil | Version | Rôle |
+|---|---|---|
+| Visual Studio 2022 ou *Build Tools 2022* | charge « Développement Desktop en C++ » | compilateur MSVC (C++20) |
+| CMake | ≥ 3.21 (inclus dans VS 2022) | configuration |
+| Git | récent | téléchargement de GoogleTest / Vulkan-Headers |
+| Qt | 6.4 minimum, **6.8 LTS recommandé** (`msvc2022_64`) | interface graphique |
+| Pilote GPU avec Vulkan | 1.1+ | rendu Vulkan (sinon repli logiciel automatique) |
+| Vulkan SDK | optionnel | couches de validation, recompilation des shaders |
+
+Les dépendances suivantes sont **téléchargées automatiquement** par CMake (versions épinglées,
+voir [docs/dependencies.md](docs/dependencies.md)) : SDL 3.4.18, GoogleTest 1.17.0, Vulkan-Headers 1.4.335.
+
+### Étape 1 — analyser l'environnement
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\check-env.ps1
+```
+
+Le script vérifie Windows, MSVC (via `vswhere`), CMake, Ninja, Git, Qt 6, le chargeur Vulkan, le GPU,
+le processeur et la mémoire, sans rien installer. Après compilation, `ps5v-cli sysinfo` complète
+l'analyse (extensions x86 via CPUID, périphériques Vulkan, manettes SDL3).
+
+### Installer Qt 6.8 (si absent)
+
+Installateur officiel Qt (composant *MSVC 2022 64-bit*), ou en ligne de commande :
+
+```powershell
+pip install aqtinstall
+aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -O C:\Qt
+setx QT_ROOT_DIR C:\Qt\6.8.3\msvc2022_64
+```
+
+## Compiler
+
+```powershell
+# Depuis n'importe quel terminal (générateur Visual Studio 2022)
+$env:QT_ROOT_DIR = "C:\Qt\6.8.3\msvc2022_64"
+cmake --preset windows-vs2022
+cmake --build --preset windows-vs2022-release --parallel
+```
+
+ou, en une commande (configuration + compilation + tests) :
+
+```powershell
+.\scripts\build-windows.ps1 -QtDir C:\Qt\6.8.3\msvc2022_64
+```
+
+Les exécutables sont produits dans `build\windows-vs2022\bin\Release\` : `PS5Virtual.exe` (interface),
+`ps5v-cli.exe` (ligne de commande). Les DLL Qt y sont copiées automatiquement par `windeployqt`,
+et les programmes de test dans `homebrew\`.
+
+Options CMake utiles : `-DPS5V_BUILD_GUI=OFF` (sans Qt : cœur, CLI et tests uniquement),
+`-DPS5V_WITH_VULKAN=OFF`, `-DPS5V_WITH_SDL3=OFF`, `-DPS5V_FETCH_DEPS=OFF`, `-DPS5V_WARNINGS_AS_ERRORS=ON`.
+
+## Lancer les tests
+
+```powershell
+ctest --preset windows-vs2022-release            # 106 tests
+ctest --preset windows-vs2022-release -L unit    # seulement les tests unitaires (labels : unit, integration, homebrew, cli)
+```
+
+## Utiliser
+
+```powershell
+build\windows-vs2022\bin\Release\PS5Virtual.exe
+build\windows-vs2022\bin\Release\ps5v-cli.exe run tests\homebrew\fibonacci.pvxasm
+build\windows-vs2022\bin\Release\ps5v-cli.exe run tests\homebrew\null_pointer_fault.pvxasm   # rapport de faute
+build\windows-vs2022\bin\Release\ps5v-cli.exe bench        # vitesse mesurée de l'interpréteur
+build\windows-vs2022\bin\Release\ps5v-cli.exe sysinfo      # CPU, extensions, Vulkan, manettes
+build\windows-vs2022\bin\Release\ps5v-cli.exe features     # état réel des fonctionnalités
+```
+
+Dans l'interface : *Tableau de bord → Lancer la démo graphique* (dégradé animé + carré déplaçable avec
+la croix directionnelle, le stick gauche ou les flèches du clavier).
+
+Options de `PS5Virtual.exe` pour l'automatisation : `--run <programme>`, `--page <nom>`,
+`--backend auto|vulkan|software`, `--screenshot <png>`, `--frame-screenshot <png>`, `--quit-after <ms>`,
+`--config <ini>`.
+
+Configuration : `%LOCALAPPDATA%\PS5Virtual\ps5virtual.ini` (modifiable dans *Configuration…*).
+Journal : `%LOCALAPPDATA%\PS5Virtual\logs\ps5virtual.log`.
+
+## VS Code
+
+1. Installer les extensions recommandées (`.vscode/extensions.json`) : C/C++, CMake Tools, PowerShell.
+2. Définir la variable d'environnement `QT_ROOT_DIR`, puis ouvrir le dossier dans VS Code.
+3. CMake Tools lit `CMakePresets.json` : choisir le preset `windows-ninja` (environnement MSVC configuré
+   automatiquement) ou `windows-vs2022`, puis *Build* (F7).
+4. Débogage : configurations « PS5Virtual (Windows, MSVC) » et « ps5v-cli run hello » (`.vscode/launch.json`).
+5. Tâches (`Ctrl+Shift+B`) : analyse de l'environnement, compilation + tests.
+
+## Linux (développement et CI)
+
+```bash
+sudo apt install ninja-build qt6-base-dev libvulkan-dev mesa-vulkan-drivers xvfb libgl-dev libxkbcommon-dev
+cmake --preset linux-release && cmake --build --preset linux-release && ctest --preset linux-release
+```
+
+## Structure
+
+```
+src/core            journalisation, configuration, Result<T>
+src/emulator        machine expérimentale : memory/ cpu/ interrupts/ scheduler/ system/ diagnostics/
+src/graphics        sonde Vulkan, statistiques de trames ; qt/ vues de rendu Vulkan et logicielle ; shaders/
+src/input           manettes (SDL3)
+src/storage         bibliothèque de programmes
+src/compatibility   inventaire des fonctionnalités, identification de fichiers
+src/frontend        interface Qt 6 (pages, fenêtre de configuration)
+src/app             points d'entrée PS5Virtual (GUI) et ps5v-cli
+tests/unit|integration|homebrew   GoogleTest + programmes de test écrits pour le projet
+docs/               architecture, feuille de route, limites, ISA PVX-1, informations publiques PS5
+scripts/            analyse d'environnement, compilation Windows, shaders
+```
+
+## Documentation
+
+- [docs/architecture.md](docs/architecture.md) — architecture, choix techniques, difficultés
+- [docs/roadmap.md](docs/roadmap.md) — étapes, critères de validation, prochaine étape
+- [docs/limitations.md](docs/limitations.md) — limites actuelles et blocages
+- [docs/pvx1-isa.md](docs/pvx1-isa.md) — spécification du processeur pédagogique et de la machine
+- [docs/ps5-hardware-public-info.md](docs/ps5-hardware-public-info.md) — connu / hypothèses / inconnu
+- [docs/dependencies.md](docs/dependencies.md) — dépendances et versions
+- [CHANGELOG.md](CHANGELOG.md), [LICENSES.md](LICENSES.md)
+
+## Cadre légal
+
+Le projet n'inclut ni ne télécharge aucun jeu, firmware, clé cryptographique ou ressource propriétaire ;
+il ne contourne aucun DRM, chiffrement ou mécanisme d'authentification et ne se connecte à aucun service
+Sony. Les tests utilisent uniquement des programmes écrits pour le projet.
+« PlayStation » et « PS5 » sont des marques de Sony Interactive Entertainment ; ce projet n'est ni affilié
+à Sony ni approuvé par Sony.
