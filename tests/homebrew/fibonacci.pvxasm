@@ -1,0 +1,32 @@
+; Programme de test cree pour PS5 Virtual (machine experimentale PVX-1).
+; Exerce : boucles, branchements, appels de sous-programme (CALL/RET via la pile).
+; @expect-exit: 0
+; @expect-output: 0 1 1 2 3 5 8 13 21 34 55 89 144 233 377 610 987 1597 2584 4181 \n
+.title "Suite de Fibonacci"
+.author "Projet PS5 Virtual"
+.description "Calcule et affiche les 20 premiers termes de la suite de Fibonacci."
+
+_start:
+    LI r13, 0           ; r13 = 0 (convention du programme)
+    LI r2, 0            ; a
+    LI r3, 1            ; b
+    LI r4, 20           ; termes restants
+loop:
+    MOV r1, r2
+    CALL print_with_space
+    ADD r5, r2, r3
+    MOV r2, r3
+    MOV r3, r5
+    ADDI r4, r4, -1
+    BNE r4, r13, loop
+    LI r1, '\n'
+    SYSCALL SYS_PUTCHAR
+    LI r1, 0
+    SYSCALL SYS_EXIT
+
+; r1 = valeur a afficher
+print_with_space:
+    SYSCALL SYS_PRINT_INT
+    LI r1, ' '
+    SYSCALL SYS_PUTCHAR
+    RET

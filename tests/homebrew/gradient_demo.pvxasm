@@ -1,0 +1,173 @@
+; Programme de test cree pour PS5 Virtual (machine experimentale PVX-1).
+; Demo graphique : a chaque VSync (IRQ 1), dessine un degrade anime dans le
+; framebuffer 320x180 puis un carre deplace avec la croix directionnelle ou
+; le stick gauche (rouge quand A / Croix est enfonce). Ne se termine pas.
+; @expect-frames: 5
+; @max-cycles: 3000000
+.title "Degrade anime (demo graphique)"
+.author "Projet PS5 Virtual"
+.description "Degrade anime dessine a chaque VSync + carre pilote par la manette ou le clavier."
+
+.equ SQ, 16                     ; cote du carre en pixels
+
+_start:
+    LI r13, 0
+    LA r1, ivt
+    MTCR cr0, r1
+    LA r2, vsync_handler
+    ST64 r2, [r1 + (VEC_IRQ_BASE + IRQ_VSYNC) * 8]
+    LA r3, INTC_MASK
+    LI r4, 1 << IRQ_VSYNC
+    ST64 r4, [r3]
+    LA r3, VIDEO_CTRL
+    LI r4, VIDEO_DISPLAY | VIDEO_VSYNC_IRQ
+    ST64 r4, [r3]
+    LI r10, (FB_WIDTH - SQ) / 2     ; x du carre
+    LI r11, (FB_HEIGHT - SQ) / 2    ; y du carre
+    LI r12, 0                       ; numero d'image
+    EI
+frame:
+    WFI
+    LA r1, vsync_flag
+    LD64 r2, [r1]
+    BEQ r2, r13, frame
+    ST64 r13, [r1]
+    ADDI r12, r12, 1
+    CALL update_input
+    CALL draw_background
+    CALL draw_square
+    JMP frame
+
+vsync_handler:
+    PUSH r1
+    PUSH r2
+    LA r1, vsync_flag
+    LI r2, 1
+    ST64 r2, [r1]
+    LA r1, INTC_ACK
+    LI r2, 1 << IRQ_VSYNC
+    ST64 r2, [r1]
+    POP r2
+    POP r1
+    IRET
+
+; Degrade : bleu = (y + image) & 255, vert = (y / 2) & 127, rouge = image & 63.
+draw_background:
+    LA r1, FB_BASE
+    LI r2, 0                        ; y
+    LI r3, FB_HEIGHT
+bg_row:
+    ADD r4, r2, r12
+    ANDI r4, r4, 255
+    SHRI r5, r2, 1
+    ANDI r5, r5, 127
+    SHLI r5, r5, 8
+    OR r4, r4, r5
+    ANDI r5, r12, 63
+    SHLI r5, r5, 16
+    OR r4, r4, r5
+    LUI r5, 0xFF00                  ; alpha
+    OR r4, r4, r5
+    SHLI r5, r4, 32
+    OR r4, r4, r5                   ; deux pixels identiques par mot de 64 bits
+    MOV r6, r1
+    ADDI r7, r1, FB_STRIDE
+bg_px:
+    ST64 r4, [r6]
+    ST64 r4, [r6+8]
+    ST64 r4, [r6+16]
+    ST64 r4, [r6+24]
+    ADDI r6, r6, 32
+    BLTU r6, r7, bg_px
+    MOV r1, r7
+    ADDI r2, r2, 1
+    BLT r2, r3, bg_row
+    RET
+
+; Croix directionnelle (bits 14..17) ou stick gauche (seuil +-12000).
+update_input:
+    LA r1, INPUT_BUTTONS
+    LD64 r2, [r1]
+    SHRI r2, r2, 14                 ; bit0 haut, bit1 bas, bit2 gauche, bit3 droite
+    LA r1, INPUT_LX
+    LD64 r3, [r1]
+    LA r1, INPUT_LY
+    LD64 r4, [r1]
+    LI r5, -12000
+    LI r6, 12000
+    ANDI r7, r2, 4
+    BNE r7, r13, go_left
+    BLT r3, r5, go_left
+    JMP chk_right
+go_left:
+    ADDI r10, r10, -2
+chk_right:
+    ANDI r7, r2, 8
+    BNE r7, r13, go_right
+    BLT r6, r3, go_right
+    JMP chk_up
+go_right:
+    ADDI r10, r10, 2
+chk_up:
+    ANDI r7, r2, 1
+    BNE r7, r13, go_up
+    BLT r4, r5, go_up
+    JMP chk_down
+go_up:
+    ADDI r11, r11, -2
+chk_down:
+    ANDI r7, r2, 2
+    BNE r7, r13, go_down
+    BLT r6, r4, go_down
+    JMP clamp
+go_down:
+    ADDI r11, r11, 2
+clamp:
+    BGE r10, r13, cx_max
+    LI r10, 0
+cx_max:
+    LI r7, FB_WIDTH - SQ
+    BGE r7, r10, cy_min
+    MOV r10, r7
+cy_min:
+    BGE r11, r13, cy_max
+    LI r11, 0
+cy_max:
+    LI r7, FB_HEIGHT - SQ
+    BGE r7, r11, clamp_done
+    MOV r11, r7
+clamp_done:
+    RET
+
+draw_square:
+    LI32 r4, 0xFFFFFFFF             ; blanc
+    LA r1, INPUT_BUTTONS
+    LD64 r5, [r1]
+    ANDI r5, r5, BTN_SOUTH
+    BEQ r5, r13, sq_color_ok
+    LI32 r4, 0xFFFF3040             ; rouge quand A / Croix est enfonce
+sq_color_ok:
+    LI r5, FB_WIDTH
+    MUL r6, r11, r5
+    ADD r6, r6, r10
+    SHLI r6, r6, 2
+    LA r1, FB_BASE
+    ADD r1, r1, r6                  ; coin superieur gauche
+    LI r7, SQ
+sq_row:
+    LI r8, SQ
+    MOV r9, r1
+sq_px:
+    ST32 r4, [r9]
+    ADDI r9, r9, 4
+    ADDI r8, r8, -1
+    BNE r8, r13, sq_px
+    ADDI r1, r1, FB_STRIDE
+    ADDI r7, r7, -1
+    BNE r7, r13, sq_row
+    RET
+
+.data
+.align 8
+ivt:        .space 32 * 8
+vsync_flag: .dword 0

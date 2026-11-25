@@ -1,0 +1,17 @@
+# Build trees
+/build*/
+/out/
+/cmake-build-*/
+CMakeUserPresets.json
+compile_commands.json
+
+# IDE
+.vs/
+*.user
+.idea/
+
+# Runtime artefacts
+*.log
+*.pvx
+!tests/homebrew/*.pvx
+Testing/

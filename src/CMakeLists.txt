@@ -1,0 +1,81 @@
+find_package(Threads REQUIRED)
+
+set(PS5V_VULKAN_DEF $<IF:$<BOOL:${PS5V_HAS_VULKAN}>,1,0>)
+set(PS5V_SDL3_DEF $<IF:$<BOOL:${PS5V_HAS_SDL3}>,1,0>)
+
+# --- core: logging, configuration -------------------------------------------------
+add_library(ps5v_core STATIC
+    core/Logger.cpp
+    core/Config.cpp)
+target_include_directories(ps5v_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_BINARY_DIR}/generated)
+target_compile_features(ps5v_core PUBLIC cxx_std_20)
+target_link_libraries(ps5v_core PUBLIC Threads::Threads)
+ps5v_set_warnings(ps5v_core)
+
+# --- emulator: experimental machine (memory, CPU, interrupts, scheduler, devices) -------
+add_library(ps5v_emulator STATIC
+    emulator/memory/GuestMemory.cpp
+    emulator/interrupts/InterruptController.cpp
+    emulator/scheduler/Scheduler.cpp
+    emulator/cpu/Isa.cpp
+    emulator/cpu/Cpu.cpp
+    emulator/cpu/Disassembler.cpp
+    emulator/cpu/Assembler.cpp
+    emulator/system/ProgramImage.cpp
+    emulator/system/Devices.cpp
+    emulator/system/Machine.cpp
+    emulator/system/ExecutionController.cpp
+    emulator/diagnostics/HostMetrics.cpp
+    emulator/diagnostics/MachineReport.cpp)
+target_link_libraries(ps5v_emulator PUBLIC ps5v_core)
+if(WIN32)
+    target_link_libraries(ps5v_emulator PRIVATE psapi)
+endif()
+ps5v_set_warnings(ps5v_emulator)
+
+# --- compatibility: feature inventory, file identification --------------------------
+add_library(ps5v_compat STATIC
+    compatibility/FeatureRegistry.cpp
+    compatibility/FileProbe.cpp)
+target_link_libraries(ps5v_compat PUBLIC ps5v_core)
+ps5v_set_warnings(ps5v_compat)
+
+# --- storage: program library --------------------------------------------------------
+add_library(ps5v_storage STATIC storage/ProgramLibrary.cpp)
+target_link_libraries(ps5v_storage PUBLIC ps5v_emulator ps5v_compat)
+ps5v_set_warnings(ps5v_storage)
+
+# --- input: gamepads (SDL3) -----------------------------------------------------------
+add_library(ps5v_input STATIC input/Gamepad.cpp)
+target_link_libraries(ps5v_input PUBLIC ps5v_core)
+target_compile_definitions(ps5v_input PRIVATE PS5V_HAS_SDL3=${PS5V_SDL3_DEF})
+if(PS5V_HAS_SDL3)
+    target_link_libraries(ps5v_input PRIVATE SDL3::SDL3)
+endif()
+ps5v_set_warnings(ps5v_input)
+
+# --- graphics (no Qt): Vulkan runtime probe, frame statistics ---------------------------
+add_library(ps5v_graphics_base STATIC
+    graphics/VulkanProbe.cpp
+    graphics/FrameStats.cpp)
+target_link_libraries(ps5v_graphics_base PUBLIC ps5v_core PRIVATE ${CMAKE_DL_LIBS})
+target_compile_definitions(ps5v_graphics_base PUBLIC PS5V_HAS_VULKAN=${PS5V_VULKAN_DEF})
+if(PS5V_HAS_VULKAN)
+    target_link_libraries(ps5v_graphics_base PUBLIC Vulkan::Headers)
+endif()
+ps5v_set_warnings(ps5v_graphics_base)
+
+# --- command-line tool ---------------------------------------------------------------------
+if(PS5V_BUILD_CLI)
+    add_executable(ps5v-cli app/main_cli.cpp)
+    target_link_libraries(ps5v-cli PRIVATE ps5v_storage ps5v_graphics_base ps5v_input)
+    target_compile_definitions(ps5v-cli PRIVATE PS5V_HAS_SDL3=${PS5V_SDL3_DEF})
+    ps5v_set_warnings(ps5v-cli)
+    add_dependencies(ps5v-cli ps5v_homebrew)
+endif()
+
+# --- Qt 6 graphical frontend ---------------------------------------------------------------
+if(PS5V_BUILD_GUI)
+    add_subdirectory(graphics/qt)
+    add_subdirectory(frontend)
+endif()

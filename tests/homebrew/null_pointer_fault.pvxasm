@@ -1,0 +1,19 @@
+; Programme de test cree pour PS5 Virtual (machine experimentale PVX-1).
+; Verifie la detection d'une faute NON geree : lecture a l'adresse 0
+; (page 0 volontairement inaccessible). Le CPU doit passer en etat "faute".
+; @expect-fault: 1
+; @expect-output: lecture du pointeur nul...\n
+.title "Faute : pointeur nul"
+.author "Projet PS5 Virtual"
+.description "Lit l'adresse 0 sans gestionnaire d'exception : demontre le rapport de faute."
+
+_start:
+    LA r1, msg
+    SYSCALL SYS_PUTS
+    LI r2, 0
+    LD64 r3, [r2]                   ; faute memoire non geree
+    LI r1, 0
+    SYSCALL SYS_EXIT
+
+.data
+msg: .asciz "lecture du pointeur nul...\n"

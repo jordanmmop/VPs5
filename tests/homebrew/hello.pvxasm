@@ -1,0 +1,15 @@
+; Programme de test cree pour PS5 Virtual (machine experimentale PVX-1).
+; @expect-exit: 0
+; @expect-output: Bonjour depuis PVX-1 !\n
+.title "Bonjour PVX-1"
+.author "Projet PS5 Virtual"
+.description "Affiche un message sur la console de debogage puis se termine (SYS_PUTS, SYS_EXIT)."
+
+_start:
+    LA r1, message
+    SYSCALL SYS_PUTS
+    LI r1, 0
+    SYSCALL SYS_EXIT
+
+.data
+message: .asciz "Bonjour depuis PVX-1 !\n"

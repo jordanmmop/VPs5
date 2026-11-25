@@ -1,0 +1,62 @@
+; Programme de test cree pour PS5 Virtual (machine experimentale PVX-1).
+; Exerce : table de vecteurs (cr0), controleur d'interruptions, minuteur
+; periodique pilote par l'ordonnanceur, WFI (saut des cycles inactifs), IRET.
+; @expect-exit: 0
+; @expect-output: 10 interruptions du minuteur recues\n
+.title "Interruptions du minuteur"
+.author "Projet PS5 Virtual"
+.description "Programme le minuteur (periode 1000 cycles), attend 10 IRQ avec WFI puis affiche le compte."
+
+.equ TICKS, 10
+
+_start:
+    LI r13, 0
+    LA r1, ivt
+    MTCR cr0, r1                    ; base de la table de vecteurs
+    LA r2, timer_handler
+    ST64 r2, [r1 + (VEC_IRQ_BASE + IRQ_TIMER) * 8]
+    LA r3, INTC_MASK
+    LI r4, 1 << IRQ_TIMER
+    ST64 r4, [r3]                   ; autorise la ligne IRQ du minuteur
+    LA r3, TIMER_PERIOD
+    LI r4, 1000
+    ST64 r4, [r3]
+    LA r3, TIMER_CTRL
+    LI r4, TIMER_ENABLE | TIMER_IRQ | TIMER_PERIODIC
+    ST64 r4, [r3]
+    EI
+wait:
+    WFI
+    LA r5, counter
+    LD64 r6, [r5]
+    LI r7, TICKS
+    BLT r6, r7, wait
+    DI
+    LA r3, TIMER_CTRL
+    ST64 r13, [r3]                  ; arrete le minuteur
+    MOV r1, r6
+    SYSCALL SYS_PRINT_INT
+    LA r1, msg
+    SYSCALL SYS_PUTS
+    LI r1, 0
+    SYSCALL SYS_EXIT
+
+timer_handler:
+    PUSH r1
+    PUSH r2
+    LA r1, counter
+    LD64 r2, [r1]
+    ADDI r2, r2, 1
+    ST64 r2, [r1]
+    LA r1, INTC_ACK
+    LI r2, 1 << IRQ_TIMER
+    ST64 r2, [r1]                   ; acquitte l'IRQ avant IRET
+    POP r2
+    POP r1
+    IRET
+
+.data
+.align 8
+ivt:     .space 32 * 8
+counter: .dword 0
+msg:     .asciz " interruptions du minuteur recues\n"

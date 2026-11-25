@@ -1,0 +1,63 @@
+; Programme de test cree pour PS5 Virtual (machine experimentale PVX-1).
+; Crible d'Eratosthene : exerce les acces memoire octet (LD8/ST8) en .data.
+; @expect-exit: 0
+; @expect-output: 168 nombres premiers < 1000, le plus grand : 997\n
+.title "Crible d'Eratosthene"
+.author "Projet PS5 Virtual"
+.description "Compte les nombres premiers inferieurs a 1000 avec un crible en memoire."
+
+.equ N, 1000
+
+_start:
+    LI r13, 0
+    LA r1, sieve        ; base du tableau (0 = premier, 1 = compose)
+    LI r4, N
+    LI r2, 2            ; i
+outer:
+    MUL r3, r2, r2      ; i*i
+    BGE r3, r4, count
+    ADD r5, r1, r2
+    LD8 r6, [r5]
+    BNE r6, r13, next_i
+    MOV r7, r3          ; j = i*i
+mark:
+    BGE r7, r4, next_i
+    ADD r5, r1, r7
+    LI r6, 1
+    ST8 r6, [r5]
+    ADD r7, r7, r2
+    JMP mark
+next_i:
+    ADDI r2, r2, 1
+    JMP outer
+
+count:
+    LI r2, 2            ; i
+    LI r8, 0            ; nombre de premiers
+    LI r9, 0            ; dernier premier
+cloop:
+    BGE r2, r4, done
+    ADD r5, r1, r2
+    LD8 r6, [r5]
+    BNE r6, r13, cnext
+    ADDI r8, r8, 1
+    MOV r9, r2
+cnext:
+    ADDI r2, r2, 1
+    JMP cloop
+
+done:
+    MOV r1, r8
+    SYSCALL SYS_PRINT_INT
+    LA r1, msg
+    SYSCALL SYS_PUTS
+    MOV r1, r9
+    SYSCALL SYS_PRINT_INT
+    LI r1, '\n'
+    SYSCALL SYS_PUTCHAR
+    LI r1, 0
+    SYSCALL SYS_EXIT
+
+.data
+msg:   .asciz " nombres premiers < 1000, le plus grand : "
+sieve: .space N

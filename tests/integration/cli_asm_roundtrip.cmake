@@ -1,0 +1,12 @@
+# Assembles a source to .pvx with ps5v-cli, then runs the binary and checks its output.
+execute_process(COMMAND ${CLI} asm ${SRC} -o ${OUT} RESULT_VARIABLE asm_rc)
+if(NOT asm_rc EQUAL 0)
+    message(FATAL_ERROR "ps5v-cli asm a echoue (${asm_rc})")
+endif()
+execute_process(COMMAND ${CLI} run ${OUT} RESULT_VARIABLE run_rc OUTPUT_VARIABLE run_out)
+if(NOT run_rc EQUAL 0)
+    message(FATAL_ERROR "ps5v-cli run ${OUT} a echoue (${run_rc})")
+endif()
+if(NOT run_out MATCHES "2584 4181")
+    message(FATAL_ERROR "sortie inattendue : ${run_out}")
+endif()

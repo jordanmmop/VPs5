@@ -1,0 +1,54 @@
+; Programme de test cree pour PS5 Virtual (machine experimentale PVX-1).
+; Exerce : exceptions vectorisees (division par zero, ecriture dans .text
+; protege en r-x), registres CR_FAULT_ADDR / CR_EPC, reprise apres IRET.
+; @expect-exit: 0
+; @expect-output: division par zero interceptee\n
+; @expect-output: faute memoire interceptee a l'adresse 0x10000\n
+; @expect-output: fin du test des exceptions\n
+.title "Gestion des exceptions"
+.author "Projet PS5 Virtual"
+.description "Declenche une division par zero et une ecriture dans le code protege, intercepte les deux."
+
+_start:
+    LA r1, ivt
+    MTCR cr0, r1
+    LA r2, div_handler
+    ST64 r2, [r1 + VEC_DIVIDE_BY_ZERO * 8]
+    LA r2, mem_handler
+    ST64 r2, [r1 + VEC_MEMORY_FAULT * 8]
+    LI r3, 42
+    LI r4, 0
+    DIVU r5, r3, r4                 ; -> vecteur 2
+    LA r6, _start
+    ST32 r3, [r6]                   ; .text est en r-x -> vecteur 1
+    LA r1, done_msg
+    SYSCALL SYS_PUTS
+    LI r1, 0
+    SYSCALL SYS_EXIT
+
+div_handler:
+    LA r1, div_msg
+    SYSCALL SYS_PUTS
+    JMP skip_faulting
+
+mem_handler:
+    LA r1, mem_msg
+    SYSCALL SYS_PUTS
+    MFCR r1, cr3                    ; adresse fautive
+    SYSCALL SYS_PRINT_HEX
+    LI r1, '\n'
+    SYSCALL SYS_PUTCHAR
+
+; Pile : [sp] = statut sauvegarde, [sp+8] = PC de l'instruction fautive.
+skip_faulting:
+    LD64 r7, [sp+8]
+    ADDI r7, r7, 4                  ; reprend apres l'instruction fautive
+    ST64 r7, [sp+8]
+    IRET
+
+.data
+.align 8
+ivt:      .space 32 * 8
+div_msg:  .asciz "division par zero interceptee\n"
+mem_msg:  .asciz "faute memoire interceptee a l'adresse "
+done_msg: .asciz "fin du test des exceptions\n"
