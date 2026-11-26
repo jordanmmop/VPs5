@@ -265,7 +265,7 @@ Result<ElfImage> parseElf64(std::span<const uint8_t> bytes) {
                 dynamic = &img.segments[i];
                 break;
             case elf::PT_TLS:
-                img.notes.emplace_back("stockage local aux threads (PT_TLS) present : sera necessaire a l'execution");
+                img.notes.emplace_back("stockage local aux threads (PT_TLS) : mis en place pour chaque thread par la couche systeme x86-64");
                 break;
             case elf::PT_NULL:
             case elf::PT_NOTE:

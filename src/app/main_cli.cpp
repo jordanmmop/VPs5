@@ -38,6 +38,7 @@
 #include "x86/X86Disassembler.h"
 #include "x86/X86Program.h"
 #include "x86/NativeRunner.h"
+#include "x86/X86System.h"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -79,6 +80,9 @@ void printUsage() {
         "      --max N          budget d'instructions (defaut 10000000000)\n"
         "      --trace N        affiche les N dernieres instructions en cas d'arret anormal\n"
         "      --quiet          n'affiche pas la sortie du programme\n"
+        "      --cores N        coeurs invites (1..8) : threads du programme repartis par quanta\n"
+        "      --sequential     coeurs executes a tour de role sur un seul thread hote (deterministe)\n"
+        "      --quantum N      instructions par coeur entre deux points d'ordonnancement (defaut 20000)\n"
         "      --native         execution native sur le processeur hote (SANS isolation : reservee aux\n"
         "                       programmes de test du projet ; syscall remplace par un piege)\n"
         "      --compare        interpreteur puis natif : sorties comparees et temps mesures\n"
@@ -452,25 +456,59 @@ int cmdX86Run(const Args& args) {
                            : "  resultat       DIFFERENTS\n");
         return same ? kExitOk : kExitMismatch;
     }
-    if (!quiet) {
-        options.onOutput = [](std::string_view text) { std::cout << text << std::flush; };
+    // Interpreter: the x86-64 system layer (threads, memory, TLS) on N guest cores.
+    x86::SystemConfig sys;
+    sys.maxInstructions = options.maxInstructions;
+    sys.traceDepth = options.traceDepth;
+    if (auto v = args.option("--cores")) {
+        auto n = parseNumber(*v);
+        if (!n || *n < 1 || *n > 8) return std::cerr << "x86run : --cores invalide (1..8)\n", kExitUsage;
+        sys.cores = static_cast<unsigned>(*n);
     }
-    auto run = x86::runProgram(parsed.value(), options);
+    if (auto v = args.option("--quantum")) {
+        auto n = parseNumber(*v);
+        if (!n || *n < 100) return std::cerr << "x86run : --quantum invalide (100 au minimum)\n", kExitUsage;
+        sys.quantum = *n;
+    }
+    sys.parallel = !args.flag("--sequential");
+    const host::EmulationThreadPolicy policy;
+    sys.workerThreadSetup = [policy](unsigned core) { return host::tuneEmulationThread(core, policy); };
+    if (sys.parallel && sys.cores > 1) host::tuneEmulationThread(0, policy);
+    if (!quiet) {
+        sys.onOutput = [](std::string_view text) { std::cout << text << std::flush; };
+    }
+    auto run = x86::runSystem(parsed.value(), sys);
     if (!run) return std::cerr << "x86run : chargement refuse : " << run.error() << '\n', kExitLoad;
-    const x86::ProgramRunResult& r = run.value();
+    const x86::SystemRunResult& r = run.value();
     const double mips = r.seconds > 0 ? static_cast<double>(r.instructions) / r.seconds / 1e6 : 0.0;
     std::cerr << std::format("[x86] {} : {} instructions en {:.4f} s ({:.1f} MIPS), {} appels systeme, {} blocs decodes\n",
                              x86::toString(r.stop.reason), r.instructions, r.seconds, mips, r.syscalls, r.blocks);
+    if (r.threads.size() > 1 || r.cores > 1) {
+        std::string perCore;
+        for (std::size_t i = 0; i < r.coreInstructions.size(); ++i) {
+            perCore += std::format("{}{}", i ? " / " : "", r.coreInstructions[i]);
+        }
+        std::cerr << std::format("[x86] {} thread(s) (au plus {} simultanes), {} coeur(s) {}, {} quanta ; "
+                                 "instructions par coeur : {}\n",
+                                 r.threads.size(), r.peakThreads, r.cores, r.parallel ? "en parallele" : "sequentiels",
+                                 r.rounds, perCore);
+    }
+    if (r.peakMappedBytes) std::cerr << std::format("[x86] memoire reservee par map() : au plus {} octets\n", r.peakMappedBytes);
     switch (r.stop.reason) {
         case x86::StopReason::Exited:
             std::cerr << std::format("[x86] code de sortie : {}\n", r.stop.exitCode);
             return static_cast<int>(r.stop.exitCode & 0xFF);
         case x86::StopReason::InstructionLimit:
             std::cerr << std::format("[x86] arret a 0x{:X} : budget de {} instructions epuise\n", r.stop.address,
-                                     options.maxInstructions);
+                                     sys.maxInstructions);
             return kExitTimeout;
         default:
             std::cerr << "[x86] " << r.stop.message << '\n';
+            if (r.threads.size() > 1) {
+                for (const auto& t : r.threads) {
+                    std::cerr << std::format("[x86]   thread {} : {}, {} instructions\n", t.id, t.state, t.instructions);
+                }
+            }
             if (!r.trace.empty()) {
                 std::cerr << "[x86] dernieres instructions executees :\n";
                 for (uint64_t a : r.trace) std::cerr << std::format("       0x{:X}\n", a);

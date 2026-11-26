@@ -2,6 +2,35 @@
 
 Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable).
 
+## [0.5.0] — 2026-11-26 — couche système minimale et threads x86-64 multi-cœurs
+
+### Ajouté
+- **Couche système x86-64** (`src/x86/X86System`), ABI de test v2 (16 appels, inventée pour le projet) :
+  `map` / `unmap` / `protect`, horloge monotone, base FS, création / fin / attente de threads, futex, `yield`.
+  TLS ELF (`PT_TLS`) mis en place pour chaque thread (variante II).
+- **Threads sur 1 à 8 cœurs invités** : un interpréteur par cœur, mémoire partagée, quanta exécutés par
+  `emu::QuantumRunner`, le moteur SMP de la v0.2 extrait de la machine PVX-1 et partagé ; mode séquentiel
+  déterministe ; tourniquet quand il y a plus de threads que de cœurs ; appels « noyau » traités entre deux
+  quanta ; détection et explication des interblocages ; budget d'instructions exact en multi-cœur.
+- **Instructions atomiques** : préfixe `lock` (add, adc, sub, sbb, and, or, xor, inc, dec, neg, not, xadd,
+  cmpxchg) et `xchg` mémoire réellement atomiques (`std::atomic_ref`), `xadd`, `cmpxchg`, `mfence`, `lfence`,
+  `sfence`. Segments FS/GS.
+- Instructions exigées par du code compilé : `vpunpcklqdq`, `vpcmpeqd`, `vpcmpeqq` (222 mnémoniques au total).
+- `GuestMemory::unmapRam`. Exécution native : appels mémoire et horloge de l'ABI v2 (threads et TLS refusés
+  explicitement).
+- `ps5v-cli x86run --cores N [--sequential] [--quantum N]` ; choix des cœurs dans la page Analyse x86-64.
+- Programmes de test `heap`, `tls`, `threads`, `parallel`, `syscalls`, `deadlock`, `threadfault`, en-tête
+  `ps5v_system.h` (mutex à futex). 194 tests au total.
+
+### Mesuré
+- `parallel` (8 threads, 56 M instructions) : ×2,1 sur 2 cœurs, ×2,9 sur 3 et 4 cœurs (hôte à 4 threads).
+- `threads` (dominé par la synchronisation) : ≈ 2,6 fois plus lent sur 4 cœurs que sur 1.
+- Test différentiel en campagne longue : 7 420 000 exécutions (371 formes), aucune divergence.
+- Contre-épreuve : avec des `lock` volontairement non atomiques, l'échec est détecté à chaque essai.
+
+### Non vérifié
+- Exécution sous Windows (compilation croisée MinGW uniquement), dont le chemin natif.
+
 ## [0.4.0] — 2026-11-25 — interpréteur x86-64 et exécution native comparée
 
 ### Ajouté

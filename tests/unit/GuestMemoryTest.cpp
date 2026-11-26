@@ -200,3 +200,23 @@ TEST(GuestMemoryTest, HostPointerAndClearRam) {
     mem.unmapAll();
     EXPECT_FALSE(mem.isMapped(0x1000));
 }
+
+TEST(GuestMemoryTest, UnmappingARegionReleasesItsPages) {
+    ps5v::emu::GuestMemory mem;
+    mem.mapRam("a", 0x10000, 0x2000, ps5v::emu::perm::RW);
+    mem.mapRam("b", 0x0000100000000000ULL, 0x3000, ps5v::emu::perm::RW);  // high (radix) part
+    const uint64_t before = mem.mappedRamBytes();
+    EXPECT_TRUE(mem.write<uint32_t>(0x0000100000001000ULL, 7));
+    EXPECT_FALSE(mem.unmapRam(0x0000100000001000ULL));  // not the start of a region
+    EXPECT_TRUE(mem.unmapRam(0x0000100000000000ULL));
+    EXPECT_FALSE(mem.isMapped(0x0000100000001000ULL));
+    uint32_t v = 0;
+    EXPECT_FALSE(mem.read(0x0000100000001000ULL, v));
+    EXPECT_EQ(mem.lastFault().reason, ps5v::emu::FaultReason::Unmapped);
+    EXPECT_EQ(mem.mappedRamBytes(), before - 0x3000);
+    EXPECT_TRUE(mem.isMapped(0x10000));
+    // The range can be mapped again.
+    mem.mapRam("b2", 0x0000100000000000ULL, 0x1000, ps5v::emu::perm::RW);
+    EXPECT_TRUE(mem.read(0x0000100000000000ULL, v));
+    EXPECT_EQ(v, 0U);
+}

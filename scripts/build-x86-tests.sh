@@ -16,7 +16,7 @@ CFLAGS=(--target=x86_64-unknown-none-elf -march=znver2 -O2 -ffreestanding -fno-b
         -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-ident
         -ffile-prefix-map="$PWD"=.)
 
-for prog in hello fibonacci relocations simd benchmark fault spin; do
+for prog in hello fibonacci relocations simd benchmark fault spin heap tls threads parallel deadlock threadfault syscalls; do
     for kind in static pie; do
         if [ "$kind" = static ]; then
             pic=(-fno-pic); ldflags=(-static)

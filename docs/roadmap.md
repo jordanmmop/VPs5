@@ -2,7 +2,7 @@
 
 Chaque étape n'est considérée comme terminée que lorsque ses critères sont vérifiés par des tests exécutés.
 
-## Étape 0.1 — infrastructure et machine expérimentale (cette version)
+## Étape 0.1 — infrastructure et machine expérimentale (faite)
 
 | Objectif | Statut | Vérification |
 |---|---|---|
@@ -43,23 +43,35 @@ Détails : [elf-x86.md](elf-x86.md). Aucune instruction x86-64 n'est encore exé
 
 Détails : [x86-interpreter.md](x86-interpreter.md).
 
-## Étape 0.5 — prochaine étape proposée : couche système minimale pour les programmes de test
+## Étape 0.5 — couche système minimale et threads multi-cœurs (faite)
 
-Toujours sans logiciel PS5 : enrichir l'environnement des programmes x86-64 du projet pour se rapprocher
-de ce qu'un vrai programme attend, chaque service étant motivé par un programme de test écrit pour lui.
+| Objectif | Statut | Vérification |
+|---|---|---|
+| Mémoire dynamique, horloge, TLS | fait | `heap`, `tls`, `syscalls` : sorties exactes ; `heap` identique en natif |
+| Threads sur plusieurs cœurs, ordonnancement de la v0.2 réutilisé, atomiques | fait | `threads`, `parallel` sur 1 à 8 cœurs ; 300 exécutions parallèles ; contre-épreuve d'atomicité |
+| Instructions ajoutées seulement quand du code compilé en a besoin | fait | 3 instructions vectorielles exigées par `heap.c`, chacune validée par le test différentiel |
 
-1. **Mémoire dynamique** (réservation / libération de pages, droits) et **temps** (horloge monotone) dans
-   l'ABI de test ; **TLS** par la base FS.
-2. **Threads invités x86-64** sur plusieurs cœurs, en réutilisant l'ordonnancement SMP de la machine
-   PVX-1 (v0.2) : création, attente, instructions atomiques (`lock cmpxchg`, `xadd`), barrières.
-3. **Extensions du sous-ensemble** guidées par du code compilé réel (SSE non VEX, chaînes `rep movs` /
-   `rep stos`), chaque ajout validé par le test différentiel.
-4. *Mesures* : programmes multi-threads comparés au natif ; profilage pour décider si une recompilation
-   dynamique est justifiée.
+Détails et mesures : [x86-system.md](x86-system.md). Accélération de ×2,9 sur 3 à 4 cœurs pour une charge de
+calcul, ralentissement de ×2,6 pour une charge dominée par la synchronisation.
+
+## Étape 0.6 — prochaine étape proposée : performances de l'exécution invitée, mesurées d'abord
+
+L'interpréteur reste 50 à 75 fois plus lent que le processeur réel et la synchronisation multi-cœur coûte
+cher. Avant tout travail sur le matériel de la PS5, réduire cet écart sur les programmes de test :
+
+1. **Profilage** systématique (instructions hôte par instruction invitée, coût des tours et des appels
+   différés) sur `benchmark`, `parallel` et `threads`.
+2. **Appels système rapides** : traiter `futex_wake` sans attente et `yield` sans finir le quantum quand
+   c'est sûr ; quanta adaptatifs selon la contention.
+3. **Recompilation dynamique expérimentale** des blocs de base vers du code hôte, derrière une option et
+   comparée en permanence à l'interpréteur par le test différentiel et les programmes de test (même sortie,
+   mêmes fautes) ; adoptée seulement si le gain mesuré le justifie.
+4. *Critères* : sorties identiques sur tous les programmes et toutes les configurations, gain mesuré
+   publié, aucune régression des tests.
 
 ## Étapes suivantes (ordre indicatif)
-- Couche HLE minimale (sortie console, temps, mémoire, threads) guidée uniquement par les programmes de test.
-- Multi-thread invité (8 cœurs / 16 threads), synchronisation, ordonnancement.
+- ~~Couche HLE minimale (sortie console, temps, mémoire, threads)~~ et ~~multi-thread invité,
+  synchronisation, ordonnancement~~ : faits en 0.5 pour les programmes de test (jusqu'à 8 cœurs invités).
 - Processeur de commandes GPU expérimental et recompilation de shaders RDNA 2 → SPIR-V sur des flux de
   commandes produits par le projet.
 - Audio, stockage, puis compatibilité avec des homebrew dont la distribution est autorisée.

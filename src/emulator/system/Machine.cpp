@@ -10,7 +10,7 @@
 #include "core/Logger.h"
 #include "emulator/cpu/Disassembler.h"
 #include "emulator/system/Abi.h"
-#include "emulator/system/SpinBarrier.h"
+#include "emulator/system/QuantumRunner.h"
 
 namespace ps5v::emu {
 
@@ -31,66 +31,6 @@ std::string_view toString(StopReason reason) {
 namespace {
 uint64_t roundUpToPage(uint64_t v) { return (v + GuestMemory::kPageSize - 1) & ~(GuestMemory::kPageSize - 1); }
 }  // namespace
-
-// ============================================================================
-// Parallel execution: cores 1..n-1 on worker threads, core 0 on the caller.
-// Two barriers per quantum: "start" releases the workers, "end" waits for all
-// (spin-then-block barriers, see SpinBarrier.h).
-// ============================================================================
-class Machine::ParallelRunner {
-public:
-    ParallelRunner(Machine& machine, unsigned workers)
-        : machine_(machine), start_(workers + 1), end_(workers + 1) {
-        reports_.resize(workers + 1);
-        for (unsigned core = 1; core <= workers; ++core) threads_.emplace_back([this, core] { workerMain(core); });
-    }
-
-    ~ParallelRunner() {
-        quit_.store(true);
-        start_.arriveAndWait();  // workers observe quit_ and return
-        for (auto& t : threads_) t.join();
-    }
-
-    ParallelRunner(const ParallelRunner&) = delete;
-    ParallelRunner& operator=(const ParallelRunner&) = delete;
-
-    void runQuantum(uint64_t limit) {
-        limit_.store(limit);
-        start_.arriveAndWait();
-        machine_.runCoreUntil(0, limit);
-        end_.arriveAndWait();
-    }
-
-    std::vector<std::string> reports() const {
-        std::lock_guard lock(reportMutex_);
-        return reports_;
-    }
-
-private:
-    void workerMain(unsigned core) {
-        std::string report = std::format("coeur {} : thread hote dedie", core);
-        if (machine_.config_.workerThreadSetup) report = machine_.config_.workerThreadSetup(core);
-        {
-            std::lock_guard lock(reportMutex_);
-            reports_[core] = report;
-        }
-        while (true) {
-            start_.arriveAndWait();
-            if (quit_.load()) return;
-            machine_.runCoreUntil(core, limit_.load());
-            end_.arriveAndWait();
-        }
-    }
-
-    Machine& machine_;
-    SpinBarrier start_;
-    SpinBarrier end_;
-    std::atomic<uint64_t> limit_{0};
-    std::atomic<bool> quit_{false};
-    std::vector<std::thread> threads_;
-    mutable std::mutex reportMutex_;
-    std::vector<std::string> reports_;
-};
 
 // ============================================================================
 Machine::Machine(const MachineConfig& config) : config_(config), timer_(scheduler_, irq_), video_(scheduler_, irq_, memory_), input_(irq_) {
@@ -117,7 +57,13 @@ Machine::Machine(const MachineConfig& config) : config_(config), timer_(schedule
     memory_.setHostAllocationOptions(config_.hostMemory);
     buildAddressSpace();
     reset();
-    if (config_.parallel && config_.cores > 1) runner_ = std::make_unique<ParallelRunner>(*this, config_.cores - 1);
+    // Parallel execution reuses the shared quantum runner: core 0 on the caller,
+    // cores 1..n-1 on dedicated host threads (two spin-then-block barriers per quantum).
+    if (config_.parallel && config_.cores > 1) {
+        runner_ = std::make_unique<QuantumRunner>(
+            config_.cores, true, [this](unsigned core) { runCoreUntil(core, quantumLimit_); },
+            config_.workerThreadSetup);
+    }
 }
 
 Machine::~Machine() { runner_.reset(); }
@@ -208,7 +154,8 @@ std::vector<CoreStats> Machine::coreStats() const {
 }
 
 std::vector<std::string> Machine::workerReports() const {
-    return runner_ ? runner_->reports() : std::vector<std::string>{};
+    // Index = core; entry 0 is empty (core 0 runs on the calling thread).
+    return runner_ ? runner_->workerReports() : std::vector<std::string>{};
 }
 
 std::optional<StopReason> Machine::checkStop() {
@@ -340,7 +287,8 @@ RunResult Machine::runMulti(uint64_t cycles) {
             continue;
         }
         if (runner_) {
-            runner_->runQuantum(limit);
+            quantumLimit_ = limit;  // published to the workers by the start barrier
+            runner_->runRound();
         } else {
             for (unsigned i = 0; i < cores_.size(); ++i) runCoreUntil(i, limit);
         }

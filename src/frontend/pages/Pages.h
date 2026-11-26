@@ -21,6 +21,7 @@ class QTableWidget;
 class QListWidget;
 class QLineEdit;
 class QComboBox;
+class QSpinBox;
 class QTextBrowser;
 class QVBoxLayout;
 
@@ -194,6 +195,7 @@ private:
     QPlainTextEdit* listing_;
     QPushButton* run_;
     QPushButton* compare_;
+    QSpinBox* cores_;
     QPlainTextEdit* runOutput_;
     QString current_;
     std::thread worker_;

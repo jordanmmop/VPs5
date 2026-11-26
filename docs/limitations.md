@@ -1,11 +1,14 @@
-# Limitations actuelles (v0.4.0)
+# Limitations actuelles (v0.5.0)
 
 ## Ce que PS5 Virtual ne fait pas
 - **Aucun logiciel PS5 ne peut être exécuté.** Il n'y a ni chargeur d'exécutables PS5, ni système
   d'exploitation invité, ni GPU RDNA 2, ni audio, ni stockage émulés.
-- L'interpréteur x86-64 n'exécute qu'un **sous-ensemble défini** (214 mnémoniques : entiers, BMI, AVX/AVX2/FMA
-  en VEX), sur un cœur, en mode utilisateur 64 bits, pour les programmes de test du projet. Toute autre
-  instruction est refusée explicitement. Voir [x86-interpreter.md](x86-interpreter.md).
+- L'interpréteur x86-64 n'exécute qu'un **sous-ensemble défini** (222 mnémoniques : entiers, BMI, AVX/AVX2/FMA
+  en VEX, atomiques, FS/GS), en mode utilisateur 64 bits, pour les programmes de test du projet, sur 1 à 8
+  cœurs invités. Toute autre instruction est refusée explicitement. Voir [x86-interpreter.md](x86-interpreter.md)
+  et [x86-system.md](x86-system.md).
+- La couche système (ABI de test v2 : mémoire, horloge, TLS, threads, futex) est une convention inventée pour
+  le projet, sans signaux, fichiers ni réseau.
 - Le chargeur ELF64 accepte uniquement des exécutables x86-64 non chiffrés, liés statiquement ou PIE sans
   bibliothèque dynamique. Voir [elf-x86.md](elf-x86.md).
 - L'**exécution native** (référence et mesures) n'est **pas isolée** : réservée aux programmes de test.
@@ -19,7 +22,8 @@
 | Vérification | Résultat |
 |---|---|
 | Compilation Linux GCC 13.3 (Debug et Release, `-Wall -Wextra -Wconversion…`, 0 avertissement) | faite |
-| 179 tests CTest (unitaires, intégration, homebrew, CLI) sous Linux, Debug et Release | **tous réussis** |
+| 194 tests CTest (unitaires, intégration, homebrew, CLI) sous Linux, Debug et Release | **tous réussis** |
+| Threads x86-64 multi-cœurs : sorties exactes sur 1 à 8 cœurs, parallèle et séquentiel ; 300 exécutions parallèles ; contre-épreuve d'atomicité | **réussis** |
 | Interpréteur x86-64 : 8 programmes de test + benchmark, sorties exactes ; 333 formes d'instructions comparées au processeur hôte (6,66 M exécutions en campagne longue) | **identiques** |
 | Exécution native des programmes de test (Linux) | faite ; chemin Windows (gestionnaire d'exceptions vectorisé) **compilé, non exécuté** |
 | Désassemblage x86-64 comparé à `llvm-objdump` 18 (8 programmes, 1 870 instructions) | **identique** (adresses, longueurs, texte après normalisation des seules conventions d'écriture) |
@@ -38,8 +42,11 @@
   que les adresses sous 4 Gio, les programmes x86-64 sont chargés au-delà (PIE à `0x8_0000_0000`).
 - Chargeur ELF64 : seule la relocation `R_X86_64_RELATIVE` est appliquée ; pas de TLS, pas de liaison
   dynamique, pas de symboles. Le listing de l'interface est limité à 50 000 instructions.
-- Interpréteur x86-64 : 50 à 75 fois plus lent que l'exécution native (≈ 125 MIPS en Release) ; ABI de test
-  limitée à exit / putchar / puts ; propagation des NaN avec deux opérandes NaN non vérifiée.
+- Interpréteur x86-64 : 50 à 75 fois plus lent que l'exécution native (≈ 125 MIPS par cœur en Release) ;
+  propagation des NaN avec deux opérandes NaN non vérifiée.
+- Multi-cœur : accélération ×2,9 sur 3 à 4 cœurs pour du calcul, mais ralentissement (≈ ×2,6) pour une charge
+  dominée par la synchronisation ; ne pas configurer plus de cœurs invités que de threads hôtes.
+- L'exécution native de référence ne gère ni threads, ni futex, ni TLS (refus explicite).
 - Interpréteur simple (`switch`) : ~127 MIPS par cœur invité en Release sur le Xeon 2,1 GHz de
   développement, ~330 MIPS au total sur 4 cœurs (`ps5v-cli bench --cores 4`).
 - Les cœurs invités se synchronisent par quanta (10 000 cycles par défaut) : temps des périphériques

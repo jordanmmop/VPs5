@@ -3,6 +3,7 @@
 #include <Zydis/Zydis.h>
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -22,6 +23,7 @@ std::string_view toString(StopReason reason) {
         case StopReason::Fault: return "faute";
         case StopReason::Unsupported: return "instruction non prise en charge";
         case StopReason::InstructionLimit: return "budget d'instructions epuise";
+        case StopReason::Paused: return "en pause (appel systeme)";
     }
     return "?";
 }
@@ -43,6 +45,7 @@ struct Operand {
     uint8_t index = kNoReg;
     uint8_t scale = 0;
     bool addr32 = false;  // 0x67 prefix: effective address truncated to 32 bits
+    uint8_t segment = 0;  // 0 none, 1 FS, 2 GS (base added to the effective address)
     uint64_t disp = 0;    // absolute address for RIP-relative operands
     uint64_t imm = 0;     // sign-extended when signed; absolute target for relative branches
 };
@@ -59,6 +62,7 @@ struct Insn {
     uint8_t opWidth = 0;   // operand width in bytes (instruction attribute)
     uint8_t vlen = 0;      // VEX vector length in bytes (16 / 32), 0 otherwise
     int8_t cond = -1;      // condition code for Jcc / SETcc / CMOVcc
+    bool locked = false;   // lock prefix (or xchg with memory): atomic read-modify-write
     char condKind = 0;     // 'j', 's' or 'c' (jcc / setcc / cmovcc)
     std::array<Operand, 4> op{};
     std::string note;      // why the instruction is unsupported (rare)
@@ -186,6 +190,7 @@ constexpr ZydisMnemonic kSupported[] = {
     ZYDIS_MNEMONIC_CMOVS, ZYDIS_MNEMONIC_CMOVNS, ZYDIS_MNEMONIC_CMOVP, ZYDIS_MNEMONIC_CMOVNP,
     ZYDIS_MNEMONIC_CMOVL, ZYDIS_MNEMONIC_CMOVNL, ZYDIS_MNEMONIC_CMOVLE, ZYDIS_MNEMONIC_CMOVNLE,
     // system / misc
+    ZYDIS_MNEMONIC_XADD, ZYDIS_MNEMONIC_CMPXCHG, ZYDIS_MNEMONIC_MFENCE, ZYDIS_MNEMONIC_LFENCE, ZYDIS_MNEMONIC_SFENCE,
     ZYDIS_MNEMONIC_NOP, ZYDIS_MNEMONIC_ENDBR64, ZYDIS_MNEMONIC_PAUSE, ZYDIS_MNEMONIC_SYSCALL, ZYDIS_MNEMONIC_INT3,
     ZYDIS_MNEMONIC_UD2, ZYDIS_MNEMONIC_HLT,
     // AVX / AVX2 / FMA (VEX only)
@@ -219,6 +224,8 @@ constexpr ZydisMnemonic kSupported[] = {
     ZYDIS_MNEMONIC_VPMOVZXWQ, ZYDIS_MNEMONIC_VPMOVZXDQ, ZYDIS_MNEMONIC_VPMOVSXBW, ZYDIS_MNEMONIC_VPMOVSXBD,
     ZYDIS_MNEMONIC_VPMOVSXBQ, ZYDIS_MNEMONIC_VPMOVSXWD, ZYDIS_MNEMONIC_VPMOVSXWQ, ZYDIS_MNEMONIC_VPMOVSXDQ,
     ZYDIS_MNEMONIC_VCVTDQ2PS, ZYDIS_MNEMONIC_VCVTTPS2DQ,
+    // v0.5, added when compiled test programs needed them (see docs/x86-system.md)
+    ZYDIS_MNEMONIC_VPUNPCKLQDQ, ZYDIS_MNEMONIC_VPCMPEQD, ZYDIS_MNEMONIC_VPCMPEQQ,
 };
 
 bool isSupported(ZydisMnemonic m) { return std::find(std::begin(kSupported), std::end(kSupported), m) != std::end(kSupported); }
@@ -312,6 +319,7 @@ Insn convert(const ZydisDecodedInstruction& d, const ZydisDecodedOperand* ops, u
     if (isVectorMnemonic(d.mnemonic) && !(d.attributes & ZYDIS_ATTRIB_HAS_VEX)) return reject("encodage non VEX");
     if (d.attributes & ZYDIS_ATTRIB_HAS_VEX) in.vlen = static_cast<uint8_t>(d.avx.vector_length / 8);
     if (in.count > 4) return reject("trop d'operandes");
+    in.locked = (d.attributes & ZYDIS_ATTRIB_HAS_LOCK) != 0;
 
     for (uint8_t i = 0; i < in.count; ++i) {
         const ZydisDecodedOperand& z = ops[i];
@@ -327,10 +335,9 @@ Insn convert(const ZydisDecodedInstruction& d, const ZydisDecodedOperand* ops, u
                 if (z.mem.type == ZYDIS_MEMOP_TYPE_VSIB || z.mem.type == ZYDIS_MEMOP_TYPE_MIB) {
                     return reject("adressage VSIB/MIB");
                 }
-                if (z.mem.segment == ZYDIS_REGISTER_FS || z.mem.segment == ZYDIS_REGISTER_GS) {
-                    return reject("segment FS/GS (stockage local de thread) non pris en charge");
-                }
                 o.kind = OpKind::Mem;
+                if (z.mem.segment == ZYDIS_REGISTER_FS) o.segment = 1;
+                if (z.mem.segment == ZYDIS_REGISTER_GS) o.segment = 2;
                 o.disp = static_cast<uint64_t>(z.mem.disp.value);
                 bool ok = true;
                 if (z.mem.base == ZYDIS_REGISTER_RIP) {
@@ -352,6 +359,10 @@ Insn convert(const ZydisDecodedInstruction& d, const ZydisDecodedOperand* ops, u
                 break;
             default: return reject("operande de type pointeur (saut lointain)");
         }
+    }
+    // xchg with a memory operand is atomic even without the lock prefix.
+    if (in.mnemonic == ZYDIS_MNEMONIC_XCHG && (in.op[0].kind == OpKind::Mem || in.op[1].kind == OpKind::Mem)) {
+        in.locked = true;
     }
     return in;
 }
@@ -391,6 +402,7 @@ struct X86Interpreter::Engine {
     std::unordered_map<uint64_t, Block> cache;
     Block scratch;  // block from writable code pages (never cached)
     bool exitRequested = false;
+    bool pauseRequested = false;
     int64_t exitCode = 0;
     std::vector<uint64_t> trace;
     std::size_t traceDepth = 0;
@@ -489,7 +501,9 @@ struct X86Interpreter::Engine {
         uint64_t a = o.disp;
         if (o.base != kNoReg) a += s.gpr[o.base];
         if (o.index != kNoReg) a += s.gpr[o.index] * o.scale;
-        return o.addr32 ? (a & 0xFFFFFFFFULL) : a;
+        if (o.addr32) a &= 0xFFFFFFFFULL;
+        if (o.segment) a += o.segment == 1 ? s.fsBase : s.gsBase;
+        return a;
     }
 
     uint64_t load(uint64_t a, unsigned size) {
@@ -1205,9 +1219,148 @@ struct X86Interpreter::Engine {
                 writeVecReg(d.reg, r, n);
                 return;
             }
+            case ZYDIS_MNEMONIC_VPUNPCKLQDQ: {  // per 128-bit lane: low quadword of src1, then of src2
+                const VectorRegister a = readVec(in.op[1], n), b = readVec(in.op[2], n);
+                VectorRegister r;
+                for (unsigned lane128 = 0; lane128 < n / 16; ++lane128) {
+                    setLane<uint64_t>(r, lane128 * 2, lane<uint64_t>(a, lane128 * 2));
+                    setLane<uint64_t>(r, lane128 * 2 + 1, lane<uint64_t>(b, lane128 * 2));
+                }
+                writeVecReg(d.reg, r, n);
+                return;
+            }
+            case ZYDIS_MNEMONIC_VPCMPEQD:
+                lanes<uint32_t>(in, [](uint32_t a, uint32_t b) { return a == b ? 0xFFFFFFFFU : 0U; });
+                return;
+            case ZYDIS_MNEMONIC_VPCMPEQQ:
+                lanes<uint64_t>(in, [](uint64_t a, uint64_t b) { return a == b ? ~0ULL : 0ULL; });
+                return;
             case ZYDIS_MNEMONIC_VUCOMISS: case ZYDIS_MNEMONIC_VCOMISS: compareScalar<float>(in); return;
             case ZYDIS_MNEMONIC_VUCOMISD: case ZYDIS_MNEMONIC_VCOMISD: compareScalar<double>(in); return;
             default: unsupported("instruction vectorielle");
+        }
+    }
+
+    // ---- atomic read-modify-write ---------------------------------------------------------------
+    // Host pointer to the (naturally aligned) memory operand of a locked
+    // instruction, with read and write rights; faults exactly like the
+    // equivalent load + store otherwise.
+    uint8_t* lockedTarget(const Operand& d) {
+        if (d.kind != OpKind::Mem) unsupported("verrouillage sans operande memoire");
+        const uint64_t a = ea(d);
+        if (a % d.size) unsupported(std::format("operation verrouillee non alignee a 0x{:X} (split lock)", a));
+        uint8_t* h = hostAccess(a, d.size, emu::perm::Read | emu::perm::Write);
+        if (!h) {
+            store(a, d.size, load(a, d.size));  // raises the fault
+            unsupported("operation verrouillee hors de la RAM invitee");
+        }
+        return h;
+    }
+    // Atomically replaces the value v by f(v); returns v.
+    template <typename T, typename F>
+    static uint64_t casLoop(uint8_t* h, F&& f) {
+        std::atomic_ref<T> ref(*reinterpret_cast<T*>(h));
+        T old = ref.load();
+        while (!ref.compare_exchange_weak(old, static_cast<T>(f(uint64_t{old})))) {
+        }
+        return old;
+    }
+    template <typename F>
+    uint64_t atomicUpdate(const Operand& d, F&& f) {
+        uint8_t* h = lockedTarget(d);
+        switch (d.size) {
+            case 1: return casLoop<uint8_t>(h, f);
+            case 2: return casLoop<uint16_t>(h, f);
+            case 4: return casLoop<uint32_t>(h, f);
+            case 8: return casLoop<uint64_t>(h, f);
+            default: unsupported("taille d'operation verrouillee");
+        }
+    }
+    template <typename T>
+    static uint64_t casOnce(uint8_t* h, uint64_t expected, uint64_t desired) {
+        std::atomic_ref<T> ref(*reinterpret_cast<T*>(h));
+        T e = static_cast<T>(expected);
+        ref.compare_exchange_strong(e, static_cast<T>(desired));
+        return e;  // value observed (== expected on success)
+    }
+
+    void execLocked(const Insn& in) {
+        const Operand& d = in.op[0];
+        const unsigned size = d.size;
+        const uint64_t m = maskOf(size);
+        const uint64_t carry = (s.rflags & flags::CF) ? 1 : 0;
+        AluResult r{};
+        switch (in.mnemonic) {
+            case ZYDIS_MNEMONIC_ADD: case ZYDIS_MNEMONIC_ADC: case ZYDIS_MNEMONIC_SUB: case ZYDIS_MNEMONIC_SBB:
+            case ZYDIS_MNEMONIC_AND: case ZYDIS_MNEMONIC_OR: case ZYDIS_MNEMONIC_XOR: {
+                const uint64_t b = get(in.op[1]) & m;
+                const ZydisMnemonic op = in.mnemonic;
+                atomicUpdate(d, [&](uint64_t a) {
+                    switch (op) {
+                        case ZYDIS_MNEMONIC_ADD: r = add(a, b, 0, size); break;
+                        case ZYDIS_MNEMONIC_ADC: r = add(a, b, carry, size); break;
+                        case ZYDIS_MNEMONIC_SUB: r = sub(a, b, 0, size); break;
+                        case ZYDIS_MNEMONIC_SBB: r = sub(a, b, carry, size); break;
+                        case ZYDIS_MNEMONIC_AND: r = {a & b, szp(a & b, size)}; break;
+                        case ZYDIS_MNEMONIC_OR: r = {a | b, szp(a | b, size)}; break;
+                        default: r = {(a ^ b) & m, szp(a ^ b, size)}; break;
+                    }
+                    return r.value;
+                });
+                setStatus(r.flags);
+                return;
+            }
+            case ZYDIS_MNEMONIC_INC: case ZYDIS_MNEMONIC_DEC: {
+                const bool inc = in.mnemonic == ZYDIS_MNEMONIC_INC;
+                atomicUpdate(d, [&](uint64_t a) {
+                    r = inc ? add(a, 1, 0, size) : sub(a, 1, 0, size);
+                    return r.value;
+                });
+                setStatus((r.flags & ~flags::CF) | (s.rflags & flags::CF));
+                return;
+            }
+            case ZYDIS_MNEMONIC_NEG:
+                atomicUpdate(d, [&](uint64_t a) {
+                    r = sub(0, a, 0, size);
+                    return r.value;
+                });
+                setStatus(r.flags);
+                return;
+            case ZYDIS_MNEMONIC_NOT: atomicUpdate(d, [&](uint64_t a) { return ~a & m; }); return;
+            case ZYDIS_MNEMONIC_XADD: {
+                const uint64_t b = get(in.op[1]) & m;
+                const uint64_t old = atomicUpdate(d, [&](uint64_t a) { return (a + b) & m; });
+                r = add(old, b, 0, size);
+                set(in.op[1], old);
+                setStatus(r.flags);
+                return;
+            }
+            case ZYDIS_MNEMONIC_XCHG: {
+                // xchg mem, reg or xchg reg, mem
+                const Operand& memOp = d.kind == OpKind::Mem ? d : in.op[1];
+                const Operand& regOp = d.kind == OpKind::Mem ? in.op[1] : d;
+                const uint64_t v = get(regOp) & maskOf(memOp.size);
+                const uint64_t old = atomicUpdate(memOp, [&](uint64_t) { return v; });
+                set(regOp, old);
+                return;
+            }
+            case ZYDIS_MNEMONIC_CMPXCHG: {
+                const uint64_t expected = s.gpr[reg::RAX] & m;
+                const uint64_t desired = get(in.op[1]) & m;
+                uint8_t* h = lockedTarget(d);
+                uint64_t observed = 0;
+                switch (size) {
+                    case 1: observed = casOnce<uint8_t>(h, expected, desired); break;
+                    case 2: observed = casOnce<uint16_t>(h, expected, desired); break;
+                    case 4: observed = casOnce<uint32_t>(h, expected, desired); break;
+                    default: observed = casOnce<uint64_t>(h, expected, desired); break;
+                }
+                r = sub(expected, observed, 0, size);
+                if (observed != expected) set(Operand{OpKind::Gpr, static_cast<uint8_t>(size), reg::RAX}, observed);
+                setStatus(r.flags);
+                return;
+            }
+            default: unsupported("prefixe lock sur une instruction non prise en charge sous ce prefixe");
         }
     }
 
@@ -1215,6 +1368,10 @@ struct X86Interpreter::Engine {
     void exec(const Insn& in) {
         if (in.status == Status::Invalid) stop(StopReason::Fault, "code operation invalide (#UD)");
         if (in.status == Status::Unsupported) unsupported(in.note);
+        if (in.locked) {
+            execLocked(in);
+            return;
+        }
         const Operand& d = in.op[0];
         switch (in.mnemonic) {
             case ZYDIS_MNEMONIC_NOP: case ZYDIS_MNEMONIC_ENDBR64: case ZYDIS_MNEMONIC_PAUSE: return;
@@ -1244,6 +1401,37 @@ struct X86Interpreter::Engine {
             }
             case ZYDIS_MNEMONIC_CDQ: s.gpr[reg::RDX] = (s.gpr[reg::RAX] & 0x80000000ULL) ? 0xFFFFFFFFULL : 0; return;
             case ZYDIS_MNEMONIC_CQO: s.gpr[reg::RDX] = (s.gpr[reg::RAX] >> 63) ? ~0ULL : 0; return;
+            case ZYDIS_MNEMONIC_MFENCE: case ZYDIS_MNEMONIC_LFENCE: case ZYDIS_MNEMONIC_SFENCE:
+                std::atomic_thread_fence(std::memory_order_seq_cst);
+                return;
+            case ZYDIS_MNEMONIC_XADD: {  // not locked: plain read-modify-write
+                const unsigned size = d.size;
+                const uint64_t a = get(d), b = get(in.op[1]);
+                const AluResult r = add(a, b, 0, size);
+                if (d.kind == OpKind::Mem) {  // memory first (precise faults); registers: destination last
+                    set(d, r.value);
+                    set(in.op[1], a);
+                } else {
+                    set(in.op[1], a);
+                    set(d, r.value);
+                }
+                setStatus(r.flags);
+                return;
+            }
+            case ZYDIS_MNEMONIC_CMPXCHG: {  // not locked
+                const unsigned size = d.size;
+                const uint64_t acc = s.gpr[reg::RAX] & maskOf(size);
+                const uint64_t v = get(d);
+                const AluResult r = sub(acc, v, 0, size);
+                if (v == acc) {
+                    set(d, get(in.op[1]));
+                } else {
+                    if (d.kind == OpKind::Mem) set(d, v);  // the destination is written back (may fault)
+                    set(Operand{OpKind::Gpr, static_cast<uint8_t>(size), reg::RAX}, v);
+                }
+                setStatus(r.flags);
+                return;
+            }
 
             case ZYDIS_MNEMONIC_ADD: case ZYDIS_MNEMONIC_ADC: case ZYDIS_MNEMONIC_SUB: case ZYDIS_MNEMONIC_SBB:
             case ZYDIS_MNEMONIC_CMP: case ZYDIS_MNEMONIC_AND: case ZYDIS_MNEMONIC_OR: case ZYDIS_MNEMONIC_XOR:
@@ -1426,6 +1614,7 @@ struct X86Interpreter::Engine {
     StopInfo run(uint64_t maxInstructions) {
         StopInfo info;
         exitRequested = false;
+        pauseRequested = false;
         flushTlb();
         uint64_t done = 0;
         const Insn* current = nullptr;
@@ -1462,8 +1651,8 @@ struct X86Interpreter::Engine {
                     s.rip = in.next;
                     exec(in);
                     ++done;
-                    if (exitRequested) [[unlikely]] {
-                        info.reason = StopReason::Exited;
+                    if (exitRequested || pauseRequested) [[unlikely]] {
+                        info.reason = exitRequested ? StopReason::Exited : StopReason::Paused;
                         info.exitCode = exitCode;
                         info.address = in.address;
                         cpu.executed_ += done;
@@ -1507,6 +1696,8 @@ StopInfo X86Interpreter::run(uint64_t maxInstructions) {
     }
     return info;
 }
+
+void X86Interpreter::requestPause() { engine_->pauseRequested = true; }
 
 void X86Interpreter::requestExit(int64_t code) {
     engine_->exitRequested = true;

@@ -5,8 +5,12 @@
 // * Decoding is done by Zydis (the same decoder as the disassembler); decoded
 //   instructions are kept per basic block in a cache (only for code pages that
 //   are not writable, so that self-modifying code cannot run stale blocks).
-// * User-mode, 64-bit mode only, one core. Integer instructions used by
-//   compiled C code, BMI1/BMI2, and AVX/AVX2/FMA (VEX encoding).
+// * User-mode, 64-bit mode only. Integer instructions used by compiled C
+//   code, BMI1/BMI2, AVX/AVX2/FMA (VEX encoding), FS/GS segment bases, and
+//   locked (atomic) read-modify-write instructions. Several interpreters can
+//   share one GuestMemory and run on different host threads (one per guest
+//   core): `lock`-prefixed instructions and xchg with memory are then truly
+//   atomic (std::atomic_ref on the guest RAM).
 // * Anything outside the supported subset stops execution with an explicit
 //   error (address, bytes, instruction text); nothing is approximated.
 //   Invalid opcodes, memory faults, misaligned aligned-vector accesses and
@@ -47,6 +51,8 @@ struct CpuState {
     uint64_t rflags = 0x202;  // IF + reserved bit 1
     std::array<VectorRegister, 16> ymm{};
     uint32_t mxcsr = 0x1F80;  // default: round to nearest, exceptions masked
+    uint64_t fsBase = 0;      // FS / GS segment bases (thread-local storage)
+    uint64_t gsBase = 0;
 };
 
 enum class StopReason : uint8_t {
@@ -55,6 +61,7 @@ enum class StopReason : uint8_t {
     Fault,             // memory fault, #UD, #DE, #GP, int3, error raised by the syscall handler
     Unsupported,       // valid instruction outside the implemented subset
     InstructionLimit,  // instruction budget exhausted
+    Paused,            // the syscall handler asked to stop after the current syscall (system layer)
 };
 std::string_view toString(StopReason reason);
 
@@ -89,6 +96,8 @@ public:
 
     // For the syscall handler.
     void requestExit(int64_t code);
+    // Stops run() right after the current syscall (RIP after it) with StopReason::Paused.
+    void requestPause();
     [[noreturn]] void fail(std::string message);
 
     [[nodiscard]] uint64_t instructionsExecuted() const { return executed_; }

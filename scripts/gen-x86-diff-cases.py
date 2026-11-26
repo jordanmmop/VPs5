@@ -150,6 +150,31 @@ CASES = [
     ("vandnps ymm0, ymm1, ymm2", ALL, "Int"), ("vfmadd132sd xmm0, xmm1, xmm2", ALL, "Double"),
     ("vfmadd213ss xmm0, xmm1, xmm2", ALL, "Float"),
 ]
+# --- v0.5: atomics (single-thread semantics here; atomicity is tested by multi-threaded programs)
+CASES += [
+    ("lock add qword ptr [rsi], rax", ALL, "Int"), ("lock adc dword ptr [rsi + 4], ebx", ALL, "Int"),
+    ("lock sub word ptr [rsi + 2], cx", ALL, "Int"), ("lock sbb byte ptr [rsi + 1], dl", ALL, "Int"),
+    ("lock and qword ptr [rsi + 8], rbx", LOGIC, "Int"), ("lock or dword ptr [rsi], 0x10", LOGIC, "Int"),
+    ("lock xor qword ptr [rsi], rdx", LOGIC, "Int"), ("lock inc qword ptr [rsi]", ALL, "Int"),
+    ("lock dec dword ptr [rsi + 8]", ALL, "Int"), ("lock neg qword ptr [rsi + 16]", ALL, "Int"),
+    ("lock not word ptr [rsi]", ALL, "Int"), ("lock xadd qword ptr [rsi], rax", ALL, "Int"),
+    ("lock xadd dword ptr [rsi + 4], ecx", ALL, "Int"), ("xadd rax, rbx", ALL, "Int"), ("xadd ecx, edx", ALL, "Int"),
+    ("xadd byte ptr [rsi], bl", ALL, "Int"), ("lock cmpxchg qword ptr [rsi], rbx", ALL, "CmpXchgMem"),
+    ("lock cmpxchg dword ptr [rsi], ecx", ALL, "CmpXchgMem"), ("lock cmpxchg word ptr [rsi], bx", ALL, "CmpXchgMem"),
+    ("lock cmpxchg byte ptr [rsi], dl", ALL, "CmpXchgMem"), ("cmpxchg qword ptr [rsi], rbx", ALL, "CmpXchgMem"),
+    ("cmpxchg ecx, edx", ALL, "CmpXchgReg"), ("cmpxchg rcx, rbx", ALL, "CmpXchgReg"),
+    ("xchg qword ptr [rsi], rax", ALL, "Int"), ("xchg ebx, dword ptr [rsi + 4]", ALL, "Int"),
+    ("xchg byte ptr [rsi], cl", ALL, "Int"), ("mfence", ALL, "Int"), ("lfence", ALL, "Int"), ("sfence", ALL, "Int"),
+]
+# --- v0.5: instructions required by the compiled test programs (heap.c ...)
+CASES += [
+    ("vpunpcklqdq xmm0, xmm1, xmm2", ALL, "Int"), ("vpunpcklqdq ymm0, ymm1, ymm2", ALL, "Int"),
+    ("vpunpcklqdq xmm0, xmm1, xmmword ptr [rsi]", ALL, "Int"),
+    ("vpcmpeqd ymm1, ymm1, ymm1", ALL, "Int"), ("vpcmpeqd ymm0, ymm1, ymm2", ALL, "Int"),
+    ("vpcmpeqd xmm0, xmm1, xmmword ptr [rsi]", ALL, "Int"),
+    ("vpcmpeqq ymm0, ymm1, ymm2", ALL, "Int"), ("vpcmpeqq ymm0, ymm0, ymmword ptr [rsi]", ALL, "Int"),
+    ("vpcmpeqq xmm3, xmm1, xmm1", ALL, "Int"),
+]
 CONDITIONS = ["o", "no", "b", "ae", "e", "ne", "be", "a", "s", "ns", "p", "np", "l", "ge", "le", "g"]
 CASES += [(f"set{c} al", ALL, "Int") for c in CONDITIONS]
 CASES += [(f"cmov{c} rax, rbx", ALL, "Int") for c in CONDITIONS]

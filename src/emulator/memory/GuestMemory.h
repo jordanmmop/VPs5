@@ -101,6 +101,9 @@ public:
     void mapRam(std::string name, uint64_t base, uint64_t size, uint8_t perms);
     void mapMmio(std::string name, uint64_t base, uint64_t size, MmioDevice* device);
     void setPermissions(uint64_t base, uint64_t size, uint8_t perms);
+    // Removes the RAM region that starts at `base` (whole region only) and
+    // releases its host memory. Returns false if no region starts there.
+    bool unmapRam(uint64_t base);
     void unmapAll();
     // Zero-fills every RAM region (keeps mappings and permissions).
     void clearRam();

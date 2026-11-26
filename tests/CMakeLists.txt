@@ -20,7 +20,8 @@ add_executable(ps5v_unit_tests
     unit/HardwareProfileTest.cpp
     unit/ElfLoaderTest.cpp
     unit/X86DisassemblerTest.cpp
-    unit/X86InterpreterTest.cpp)
+    unit/X86InterpreterTest.cpp
+    unit/X86SystemTest.cpp)
 target_include_directories(ps5v_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/unit)
 target_link_libraries(ps5v_unit_tests PRIVATE ${PS5V_TEST_LIBS})
 target_compile_definitions(ps5v_unit_tests PRIVATE PS5V_X86_DIR="${CMAKE_CURRENT_SOURCE_DIR}/x86")
@@ -84,8 +85,16 @@ if(PS5V_BUILD_CLI)
     set_tests_properties(cli.x86run_fault_is_reported PROPERTIES WILL_FAIL TRUE)
     add_test(NAME cli.x86run_compare COMMAND ps5v-cli x86run ${CMAKE_CURRENT_SOURCE_DIR}/x86/bin/simd-static.elf --compare)
     set_tests_properties(cli.x86run_compare PROPERTIES PASS_REGULAR_EXPRESSION "IDENTIQUES")
+    # x86-64 system layer (v0.5): threads on several cores, deadlock detection.
+    add_test(NAME cli.x86run_threads_4_cores
+             COMMAND ps5v-cli x86run ${CMAKE_CURRENT_SOURCE_DIR}/x86/bin/threads-pie.elf --cores 4 --quantum 500)
+    set_tests_properties(cli.x86run_threads_4_cores PROPERTIES
+        PASS_REGULAR_EXPRESSION "compteur atomique : 160000.*compteur sous mutex : 40000.*4 coeur\\(s\\) en parallele")
+    add_test(NAME cli.x86run_deadlock_is_reported COMMAND ps5v-cli x86run ${CMAKE_CURRENT_SOURCE_DIR}/x86/bin/deadlock-static.elf)
+    set_tests_properties(cli.x86run_deadlock_is_reported PROPERTIES PASS_REGULAR_EXPRESSION "interblocage")
     set_tests_properties(cli.version cli.run_hello cli.run_fault_reports_error cli.asm_roundtrip
                          cli.probe_rejects_unknown cli.elf_load_pie cli.elf_refuses_non_elf cli.x86dis_static
                          cli.x86run_relocations cli.x86run_fault_is_reported cli.x86run_compare
+                         cli.x86run_threads_4_cores cli.x86run_deadlock_is_reported
                          PROPERTIES LABELS cli)
 endif()

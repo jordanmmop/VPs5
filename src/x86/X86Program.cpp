@@ -1,7 +1,8 @@
 #include "x86/X86Program.h"
 
-#include <chrono>
 #include <format>
+
+#include "x86/X86System.h"
 
 namespace ps5v::x86 {
 
@@ -47,40 +48,31 @@ void handleTestAbiSyscall(X86Interpreter& cpu, std::string& output, const std::f
 }
 
 Result<ProgramRunResult> runProgram(const loader::ElfImage& image, const ProgramRunOptions& options) {
-    using R = Result<ProgramRunResult>;
-    emu::GuestMemory memory;
-    const uint64_t base = image.positionIndependent() ? options.pieBase : 0;
-    auto loaded = loader::mapIntoMemory(image, memory, base);
-    if (!loaded) return R::fail(loaded.error());
-    const uint64_t stackSize = (options.stackSize + emu::GuestMemory::kPageSize - 1) & ~(emu::GuestMemory::kPageSize - 1);
-    if (stackSize == 0 || stackSize > (1ULL << 30)) return R::fail("taille de pile invalide (1 Gio au plus)");
-    try {
-        memory.mapRam("pile x86-64", kStackTop - stackSize, stackSize, emu::perm::RW);
-    } catch (const std::exception& e) {
-        return R::fail(std::format("pile impossible a placer : {}", e.what()));
-    }
-
-    X86Interpreter cpu(memory);
-    CpuState& st = cpu.state();
-    st.rip = loaded.value().entry;
-    st.gpr[reg::RSP] = kStackTop - 8;  // [RSP] = 0: fake return address
-
+    // One thread on one core: the system layer (X86System) in sequential mode.
+    SystemConfig cfg;
+    cfg.cores = 1;
+    cfg.parallel = false;
+    cfg.quantum = options.maxInstructions;
+    cfg.maxInstructions = options.maxInstructions;
+    cfg.pieBase = options.pieBase;
+    cfg.mainStackSize = options.stackSize;
+    cfg.traceDepth = options.traceDepth;
+    cfg.onOutput = options.onOutput;
+    auto run = runSystem(image, cfg);
+    if (!run) return Result<ProgramRunResult>::fail(run.error());
+    SystemRunResult& r = run.value();
     ProgramRunResult result;
-    result.base = base;
-    result.entry = loaded.value().entry;
-    cpu.setTraceDepth(options.traceDepth);
-    cpu.setSyscallHandler([&](X86Interpreter& c) {
-        ++result.syscalls;
-        handleTestAbiSyscall(c, result.output, options.onOutput);
-    });
-    const auto t0 = std::chrono::steady_clock::now();
-    result.stop = cpu.run(options.maxInstructions);
-    result.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    result.instructions = cpu.instructionsExecuted();
-    result.blocks = cpu.cachedBlocks();
-    result.trace = cpu.recentInstructions();
-    result.finalState = cpu.state();
-    return R::ok(std::move(result));
+    result.stop = std::move(r.stop);
+    result.output = std::move(r.output);
+    result.instructions = r.instructions;
+    result.syscalls = r.syscalls;
+    result.seconds = r.seconds;
+    result.base = r.base;
+    result.entry = r.entry;
+    result.blocks = r.blocks;
+    result.trace = std::move(r.trace);
+    result.finalState = r.finalState;
+    return Result<ProgramRunResult>::ok(std::move(result));
 }
 
 }  // namespace ps5v::x86

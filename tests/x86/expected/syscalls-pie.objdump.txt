@@ -1,0 +1,334 @@
+
+bin/syscalls-pie.elf:	file format elf64-x86-64
+
+Disassembly of section .text:
+
+0000000000001390 <ps5v_thread_trampoline>:
+    1390: 55                           	push	rbp
+    1391: 48 89 f8                     	mov	rax, rdi
+    1394: 48 89 f7                     	mov	rdi, rsi
+    1397: 48 89 e5                     	mov	rbp, rsp
+    139a: ff d0                        	call	rax
+    139c: 48 89 c7                     	mov	rdi, rax
+    139f: b8 09 00 00 00               	mov	eax, 0x9
+    13a4: 31 f6                        	xor	esi, esi
+    13a6: 31 d2                        	xor	edx, edx
+    13a8: 0f 05                        	syscall
+    13aa: 66 0f 1f 44 00 00            	nop	word ptr [rax + rax]
+
+00000000000013b0 <_start>:
+    13b0: 55                           	push	rbp
+    13b1: 48 89 e5                     	mov	rbp, rsp
+    13b4: 53                           	push	rbx
+    13b5: 50                           	push	rax
+    13b6: b8 0e 00 00 00               	mov	eax, 0xe
+    13bb: 31 ff                        	xor	edi, edi
+    13bd: 31 f6                        	xor	esi, esi
+    13bf: 31 d2                        	xor	edx, edx
+    13c1: 0f 05                        	syscall
+    13c3: 48 8d 3d 64 ef ff ff         	lea	rdi, [rip - 0x109c]     # 0x32e
+    13ca: 48 89 c6                     	mov	rsi, rax
+    13cd: e8 ee 01 00 00               	call	0x15c0 <ps5v_print_line>
+    13d2: 31 f6                        	xor	esi, esi
+    13d4: b8 0f 00 00 00               	mov	eax, 0xf
+    13d9: 31 ff                        	xor	edi, edi
+    13db: 31 d2                        	xor	edx, edx
+    13dd: 0f 05                        	syscall
+    13df: 48 8d 3d d4 ee ff ff         	lea	rdi, [rip - 0x112c]     # 0x2ba
+    13e6: 31 f6                        	xor	esi, esi
+    13e8: 48 85 c0                     	test	rax, rax
+    13eb: 40 0f 9f c6                  	setg	sil
+    13ef: e8 cc 01 00 00               	call	0x15c0 <ps5v_print_line>
+    13f4: b8 0e 00 00 00               	mov	eax, 0xe
+    13f9: 31 ff                        	xor	edi, edi
+    13fb: 31 f6                        	xor	esi, esi
+    13fd: 31 d2                        	xor	edx, edx
+    13ff: 0f 05                        	syscall
+    1401: 48 89 c7                     	mov	rdi, rax
+    1404: b8 0a 00 00 00               	mov	eax, 0xa
+    1409: 31 f6                        	xor	esi, esi
+    140b: 31 d2                        	xor	edx, edx
+    140d: 0f 05                        	syscall
+    140f: 48 f7 d8                     	neg	rax
+    1412: 48 8d 3d 64 ee ff ff         	lea	rdi, [rip - 0x119c]     # 0x27d
+    1419: 48 89 c6                     	mov	rsi, rax
+    141c: e8 9f 01 00 00               	call	0x15c0 <ps5v_print_line>
+    1421: b8 0a 00 00 00               	mov	eax, 0xa
+    1426: bf e7 03 00 00               	mov	edi, 0x3e7
+    142b: 31 f6                        	xor	esi, esi
+    142d: 31 d2                        	xor	edx, edx
+    142f: 0f 05                        	syscall
+    1431: 48 f7 d8                     	neg	rax
+    1434: 48 8d 3d 1b ef ff ff         	lea	rdi, [rip - 0x10e5]     # 0x356
+    143b: 48 89 c6                     	mov	rsi, rax
+    143e: e8 7d 01 00 00               	call	0x15c0 <ps5v_print_line>
+    1443: 48 8d 3d 6f 24 00 00         	lea	rdi, [rip + 0x246f]     # 0x38b9 <word+0x1>
+    144a: b8 0b 00 00 00               	mov	eax, 0xb
+    144f: be 07 00 00 00               	mov	esi, 0x7
+    1454: 31 d2                        	xor	edx, edx
+    1456: 0f 05                        	syscall
+    1458: 48 f7 d8                     	neg	rax
+    145b: 48 8d 3d 3f ee ff ff         	lea	rdi, [rip - 0x11c1]     # 0x2a1
+    1462: 48 8d 1d 4f 24 00 00         	lea	rbx, [rip + 0x244f]     # 0x38b8 <word>
+    1469: 48 89 c6                     	mov	rsi, rax
+    146c: e8 4f 01 00 00               	call	0x15c0 <ps5v_print_line>
+    1471: b8 0b 00 00 00               	mov	eax, 0xb
+    1476: be 08 00 00 00               	mov	esi, 0x8
+    147b: 48 89 df                     	mov	rdi, rbx
+    147e: 31 d2                        	xor	edx, edx
+    1480: 0f 05                        	syscall
+    1482: 48 f7 d8                     	neg	rax
+    1485: 48 8d 3d b9 ed ff ff         	lea	rdi, [rip - 0x1247]     # 0x245
+    148c: 48 89 c6                     	mov	rsi, rax
+    148f: e8 2c 01 00 00               	call	0x15c0 <ps5v_print_line>
+    1494: b8 0c 00 00 00               	mov	eax, 0xc
+    1499: be 0a 00 00 00               	mov	esi, 0xa
+    149e: 48 89 df                     	mov	rdi, rbx
+    14a1: 31 d2                        	xor	edx, edx
+    14a3: 0f 05                        	syscall
+    14a5: 48 8d 3d 8f ee ff ff         	lea	rdi, [rip - 0x1171]     # 0x33b
+    14ac: 48 89 c6                     	mov	rsi, rax
+    14af: e8 0c 01 00 00               	call	0x15c0 <ps5v_print_line>
+    14b4: 48 bf 00 00 00 00 00 00 04 00	movabs	rdi, 0x4000000000000
+    14be: b8 07 00 00 00               	mov	eax, 0x7
+    14c3: 31 f6                        	xor	esi, esi
+    14c5: 31 d2                        	xor	edx, edx
+    14c7: 0f 05                        	syscall
+    14c9: 48 f7 d8                     	neg	rax
+    14cc: 48 8d 3d 22 ee ff ff         	lea	rdi, [rip - 0x11de]     # 0x2f5
+    14d3: 48 89 c6                     	mov	rsi, rax
+    14d6: e8 e5 00 00 00               	call	0x15c0 <ps5v_print_line>
+    14db: b8 05 00 00 00               	mov	eax, 0x5
+    14e0: bf 00 00 01 00               	mov	edi, 0x10000
+    14e5: be 00 10 00 00               	mov	esi, 0x1000
+    14ea: ba 01 00 00 00               	mov	edx, 0x1
+    14ef: 0f 05                        	syscall
+    14f1: 48 f7 d8                     	neg	rax
+    14f4: 48 8d 3d d2 ed ff ff         	lea	rdi, [rip - 0x122e]     # 0x2cd
+    14fb: 48 89 c6                     	mov	rsi, rax
+    14fe: e8 bd 00 00 00               	call	0x15c0 <ps5v_print_line>
+    1503: b8 03 00 00 00               	mov	eax, 0x3
+    1508: bf 00 10 00 00               	mov	edi, 0x1000
+    150d: be 08 00 00 00               	mov	esi, 0x8
+    1512: 31 d2                        	xor	edx, edx
+    1514: 0f 05                        	syscall
+    1516: 48 f7 d8                     	neg	rax
+    1519: 48 8d 3d 45 ed ff ff         	lea	rdi, [rip - 0x12bb]     # 0x265
+    1520: 48 89 c6                     	mov	rsi, rax
+    1523: e8 98 00 00 00               	call	0x15c0 <ps5v_print_line>
+    1528: 48 8d 3d 61 fe ff ff         	lea	rdi, [rip - 0x19f]      # 0x1390 <ps5v_thread_trampoline>
+    152f: 48 8d 35 0a 01 00 00         	lea	rsi, [rip + 0x10a]      # 0x1640 <quick>
+    1536: b8 08 00 00 00               	mov	eax, 0x8
+    153b: ba 15 00 00 00               	mov	edx, 0x15
+    1540: 0f 05                        	syscall
+    1542: 48 89 c3                     	mov	rbx, rax
+    1545: b8 0a 00 00 00               	mov	eax, 0xa
+    154a: 48 89 df                     	mov	rdi, rbx
+    154d: 31 f6                        	xor	esi, esi
+    154f: 31 d2                        	xor	edx, edx
+    1551: 0f 05                        	syscall
+    1553: 48 8d 3d 1b ee ff ff         	lea	rdi, [rip - 0x11e5]     # 0x375
+    155a: 48 89 c6                     	mov	rsi, rax
+    155d: e8 5e 00 00 00               	call	0x15c0 <ps5v_print_line>
+    1562: b8 0a 00 00 00               	mov	eax, 0xa
+    1567: 48 89 df                     	mov	rdi, rbx
+    156a: 31 f6                        	xor	esi, esi
+    156c: 31 d2                        	xor	edx, edx
+    156e: 0f 05                        	syscall
+    1570: 48 8d 3d 99 ed ff ff         	lea	rdi, [rip - 0x1267]     # 0x310
+    1577: 48 89 c6                     	mov	rsi, rax
+    157a: e8 41 00 00 00               	call	0x15c0 <ps5v_print_line>
+    157f: 48 8d 3d 5e ed ff ff         	lea	rdi, [rip - 0x12a2]     # 0x2e4
+    1586: b8 02 00 00 00               	mov	eax, 0x2
+    158b: 0f 05                        	syscall
+    158d: b8 63 00 00 00               	mov	eax, 0x63
+    1592: 31 f6                        	xor	esi, esi
+    1594: 31 d2                        	xor	edx, edx
+    1596: 31 ff                        	xor	edi, edi
+    1598: 0f 05                        	syscall
+    159a: 48 8d 3d f0 ec ff ff         	lea	rdi, [rip - 0x1310]     # 0x291
+    15a1: b8 02 00 00 00               	mov	eax, 0x2
+    15a6: 0f 05                        	syscall
+    15a8: bf 01 00 00 00               	mov	edi, 0x1
+    15ad: 31 c0                        	xor	eax, eax
+    15af: 0f 05                        	syscall
+    15b1: 66 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00 	nop	word ptr cs:[rax + rax]
+
+00000000000015c0 <ps5v_print_line>:
+    15c0: 55                           	push	rbp
+    15c1: b8 02 00 00 00               	mov	eax, 0x2
+    15c6: 0f 05                        	syscall
+    15c8: 48 89 e5                     	mov	rbp, rsp
+    15cb: 48 89 f2                     	mov	rdx, rsi
+    15ce: b8 14 00 00 00               	mov	eax, 0x14
+    15d3: 48 b9 cd cc cc cc cc cc cc cc	movabs	rcx, -0x3333333333333333
+    15dd: c6 45 f4 00                  	mov	byte ptr [rbp - 0xc], 0x0
+    15e1: 66 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00 	nop	word ptr cs:[rax + rax]
+    15f0: c4 e2 cb f6 f1               	mulx	rsi, rsi, rcx
+    15f5: 41 89 d0                     	mov	r8d, edx
+    15f8: 48 c1 ee 03                  	shr	rsi, 0x3
+    15fc: 8d 3c 36                     	lea	edi, [rsi + rsi]
+    15ff: 8d 3c bf                     	lea	edi, [rdi + 4*rdi]
+    1602: 41 29 f8                     	sub	r8d, edi
+    1605: 41 80 c8 30                  	or	r8b, 0x30
+    1609: 44 88 44 05 df               	mov	byte ptr [rbp + rax - 0x21], r8b
+    160e: 48 ff c8                     	dec	rax
+    1611: 48 83 fa 09                  	cmp	rdx, 0x9
+    1615: 48 89 f2                     	mov	rdx, rsi
+    1618: 77 d6                        	ja	0x15f0 <ps5v_print_line+0x30>
+    161a: 48 8d 7c 05 e0               	lea	rdi, [rbp + rax - 0x20]
+    161f: b8 02 00 00 00               	mov	eax, 0x2
+    1624: 0f 05                        	syscall
+    1626: b8 01 00 00 00               	mov	eax, 0x1
+    162b: bf 0a 00 00 00               	mov	edi, 0xa
+    1630: 0f 05                        	syscall
+    1632: 5d                           	pop	rbp
+    1633: c3                           	ret
+    1634: 66 66 66 2e 0f 1f 84 00 00 00 00 00  	nop	word ptr cs:[rax + rax]
+
+0000000000001640 <quick>:
+    1640: 55                           	push	rbp
+    1641: 48 89 e5                     	mov	rbp, rsp
+    1644: 48 8d 04 3f                  	lea	rax, [rdi + rdi]
+    1648: 5d                           	pop	rbp
+    1649: c3                           	ret
+    164a: cc                           	int3
+    164b: cc                           	int3
+    164c: cc                           	int3
+    164d: cc                           	int3
+    164e: cc                           	int3
+    164f: cc                           	int3
+
+0000000000001650 <memset>:
+    1650: 48 89 f8                     	mov	rax, rdi
+    1653: 48 85 d2                     	test	rdx, rdx
+    1656: 0f 84 97 00 00 00            	je	0x16f3 <memset+0xa3>
+    165c: 48 83 fa 10                  	cmp	rdx, 0x10
+    1660: 73 0b                        	jae	0x166d <memset+0x1d>
+    1662: 48 89 c7                     	mov	rdi, rax
+    1665: 49 89 d0                     	mov	r8, rdx
+    1668: e9 8a 00 00 00               	jmp	0x16f7 <memset+0xa7>
+    166d: 48 81 fa 80 00 00 00         	cmp	rdx, 0x80
+    1674: 73 04                        	jae	0x167a <memset+0x2a>
+    1676: 31 c9                        	xor	ecx, ecx
+    1678: eb 40                        	jmp	0x16ba <memset+0x6a>
+    167a: c5 f9 6e c6                  	vmovd	xmm0, esi
+    167e: 48 89 d1                     	mov	rcx, rdx
+    1681: 31 ff                        	xor	edi, edi
+    1683: 48 83 e1 80                  	and	rcx, -0x80
+    1687: c4 e2 7d 78 c0               	vpbroadcastb	ymm0, xmm0
+    168c: 0f 1f 40 00                  	nop	dword ptr [rax]
+    1690: c5 fe 7f 04 38               	vmovdqu	ymmword ptr [rax + rdi], ymm0
+    1695: c5 fe 7f 44 38 20            	vmovdqu	ymmword ptr [rax + rdi + 0x20], ymm0
+    169b: c5 fe 7f 44 38 40            	vmovdqu	ymmword ptr [rax + rdi + 0x40], ymm0
+    16a1: c5 fe 7f 44 38 60            	vmovdqu	ymmword ptr [rax + rdi + 0x60], ymm0
+    16a7: 48 83 ef 80                  	sub	rdi, -0x80
+    16ab: 48 39 f9                     	cmp	rcx, rdi
+    16ae: 75 e0                        	jne	0x1690 <memset+0x40>
+    16b0: 48 39 d1                     	cmp	rcx, rdx
+    16b3: 74 3e                        	je	0x16f3 <memset+0xa3>
+    16b5: f6 c2 70                     	test	dl, 0x70
+    16b8: 74 57                        	je	0x1711 <memset+0xc1>
+    16ba: c5 f9 6e c6                  	vmovd	xmm0, esi
+    16be: 49 89 d1                     	mov	r9, rdx
+    16c1: 41 89 d0                     	mov	r8d, edx
+    16c4: 49 83 e1 f0                  	and	r9, -0x10
+    16c8: 41 83 e0 0f                  	and	r8d, 0xf
+    16cc: 4a 8d 3c 08                  	lea	rdi, [rax + r9]
+    16d0: c4 e2 79 78 c0               	vpbroadcastb	xmm0, xmm0
+    16d5: 66 66 2e 0f 1f 84 00 00 00 00 00     	nop	word ptr cs:[rax + rax]
+    16e0: c5 fa 7f 04 08               	vmovdqu	xmmword ptr [rax + rcx], xmm0
+    16e5: 48 83 c1 10                  	add	rcx, 0x10
+    16e9: 49 39 c9                     	cmp	r9, rcx
+    16ec: 75 f2                        	jne	0x16e0 <memset+0x90>
+    16ee: 49 39 d1                     	cmp	r9, rdx
+    16f1: 75 04                        	jne	0x16f7 <memset+0xa7>
+    16f3: c5 f8 77                     	vzeroupper
+    16f6: c3                           	ret
+    16f7: 55                           	push	rbp
+    16f8: 31 c9                        	xor	ecx, ecx
+    16fa: 48 89 e5                     	mov	rbp, rsp
+    16fd: 0f 1f 00                     	nop	dword ptr [rax]
+    1700: 40 88 34 0f                  	mov	byte ptr [rdi + rcx], sil
+    1704: 48 ff c1                     	inc	rcx
+    1707: 49 39 c8                     	cmp	r8, rcx
+    170a: 75 f4                        	jne	0x1700 <memset+0xb0>
+    170c: 5d                           	pop	rbp
+    170d: c5 f8 77                     	vzeroupper
+    1710: c3                           	ret
+    1711: 48 01 c1                     	add	rcx, rax
+    1714: 83 e2 7f                     	and	edx, 0x7f
+    1717: 48 89 cf                     	mov	rdi, rcx
+    171a: e9 46 ff ff ff               	jmp	0x1665 <memset+0x15>
+    171f: 90                           	nop
+
+0000000000001720 <memcpy>:
+    1720: 48 89 f8                     	mov	rax, rdi
+    1723: 48 85 d2                     	test	rdx, rdx
+    1726: 0f 84 bc 00 00 00            	je	0x17e8 <memcpy+0xc8>
+    172c: 48 83 fa 10                  	cmp	rdx, 0x10
+    1730: 72 1c                        	jb	0x174e <memcpy+0x2e>
+    1732: 48 89 c1                     	mov	rcx, rax
+    1735: 48 29 f1                     	sub	rcx, rsi
+    1738: 48 81 f9 80 00 00 00         	cmp	rcx, 0x80
+    173f: 72 0d                        	jb	0x174e <memcpy+0x2e>
+    1741: 48 81 fa 80 00 00 00         	cmp	rdx, 0x80
+    1748: 73 12                        	jae	0x175c <memcpy+0x3c>
+    174a: 31 c9                        	xor	ecx, ecx
+    174c: eb 63                        	jmp	0x17b1 <memcpy+0x91>
+    174e: 48 89 f7                     	mov	rdi, rsi
+    1751: 49 89 c0                     	mov	r8, rax
+    1754: 49 89 d1                     	mov	r9, rdx
+    1757: e9 90 00 00 00               	jmp	0x17ec <memcpy+0xcc>
+    175c: 48 89 d1                     	mov	rcx, rdx
+    175f: 31 ff                        	xor	edi, edi
+    1761: 48 83 e1 80                  	and	rcx, -0x80
+    1765: 66 66 2e 0f 1f 84 00 00 00 00 00     	nop	word ptr cs:[rax + rax]
+    1770: c5 fc 10 04 3e               	vmovups	ymm0, ymmword ptr [rsi + rdi]
+    1775: c5 fc 10 4c 3e 20            	vmovups	ymm1, ymmword ptr [rsi + rdi + 0x20]
+    177b: c5 fc 10 54 3e 40            	vmovups	ymm2, ymmword ptr [rsi + rdi + 0x40]
+    1781: c5 fc 10 5c 3e 60            	vmovups	ymm3, ymmword ptr [rsi + rdi + 0x60]
+    1787: c5 fc 11 04 38               	vmovups	ymmword ptr [rax + rdi], ymm0
+    178c: c5 fc 11 4c 38 20            	vmovups	ymmword ptr [rax + rdi + 0x20], ymm1
+    1792: c5 fc 11 54 38 40            	vmovups	ymmword ptr [rax + rdi + 0x40], ymm2
+    1798: c5 fc 11 5c 38 60            	vmovups	ymmword ptr [rax + rdi + 0x60], ymm3
+    179e: 48 83 ef 80                  	sub	rdi, -0x80
+    17a2: 48 39 f9                     	cmp	rcx, rdi
+    17a5: 75 c9                        	jne	0x1770 <memcpy+0x50>
+    17a7: 48 39 d1                     	cmp	rcx, rdx
+    17aa: 74 3c                        	je	0x17e8 <memcpy+0xc8>
+    17ac: f6 c2 70                     	test	dl, 0x70
+    17af: 74 64                        	je	0x1815 <memcpy+0xf5>
+    17b1: 49 89 d2                     	mov	r10, rdx
+    17b4: 41 89 d1                     	mov	r9d, edx
+    17b7: 49 83 e2 f0                  	and	r10, -0x10
+    17bb: 41 83 e1 0f                  	and	r9d, 0xf
+    17bf: 4a 8d 3c 16                  	lea	rdi, [rsi + r10]
+    17c3: 4e 8d 04 10                  	lea	r8, [rax + r10]
+    17c7: 66 0f 1f 84 00 00 00 00 00   	nop	word ptr [rax + rax]
+    17d0: c5 f8 10 04 0e               	vmovups	xmm0, xmmword ptr [rsi + rcx]
+    17d5: c5 f8 11 04 08               	vmovups	xmmword ptr [rax + rcx], xmm0
+    17da: 48 83 c1 10                  	add	rcx, 0x10
+    17de: 49 39 ca                     	cmp	r10, rcx
+    17e1: 75 ed                        	jne	0x17d0 <memcpy+0xb0>
+    17e3: 49 39 d2                     	cmp	r10, rdx
+    17e6: 75 04                        	jne	0x17ec <memcpy+0xcc>
+    17e8: c5 f8 77                     	vzeroupper
+    17eb: c3                           	ret
+    17ec: 55                           	push	rbp
+    17ed: 31 c9                        	xor	ecx, ecx
+    17ef: 48 89 e5                     	mov	rbp, rsp
+    17f2: 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00    	nop	word ptr cs:[rax + rax]
+    1800: 0f b6 14 0f                  	movzx	edx, byte ptr [rdi + rcx]
+    1804: 41 88 14 08                  	mov	byte ptr [r8 + rcx], dl
+    1808: 48 ff c1                     	inc	rcx
+    180b: 49 39 c9                     	cmp	r9, rcx
+    180e: 75 f0                        	jne	0x1800 <memcpy+0xe0>
+    1810: 5d                           	pop	rbp
+    1811: c5 f8 77                     	vzeroupper
+    1814: c3                           	ret
+    1815: 48 01 ce                     	add	rsi, rcx
+    1818: 83 e2 7f                     	and	edx, 0x7f
+    181b: 4c 8d 04 08                  	lea	r8, [rax + rcx]
+    181f: 48 89 f7                     	mov	rdi, rsi
+    1822: e9 2d ff ff ff               	jmp	0x1754 <memcpy+0x34>

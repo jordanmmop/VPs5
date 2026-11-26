@@ -178,7 +178,7 @@ TEST(X86InterpreterTest, UnsupportedInstructionsStopWithAnExplicitMessage) {
         {{0x0F, 0xA2}, "cpuid"},                                                 // outside the subset
         {{0x0F, 0x58, 0xC1}, "addps"},                                           // legacy SSE (not VEX)
         {{0x62, 0xF1, 0x74, 0x48, 0x58, 0xC2}, "EVEX"},                          // AVX-512
-        {{0x64, 0x48, 0x8B, 0x04, 0x25, 0, 0, 0, 0}, "FS/GS"},                   // TLS segment
+        {{0xD9, 0xEE}, "fldz"},                                                  // x87
         {{0xF3, 0x48, 0xAB}, "stosq"},                                           // string instruction
         {{0x48, 0x31, 0xC0, 0x0F, 0x31}, "rdtsc"},                               // after a supported one
     };
@@ -225,6 +225,24 @@ TEST(X86InterpreterTest, FaultsArePreciseAndDescribed) {
         EXPECT_EQ(g.cpu.state().rip, kCode) << "RIP must point at the faulting instruction";
         EXPECT_EQ(g.cpu.state().gpr[reg::RAX], 0x1234U) << "no partial update";
     }
+}
+
+TEST(X86InterpreterTest, FsAndGsSegmentBasesAreApplied) {
+    // mov rax, fs:[8] ; mov rbx, gs:[rcx+16] ; mov fs:[0], rbx
+    TinyGuest g({0x64, 0x48, 0x8B, 0x04, 0x25, 0x08, 0, 0, 0, 0x65, 0x48, 0x8B, 0x59, 0x10, 0x64, 0x48, 0x89, 0x1C,
+                 0x25, 0, 0, 0, 0});
+    const uint64_t a = 0x1122334455667788ULL, b = 0x99;
+    g.memory.poke(kData + 8, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&a), 8));
+    g.memory.poke(kData + 0x120, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&b), 8));
+    g.cpu.state().fsBase = kData;
+    g.cpu.state().gsBase = kData + 0x100;
+    g.cpu.state().gpr[reg::RCX] = 0x10;
+    g.cpu.run(3);
+    EXPECT_EQ(g.cpu.state().gpr[reg::RAX], a);
+    EXPECT_EQ(g.cpu.state().gpr[reg::RBX], b);
+    uint64_t stored = 0;
+    ASSERT_TRUE(g.memory.read(kData, stored));
+    EXPECT_EQ(stored, b);
 }
 
 TEST(X86InterpreterTest, JumpingToDataIsAFetchFault) {
@@ -340,7 +358,7 @@ TEST(X86InterpreterTest, TraceKeepsTheLastInstructions) {
 // ---------------------------------------------------------------------------
 namespace {
 
-enum class InputKind { Int, Float, Double, FloatNaN, DoubleNaN, DivU64, DivU32, DivS64, DivS32 };
+enum class InputKind { Int, Float, Double, FloatNaN, DoubleNaN, DivU64, DivU32, DivS64, DivS32, CmpXchgMem, CmpXchgReg };
 constexpr uint64_t kCf = flags::CF, kPf = flags::PF, kAf = flags::AF, kZf = flags::ZF, kSf = flags::SF, kOf = flags::OF;
 constexpr uint64_t kAll = flags::Status, kLogic = kAll & ~kAf, kShiftN = kAll & ~kAf & ~kOf, kRot = kAll & ~kOf,
                    kMul = kCf | kOf, kNone = 0, kCnt = kCf | kZf, kAndn = kCf | kOf | kSf | kZf;
@@ -484,6 +502,12 @@ void makeInputs(Rng& rng, const DiffCase& c, RegFile& in, uint8_t (&buffer)[64])
             if ((rbx & 0xFFFFFFFFULL) == 0 || (rbx & 0xFFFFFFFFULL) == 0xFFFFFFFFULL) rbx = 5;
             rdx = (rax & 0x80000000ULL) ? 0xFFFFFFFFULL : 0;  // cdq
             break;
+        case InputKind::CmpXchgMem:  // make the comparison succeed half of the time
+            if (rng.next() & 1) std::memcpy(&rax, buffer, 8);
+            break;
+        case InputKind::CmpXchgReg:
+            if (rng.next() & 1) rax = in.gpr[2];  // rcx
+            break;
         default: break;
     }
 }
@@ -584,6 +608,7 @@ TEST(X86DifferentialTest, EveryCaseDecodesToTheExpectedInstruction) {
         const bool sequence = std::string(c.text).find(';') != std::string::npos;  // "jcc +4 ; or rdi, 1"
         EXPECT_EQ(ins[0].length, sequence ? 2 : c.length) << c.text;
         std::string expected = c.text;
+        if (expected.rfind("lock ", 0) == 0) expected = expected.substr(5);  // prefix, not the mnemonic
         expected = expected.substr(0, expected.find(' '));
         if (expected == "movabs") expected = "mov";
         const std::string got = ins[0].mnemonic;

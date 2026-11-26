@@ -1,4 +1,4 @@
-# Architecture de PS5 Virtual (v0.4.0)
+# Architecture de PS5 Virtual (v0.5.0)
 
 ## 1. Analyse de l'environnement (étape 1)
 
@@ -75,6 +75,9 @@ avec Zydis ([elf-x86.md](elf-x86.md)). `x86/X86Interpreter` exécute un sous-ens
 décodés mis en cache et chaînés, fautes précises, refus explicite du reste) ; `x86/X86Program` fournit
 l'ABI de test ; `x86/NativeRunner` exécute les mêmes programmes sur le processeur hôte (syscall → `ud2`,
 piège traité par l'hôte) comme référence et pour les mesures ([x86-interpreter.md](x86-interpreter.md)).
+`x86/X86System` (v0.5) ajoute la couche système minimale : M threads invités sur N cœurs exécutés par
+quanta avec `emu::QuantumRunner` (le moteur SMP de la machine PVX-1, extrait et partagé), appels « noyau »
+traités entre deux quanta, TLS ELF, mémoire dynamique ([x86-system.md](x86-system.md)).
 
 ### Temps et événements (`emulator/scheduler`, `system/Machine`)
 L'horloge de référence est le compteur de cycles invité. `Machine::run(n)` exécute le CPU jusqu'au

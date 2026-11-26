@@ -18,6 +18,8 @@
 
 namespace ps5v::emu {
 
+class QuantumRunner;
+
 struct MachineConfig {
     uint64_t ramSize = 16ULL * 1024 * 1024;  // bytes, multiple of 4 KiB
     uint64_t cpuFrequencyHz = 20'000'000;     // guest clock used for VSync/time (not host pacing)
@@ -120,7 +122,6 @@ public:
     [[nodiscard]] const VideoDevice& video() const { return video_; }
 
 private:
-    class ParallelRunner;
 
     uint32_t handleSyscall(Cpu& cpu, uint16_t number) override;
     void buildAddressSpace();
@@ -146,7 +147,8 @@ private:
     InputDevice input_;
     std::unique_ptr<SysInfoDevice> sysInfo_;
     std::unique_ptr<SmpDevice> smp_;
-    std::unique_ptr<ParallelRunner> runner_;
+    std::unique_ptr<QuantumRunner> runner_;
+    uint64_t quantumLimit_ = 0;  // limit of the current parallel quantum
     std::optional<ProgramImage> program_;
     std::mutex rngMutex_;
     uint64_t rngState_ = 0;

@@ -1,6 +1,7 @@
 #include "x86/NativeRunner.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -13,6 +14,7 @@
 #include "emulator/diagnostics/HostMetrics.h"
 #include "x86/X86Disassembler.h"
 #include "x86/X86Program.h"
+#include "x86/X86System.h"
 
 #if defined(__x86_64__) || defined(_M_X64)
 #define PS5V_NATIVE_X86 1
@@ -133,7 +135,50 @@ constexpr uint64_t kAllocationGranularity = kPage;
 // ---------------------------------------------------------------------------
 // Trap handling
 // ---------------------------------------------------------------------------
-enum class End : uint8_t { None, Exit, Fault, BadSyscall, PutsFault, OutputFull, Timeout };
+enum class End : uint8_t { None, Exit, Fault, BadSyscall, NativeUnsupported, PutsFault, OutputFull, Timeout };
+
+// Region obtained by the guest through map() (test ABI v2), host-allocated.
+struct NativeRegion {
+    uint64_t base = 0;
+    uint64_t size = 0;
+    uint64_t prot = 0;
+};
+constexpr uint64_t kNativeMapBudget = 1ULL << 30;
+
+void* hostMapRegion(uint64_t size, uint64_t prot) {
+#if defined(_WIN32)
+    const DWORD p = (prot & 4) ? ((prot & 2) ? PAGE_EXECUTE_READWRITE : (prot & 1) ? PAGE_EXECUTE_READ : PAGE_EXECUTE)
+                    : (prot & 2) ? PAGE_READWRITE
+                    : (prot & 1) ? PAGE_READONLY
+                                 : PAGE_NOACCESS;
+    return VirtualAlloc(nullptr, size, MEM_RESERVE | MEM_COMMIT, p);
+#else
+    const int p = ((prot & 1) ? PROT_READ : 0) | ((prot & 2) ? PROT_WRITE : 0) | ((prot & 4) ? PROT_EXEC : 0);
+    void* r = mmap(nullptr, size, p, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    return r == MAP_FAILED ? nullptr : r;
+#endif
+}
+void hostUnmapRegion(uint64_t base, uint64_t size) {
+#if defined(_WIN32)
+    (void)size;
+    VirtualFree(reinterpret_cast<void*>(base), 0, MEM_RELEASE);
+#else
+    munmap(reinterpret_cast<void*>(base), size);
+#endif
+}
+bool hostProtectRegion(uint64_t base, uint64_t size, uint64_t prot) {
+#if defined(_WIN32)
+    const DWORD p = (prot & 4) ? ((prot & 2) ? PAGE_EXECUTE_READWRITE : (prot & 1) ? PAGE_EXECUTE_READ : PAGE_EXECUTE)
+                    : (prot & 2) ? PAGE_READWRITE
+                    : (prot & 1) ? PAGE_READONLY
+                                 : PAGE_NOACCESS;
+    DWORD old = 0;
+    return VirtualProtect(reinterpret_cast<void*>(base), size, p, &old) != 0;
+#else
+    const int p = ((prot & 1) ? PROT_READ : 0) | ((prot & 2) ? PROT_WRITE : 0) | ((prot & 4) ? PROT_EXEC : 0);
+    return mprotect(reinterpret_cast<void*>(base), size, p) == 0;
+#endif
+}
 
 struct NativeContext {
     std::vector<uint64_t> patched;                             // sorted addresses of the replaced syscalls
@@ -149,6 +194,8 @@ struct NativeContext {
     uint64_t faultAddress = 0;
     uint64_t detail = 0;  // signal / exception code, or unknown syscall number
     uint64_t syscalls = 0;
+    std::array<NativeRegion, 64> regions{};  // map() regions (fixed: no allocation in the trap)
+    uint64_t mappedBytes = 0;
     std::chrono::steady_clock::time_point t0{}, t1{};
 #if defined(_WIN32)
     CONTEXT host{};
@@ -166,14 +213,20 @@ bool isReadable(const NativeContext& c, uint64_t a) {
     for (const auto& [b, e] : c.readable) {
         if (a >= b && a < e) return true;
     }
+    for (const NativeRegion& r : c.regions) {
+        if (r.size && (r.prot & 1) && a >= r.base && a < r.base + r.size) return true;
+    }
     return false;
 }
 
 // Implements the test ABI. Returns true to resume the guest after the trap.
 // Runs inside the trap handler: no allocation (output capacity is reserved).
-bool serviceSyscall(NativeContext& c, uint64_t& rax, uint64_t rdi, uint64_t& rcx, uint64_t& r11, uint64_t rflags,
-                    uint64_t& rip) {
+bool serviceSyscall(NativeContext& c, uint64_t& rax, uint64_t rdi, uint64_t rsi, uint64_t rdx, uint64_t& rcx,
+                    uint64_t& r11, uint64_t rflags, uint64_t& rip) {
     ++c.syscalls;
+    uint64_t result = 0;
+    auto error = [&result](int64_t e) { result = static_cast<uint64_t>(e); };
+    const uint64_t page = emu::GuestMemory::kPageSize;
     switch (rax) {
         case testabi::Exit:
             c.end = End::Exit;
@@ -202,12 +255,78 @@ bool serviceSyscall(NativeContext& c, uint64_t& rax, uint64_t rdi, uint64_t& rcx
                 c.output.push_back(ch);
             }
             break;
+        // Test ABI v2, single-threaded part: memory, clock.
+        case sys::Map: {
+            const uint64_t size = (rdi + page - 1) & ~(page - 1);
+            if (rdi == 0 || (rsi & ~7ULL)) {
+                error(sys::ErrInvalid);
+                break;
+            }
+            NativeRegion* slot = nullptr;
+            for (NativeRegion& r : c.regions) {
+                if (!r.size) {
+                    slot = &r;
+                    break;
+                }
+            }
+            void* p = (slot && size <= kNativeMapBudget && c.mappedBytes + size <= kNativeMapBudget)
+                          ? hostMapRegion(size, rsi)
+                          : nullptr;
+            if (!p) {
+                error(sys::ErrNoMemory);
+                break;
+            }
+            *slot = {reinterpret_cast<uint64_t>(p), size, rsi};
+            c.mappedBytes += size;
+            result = reinterpret_cast<uint64_t>(p);
+            break;
+        }
+        case sys::Unmap: {
+            error(sys::ErrInvalid);
+            for (NativeRegion& r : c.regions) {
+                if (r.size && r.base == rdi && r.size == ((rsi + page - 1) & ~(page - 1))) {
+                    hostUnmapRegion(r.base, r.size);
+                    c.mappedBytes -= r.size;
+                    r = {};
+                    result = 0;
+                    break;
+                }
+            }
+            break;
+        }
+        case sys::Protect: {
+            error(sys::ErrInvalid);
+            const uint64_t size = (rsi + page - 1) & ~(page - 1);
+            if ((rdi & (page - 1)) || rsi == 0 || (rdx & ~7ULL)) break;
+            for (NativeRegion& r : c.regions) {
+                if (r.size && rdi >= r.base && size <= r.size && rdi - r.base <= r.size - size) {
+                    if (hostProtectRegion(rdi, size, rdx)) {
+                        // puts() safety: the region is readable only if every page still is.
+                        if (!(rdx & 1)) r.prot &= ~1ULL;
+                        result = 0;
+                    }
+                    break;
+                }
+            }
+            break;
+        }
+        case sys::Clock:
+            result = static_cast<uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - c.t0).count());
+            break;
+        case sys::ThreadId: result = 1; break;
+        case sys::CoreCount: result = 1; break;
+        case sys::SetFsBase: case sys::ThreadCreate: case sys::ThreadExit: case sys::ThreadJoin:
+        case sys::FutexWait: case sys::FutexWake: case sys::Yield:
+            c.end = End::NativeUnsupported;
+            c.detail = rax;
+            return false;
         default:
             c.end = End::BadSyscall;
             c.detail = rax;
             return false;
     }
-    rax = 0;
+    rax = result;
     rcx = rip + 2;  // what `syscall` does
     r11 = rflags;
     rip += 2;
@@ -224,7 +343,7 @@ LONG CALLBACK onException(PEXCEPTION_POINTERS ep) {
     const uint64_t rip = x->Rip;
     if (code == EXCEPTION_ILLEGAL_INSTRUCTION && isPatched(*c, rip)) {
         uint64_t rax = x->Rax, rcx = x->Rcx, r11 = x->R11, newRip = rip;
-        if (serviceSyscall(*c, rax, x->Rdi, rcx, r11, x->EFlags, newRip)) {
+        if (serviceSyscall(*c, rax, x->Rdi, x->Rsi, x->Rdx, rcx, r11, x->EFlags, newRip)) {
             x->Rax = rax;
             x->Rcx = rcx;
             x->R11 = r11;
@@ -275,8 +394,8 @@ void onSignal(int sig, siginfo_t* info, void* raw) {
     if (sig == SIGILL && isPatched(*c, rip)) {
         uint64_t rax = static_cast<uint64_t>(g[REG_RAX]), rcx = static_cast<uint64_t>(g[REG_RCX]);
         uint64_t r11 = static_cast<uint64_t>(g[REG_R11]), newRip = rip;
-        if (serviceSyscall(*c, rax, static_cast<uint64_t>(g[REG_RDI]), rcx, r11, static_cast<uint64_t>(g[REG_EFL]),
-                           newRip)) {
+        if (serviceSyscall(*c, rax, static_cast<uint64_t>(g[REG_RDI]), static_cast<uint64_t>(g[REG_RSI]),
+                           static_cast<uint64_t>(g[REG_RDX]), rcx, r11, static_cast<uint64_t>(g[REG_EFL]), newRip)) {
             g[REG_RAX] = static_cast<greg_t>(rax);
             g[REG_RCX] = static_cast<greg_t>(rcx);
             g[REG_R11] = static_cast<greg_t>(r11);
@@ -647,6 +766,11 @@ Result<NativeRunResult> runNative(const loader::ElfImage& image, const NativeRun
     for (int sig : kTrapSignals) sigaction(sig, &gPrevious[sig], nullptr);
 #endif
 
+    for (NativeRegion& r : ctx.regions) {  // regions the program did not release
+        if (r.size) hostUnmapRegion(r.base, r.size);
+        r = {};
+    }
+
     NativeRunResult result;
     result.base = base;
     result.entry = entry;
@@ -672,7 +796,12 @@ Result<NativeRunResult> runNative(const loader::ElfImage& image, const NativeRun
             break;
         case End::BadSyscall:
             st.reason = StopReason::Fault;
-            st.message = std::format("appel systeme {} inconnu (ABI de test du projet : 0 exit, 1 putchar, 2 puts)",
+            st.message = std::format("appel systeme {} inconnu (ABI de test du projet : 0 a 15)", ctx.detail);
+            break;
+        case End::NativeUnsupported:
+            st.reason = StopReason::Unsupported;
+            st.message = std::format("appel systeme {} (threads, futex ou TLS) non pris en charge en execution "
+                                     "native : seul l'interpreteur le fournit",
                                      ctx.detail);
             break;
         case End::PutsFault:

@@ -86,18 +86,26 @@ constexpr std::array kFeatures = {
             "vérifié manuellement (captures d'écran)"},
     // --- x86-64 (project test programs; NOT PS5 software) ------------------------------------------
     Feature{"x86-64", "Interpréteur x86-64 (sous-ensemble défini)", S::Implemented,
-            "214 mnémoniques : instructions entières du code C compilé, BMI1/BMI2, AVX/AVX2/FMA (encodage VEX), "
-            "mode 64 bits utilisateur, un cœur. Toute instruction hors du sous-ensemble (x87, SSE non VEX, AVX-512, "
-            "instructions système, chaînes, TLS FS/GS...) arrête le programme avec un message explicite.",
-            "10 programmes de test : sorties exactes ; 333 formes d'instructions comparées au processeur hôte "
+            "222 mnémoniques : instructions entières du code C compilé, BMI1/BMI2, AVX/AVX2/FMA (encodage VEX), "
+            "atomiques, segments FS/GS, mode 64 bits utilisateur. Toute instruction hors du sous-ensemble (x87, "
+            "SSE non VEX, AVX-512, instructions système, chaînes...) arrête le programme avec un message explicite.",
+            "programmes de test : sorties exactes ; 371 formes d'instructions comparées au processeur hôte "
             "(entrées aléatoires) ; fautes précises testées"},
-    Feature{"x86-64", "Appels système interceptés (ABI de test)", S::Implemented,
-            "exit / putchar / puts pour les programmes du projet. Ce n'est PAS l'interface système de la PS5.",
-            "tests X86Program*, X86Interpreter*"},
+    Feature{"x86-64", "Couche système minimale (ABI de test v2)", S::Implemented,
+            "16 appels : sortie console, mémoire dynamique (map / unmap / protect), horloge monotone, base FS, "
+            "threads (création, fin, attente), futex, yield. TLS ELF (PT_TLS) mis en place pour chaque thread. "
+            "Convention inventée pour le projet : ce n'est PAS l'interface système de la PS5.",
+            "tests X86SystemTest* (programmes heap, tls, syscalls : chaque code d'erreur vérifié)"},
+    Feature{"x86-64", "Threads x86-64 sur plusieurs cœurs", S::Implemented,
+            "1 à 8 cœurs invités exécutés par quanta sur des threads hôtes (ordonnancement de la v0.2 réutilisé), "
+            "ou en séquentiel déterministe ; plus de threads que de cœurs : tourniquet ; instructions atomiques "
+            "réellement atomiques (lock, xchg, cmpxchg, xadd) ; interblocage détecté et expliqué.",
+            "programmes threads, tls, parallel sur 1 à 8 cœurs ; 300 exécutions parallèles sans écart ; "
+            "contre-épreuve (atomicité volontairement cassée détectée)"},
     Feature{"x86-64", "Exécution native comparée", S::Experimental,
             "Les programmes de test s'exécutent aussi directement sur le processeur hôte (syscall remplacé par un "
-            "piège) pour servir de référence et mesurer l'écart de vitesse. Sans isolation : réservé aux "
-            "programmes du projet.",
+            "piège) pour servir de référence et mesurer l'écart de vitesse ; appels mémoire et horloge de l'ABI v2 "
+            "compris, threads et TLS refusés explicitement. Sans isolation : réservé aux programmes du projet.",
             "exécuté sous Linux (tests X86ProgramTest*) ; chemin Windows (VEH) compilé, non exécuté"},
     Feature{"x86-64", "Chargeur ELF64 x86-64 non chiffré", S::Implemented,
             "Exécutables ET_EXEC et PIE (ET_DYN) sans chargeur dynamique : segments PT_LOAD, BSS, permissions, "

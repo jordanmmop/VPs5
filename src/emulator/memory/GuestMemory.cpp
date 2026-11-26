@@ -150,6 +150,17 @@ void GuestMemory::setPermissions(uint64_t base, uint64_t size, uint8_t perms) {
     }
 }
 
+bool GuestMemory::unmapRam(uint64_t base) {
+    const auto it = std::find_if(ram_.begin(), ram_.end(), [base](const RamBlock& b) { return b.base == base; });
+    if (it == ram_.end()) return false;
+    for (uint64_t off = 0; off < it->size; off += kPageSize) {
+        if (Page* p = findEntry((base + off) >> kPageBits)) *p = Page{};
+    }
+    mappedRamBytes_ -= it->size;
+    ram_.erase(it);
+    return true;
+}
+
 void GuestMemory::unmapAll() {
     for (auto& l2 : l1_) l2.reset();
     for (auto& top : high_) top.reset();

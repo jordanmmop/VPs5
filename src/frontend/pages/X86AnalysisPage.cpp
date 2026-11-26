@@ -11,10 +11,12 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QSpinBox>
 #include <QSplitter>
 #include <QTextBrowser>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <format>
 
 #include "emulator/memory/GuestMemory.h"
@@ -24,6 +26,7 @@
 #include "x86/NativeRunner.h"
 #include "x86/X86Disassembler.h"
 #include "x86/X86Program.h"
+#include "x86/X86System.h"
 
 namespace ps5v::ui {
 
@@ -81,6 +84,13 @@ X86AnalysisPage::X86AnalysisPage(QWidget* parent) : QWidget(parent) {
                              ? QStringLiteral("Exécute aussi le programme directement sur ce processeur (sans "
                                               "isolation : réservé aux programmes de test du projet) et compare.")
                              : QString::fromStdString(nativeWhy));
+    cores_ = new QSpinBox(left);
+    cores_->setRange(1, 8);
+    cores_->setValue(static_cast<int>(std::clamp(std::thread::hardware_concurrency(), 1U, 4U)));
+    cores_->setPrefix(QStringLiteral("Cœurs : "));
+    cores_->setToolTip(QStringLiteral("Cœurs invités x86-64 : les threads du programme sont répartis sur autant de "
+                                      "threads hôtes (couche système v0.5)."));
+    runBar->addWidget(cores_);
     runBar->addWidget(run_);
     runBar->addWidget(compare_);
     runOutput_ = new QPlainTextEdit(left);
@@ -136,15 +146,19 @@ void X86AnalysisPage::execute(bool compareWithNative) {
     compare_->setEnabled(false);
     runOutput_->setPlainText(QStringLiteral("Exécution en cours…"));
     const std::string path = current_.toStdString();
-    worker_ = std::thread([this, path, compareWithNative] {
+    const unsigned cores = static_cast<unsigned>(cores_->value());
+    worker_ = std::thread([this, path, compareWithNative, cores] {
         std::string text;
         auto parsed = loader::readElfFile(path);
+        x86::SystemConfig cfg;
+        cfg.cores = cores;
+        cfg.parallel = cores > 1;
         if (!parsed) {
             text = "Fichier refuse : " + parsed.error();
-        } else if (auto run = x86::runProgram(parsed.value()); !run) {
+        } else if (auto run = x86::runSystem(parsed.value(), cfg); !run) {
             text = "Chargement refuse : " + run.error();
         } else {
-            const x86::ProgramRunResult& r = run.value();
+            const x86::SystemRunResult& r = run.value();
             const auto fin = [](const x86::StopInfo& st) {
                 return st.reason == x86::StopReason::Exited ? std::format("termine, code de sortie {}", st.exitCode)
                                                             : std::string(x86::toString(st.reason)) + " : " + st.message;
@@ -154,6 +168,8 @@ void X86AnalysisPage::execute(bool compareWithNative) {
                                fin(r.stop), r.instructions, r.seconds,
                                r.seconds > 0 ? static_cast<double>(r.instructions) / r.seconds / 1e6 : 0.0, r.syscalls,
                                r.blocks);
+            text += std::format("  {} thread(s), {} coeur(s){}\n", r.threads.size(), r.cores,
+                                r.parallel ? " en parallele" : "");
             if (compareWithNative) {
                 auto nat = x86::runNative(parsed.value());
                 if (!nat) {
