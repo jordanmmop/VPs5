@@ -1,4 +1,4 @@
-# Limitations actuelles (v0.5.0)
+# Limitations actuelles (v0.6.0)
 
 ## Ce que PS5 Virtual ne fait pas
 - **Aucun logiciel PS5 ne peut être exécuté.** Il n'y a ni chargeur d'exécutables PS5, ni système
@@ -7,6 +7,9 @@
   en VEX, atomiques, FS/GS), en mode utilisateur 64 bits, pour les programmes de test du projet, sur 1 à 8
   cœurs invités. Toute autre instruction est refusée explicitement. Voir [x86-interpreter.md](x86-interpreter.md)
   et [x86-system.md](x86-system.md).
+- La **recompilation dynamique** (v0.6, active par défaut sur un hôte x86-64) ne traduit que les instructions
+  entières et atomiques ; elle n'a été validée que sur les programmes et les formes d'instructions du projet,
+  et seulement sous Linux. Voir [x86-performance.md](x86-performance.md).
 - La couche système (ABI de test v2 : mémoire, horloge, TLS, threads, futex) est une convention inventée pour
   le projet, sans signaux, fichiers ni réseau.
 - Le chargeur ELF64 accepte uniquement des exécutables x86-64 non chiffrés, liés statiquement ou PIE sans
@@ -22,7 +25,8 @@
 | Vérification | Résultat |
 |---|---|
 | Compilation Linux GCC 13.3 (Debug et Release, `-Wall -Wextra -Wconversion…`, 0 avertissement) | faite |
-| 194 tests CTest (unitaires, intégration, homebrew, CLI) sous Linux, Debug et Release | **tous réussis** |
+| 198 tests CTest (unitaires, intégration, homebrew, CLI) sous Linux, Debug et Release | **tous réussis** |
+| Recompilation dynamique contre interpréteur seul : 14 programmes × statique/PIE × 2 configurations (sortie, instructions, registres, empreinte mémoire) ; 187 formes traduites comparées au processeur hôte ; 960 exécutions parallèles ; contre-épreuves (défauts injectés détectés) | **identiques** (Linux) ; repli sans mappage double également testé |
 | Threads x86-64 multi-cœurs : sorties exactes sur 1 à 8 cœurs, parallèle et séquentiel ; 300 exécutions parallèles ; contre-épreuve d'atomicité | **réussis** |
 | Interpréteur x86-64 : 8 programmes de test + benchmark, sorties exactes ; 333 formes d'instructions comparées au processeur hôte (6,66 M exécutions en campagne longue) | **identiques** |
 | Exécution native des programmes de test (Linux) | faite ; chemin Windows (gestionnaire d'exceptions vectorisé) **compilé, non exécuté** |
@@ -42,10 +46,16 @@
   que les adresses sous 4 Gio, les programmes x86-64 sont chargés au-delà (PIE à `0x8_0000_0000`).
 - Chargeur ELF64 : seule la relocation `R_X86_64_RELATIVE` est appliquée ; pas de TLS, pas de liaison
   dynamique, pas de symboles. Le listing de l'interface est limité à 50 000 instructions.
-- Interpréteur x86-64 : 50 à 75 fois plus lent que l'exécution native (≈ 125 MIPS par cœur en Release) ;
-  propagation des NaN avec deux opérandes NaN non vérifiée.
-- Multi-cœur : accélération ×2,9 sur 3 à 4 cœurs pour du calcul, mais ralentissement (≈ ×2,6) pour une charge
-  dominée par la synchronisation ; ne pas configurer plus de cœurs invités que de threads hôtes.
+- Interpréteur x86-64 seul : 50 à 75 fois plus lent que l'exécution native (≈ 130 MIPS par cœur en Release) ;
+  propagation des NaN avec deux opérandes NaN non vérifiée. Avec la recompilation dynamique, `benchmark` est
+  encore 4,3 fois plus lent que le natif ; le code vectoriel, la division et les chaînes restent interprétés ;
+  `ret` et les sauts indirects repassent par la boucle de l'interpréteur.
+- Multi-cœur : accélération ×3,9 sur 4 cœurs pour du calcul (interpréteur seul), mais ralentissement pour une
+  charge dominée par la contention (comme sur le vrai processeur : voir [x86-performance.md](x86-performance.md)) ;
+  ne pas configurer plus de cœurs invités que de threads hôtes. Avec le code traduit, un programme très court
+  (`parallel` : 5 ms) n'accélère plus au-delà de 2 cœurs (coûts fixes).
+- Arrêt de tous les cœurs (carte mémoire, fin du processus) : pris en compte à la sortie du code traduit, donc
+  jusqu'à un quantum (20 000 instructions par défaut) plus tard.
 - L'exécution native de référence ne gère ni threads, ni futex, ni TLS (refus explicite).
 - Interpréteur simple (`switch`) : ~127 MIPS par cœur invité en Release sur le Xeon 2,1 GHz de
   développement, ~330 MIPS au total sur 4 cœurs (`ps5v-cli bench --cores 4`).

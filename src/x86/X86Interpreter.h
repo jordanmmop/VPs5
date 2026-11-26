@@ -19,6 +19,7 @@
 //   project's test programs; it is NOT the PS5 system-call interface).
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -27,6 +28,7 @@
 #include <vector>
 
 #include "emulator/memory/GuestMemory.h"
+#include "x86/X86Jit.h"
 
 namespace ps5v::x86 {
 
@@ -62,6 +64,7 @@ enum class StopReason : uint8_t {
     Unsupported,       // valid instruction outside the implemented subset
     InstructionLimit,  // instruction budget exhausted
     Paused,            // the syscall handler asked to stop after the current syscall (system layer)
+    Interrupted,       // the interrupt flag was raised (checked between basic blocks)
 };
 std::string_view toString(StopReason reason);
 
@@ -70,6 +73,13 @@ struct StopInfo {
     int64_t exitCode = 0;   // StopReason::Exited
     uint64_t address = 0;   // RIP of the instruction that stopped execution
     std::string message;    // explicit description (empty for Exited / InstructionLimit)
+};
+
+// Dynamic recompilation of basic blocks (v0.6, experimental, X86Jit.h).
+struct JitOptions {
+    bool enabled = false;
+    unsigned threshold = 2;               // a block is translated at its n-th execution
+    unsigned maxBlockInstructions = 64;   // 1..64 (1: one instruction per translated block, tests)
 };
 
 class X86Interpreter;
@@ -98,12 +108,22 @@ public:
     void requestExit(int64_t code);
     // Stops run() right after the current syscall (RIP after it) with StopReason::Paused.
     void requestPause();
+    // When *flag becomes true, run() stops at the next basic-block boundary
+    // (StopReason::Interrupted, precise state). nullptr = never.
+    void setInterruptFlag(const std::atomic<bool>* flag);
     [[noreturn]] void fail(std::string message);
 
     [[nodiscard]] uint64_t instructionsExecuted() const { return executed_; }
     [[nodiscard]] std::size_t cachedBlocks() const;
     // Discards decoded code (needed only if code memory or permissions change).
     void flushCodeCache();
+
+    // Turns dynamic recompilation on or off. False if it was asked for but is
+    // unavailable on this host (jit::unavailableReason()); the interpreter alone then runs.
+    // Translated code is not used while instruction tracing is on.
+    bool setJit(const JitOptions& options);
+    [[nodiscard]] bool jitEnabled() const;
+    [[nodiscard]] jit::Stats jitStats() const;
 
     // Keeps the addresses of the last `depth` executed instructions (0 = off).
     void setTraceDepth(std::size_t depth);

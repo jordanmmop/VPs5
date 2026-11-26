@@ -83,6 +83,13 @@ void printUsage() {
         "      --cores N        coeurs invites (1..8) : threads du programme repartis par quanta\n"
         "      --sequential     coeurs executes a tour de role sur un seul thread hote (deterministe)\n"
         "      --quantum N      instructions par coeur entre deux points d'ordonnancement (defaut 20000)\n"
+        "      --lockstep       mode parallele de la v0.5 (tours synchronises par barrieres), pour comparaison\n"
+        "      --profile        mesures de l'ordonnancement (tours, pauses, attentes, appels par type)\n"
+        "      --no-jit         interpreteur seul (la recompilation dynamique des blocs est active par defaut\n"
+        "                       quand l'hote est un x86-64)\n"
+        "      --jit-verify     execute deux fois en mode sequentiel (interpreteur seul, puis code traduit) et\n"
+        "                       compare tout : sortie, fin, instructions par coeur et par thread, registres,\n"
+        "                       empreinte de toute la memoire invitee\n"
         "      --native         execution native sur le processeur hote (SANS isolation : reservee aux\n"
         "                       programmes de test du projet ; syscall remplace par un piege)\n"
         "      --compare        interpreteur puis natif : sorties comparees et temps mesures\n"
@@ -471,11 +478,74 @@ int cmdX86Run(const Args& args) {
         sys.quantum = *n;
     }
     sys.parallel = !args.flag("--sequential");
+    sys.lockstep = args.flag("--lockstep");
+    sys.jit.enabled = !args.flag("--no-jit");
+    if (sys.jit.enabled && !x86::jit::unavailableReason().empty()) {
+        std::cerr << "x86run : recompilation dynamique indisponible : " << x86::jit::unavailableReason()
+                  << " (interpreteur seul)\n";
+    }
     const host::EmulationThreadPolicy policy;
     sys.workerThreadSetup = [policy](unsigned core) { return host::tuneEmulationThread(core, policy); };
     if (sys.parallel && sys.cores > 1) host::tuneEmulationThread(0, policy);
     if (!quiet) {
         sys.onOutput = [](std::string_view text) { std::cout << text << std::flush; };
+    }
+    if (args.flag("--jit-verify")) {
+        if (const std::string why = x86::jit::unavailableReason(); !why.empty()) {
+            return std::cerr << "x86run : --jit-verify indisponible : " << why << '\n', kExitUsage;
+        }
+        x86::SystemConfig v = sys;
+        v.parallel = false;  // deterministic: both runs must agree to the instruction
+        v.hashMemory = true;
+        v.onOutput = {};
+        v.jit.enabled = false;
+        auto ra = x86::runSystem(parsed.value(), v);
+        v.jit.enabled = true;
+        auto rb = x86::runSystem(parsed.value(), v);
+        if (!ra || !rb) return std::cerr << "x86run : chargement refuse\n", kExitLoad;
+        const x86::SystemRunResult& a = ra.value();
+        const x86::SystemRunResult& b = rb.value();
+        if (!quiet) std::cout << a.output << std::flush;
+        std::vector<std::string> diffs;
+        auto check = [&diffs](bool same, std::string what) {
+            if (!same) diffs.push_back(std::move(what));
+        };
+        check(a.stop.reason == b.stop.reason && a.stop.exitCode == b.stop.exitCode && a.stop.address == b.stop.address &&
+                  a.stop.message == b.stop.message,
+              "fin du programme");
+        check(a.output == b.output, "sortie");
+        check(a.instructions == b.instructions && a.coreInstructions == b.coreInstructions, "instructions executees");
+        check(a.syscalls == b.syscalls && a.rounds == b.rounds, "appels systeme / quanta");
+        bool threadsSame = a.threads.size() == b.threads.size();
+        for (std::size_t i = 0; threadsSame && i < a.threads.size(); ++i) {
+            threadsSame = a.threads[i].instructions == b.threads[i].instructions && a.threads[i].state == b.threads[i].state &&
+                          a.threads[i].exitCode == b.threads[i].exitCode;
+        }
+        check(threadsSame, "threads (instructions, etat, code de sortie)");
+        bool regsSame = a.finalState.gpr == b.finalState.gpr && a.finalState.rip == b.finalState.rip &&
+                        ((a.finalState.rflags ^ b.finalState.rflags) & x86::flags::Status) == 0 &&
+                        a.finalState.fsBase == b.finalState.fsBase && a.finalState.mxcsr == b.finalState.mxcsr;
+        for (std::size_t i = 0; i < 16; ++i) regsSame = regsSame && a.finalState.ymm[i].bytes == b.finalState.ymm[i].bytes;
+        check(regsSame, "registres finaux");
+        check(a.memoryHash == b.memoryHash, "memoire invitee");
+        auto describe = [](const x86::StopInfo& st) {
+            return st.reason == x86::StopReason::Exited ? std::format("code {}", st.exitCode) : std::string(x86::toString(st.reason));
+        };
+        std::cout << std::format("\n                 {:>18} {:>18}\n", "interpreteur", "code traduit");
+        std::cout << std::format("  fin            {:>18} {:>18}\n", describe(a.stop), describe(b.stop));
+        std::cout << std::format("  instructions   {:>18} {:>18}\n", a.instructions, b.instructions);
+        std::cout << std::format("  temps          {:>16.4f} s {:>16.4f} s\n", a.seconds, b.seconds);
+        std::cout << std::format("  memoire        {:>18x} {:>18x}\n", a.memoryHash, b.memoryHash);
+        std::cout << std::format("  traduit        {:>18} {:>17.1f} %\n", "-",
+                                 b.instructions ? 100.0 * static_cast<double>(b.jit.executed) / static_cast<double>(b.instructions) : 0.0);
+        if (diffs.empty()) {
+            std::cout << "  resultat       IDENTIQUES (sortie, fin, instructions, threads, registres, memoire)\n";
+            return kExitOk;
+        }
+        std::string list;
+        for (const auto& d : diffs) list += (list.empty() ? "" : ", ") + d;
+        std::cout << "  resultat       DIFFERENTS : " << list << '\n';
+        return kExitMismatch;
     }
     auto run = x86::runSystem(parsed.value(), sys);
     if (!run) return std::cerr << "x86run : chargement refuse : " << run.error() << '\n', kExitLoad;
@@ -493,7 +563,38 @@ int cmdX86Run(const Args& args) {
                                  r.threads.size(), r.peakThreads, r.cores, r.parallel ? "en parallele" : "sequentiels",
                                  r.rounds, perCore);
     }
+    if (r.jitActive) {
+        const x86::jit::Stats& j = r.jit;
+        std::cerr << std::format(
+            "[jit] {} blocs traduits ({} instructions, {} Kio de code, {:.4f} s de traduction), {} refuses ; "
+            "{:.1f} % des instructions executees en code traduit, {} entrees, {} chainages, {} sorties sur defaut "
+            "de TLB\n",
+            j.blocks, j.instructions, j.codeBytes / 1024, j.compileSeconds, j.rejected,
+            r.instructions ? 100.0 * static_cast<double>(j.executed) / static_cast<double>(r.instructions) : 0.0,
+            j.entries, j.links, j.misses);
+    }
     if (r.peakMappedBytes) std::cerr << std::format("[x86] memoire reservee par map() : au plus {} octets\n", r.peakMappedBytes);
+    if (args.flag("--profile")) {
+        const x86::SystemProfile& p = r.profile;
+        std::cerr << std::format(
+            "[profil] {} tours, {} quanta executes (dont {} interrompus par un appel differe), {} creneaux de coeur "
+            "inoccupes, {} changements de thread\n"
+            "[profil] appels systeme : {} immediats, {} differes (traites entre deux quanta)\n"
+            "[profil] temps : {:.4f} s dans les tours, {:.4f} s entre les tours ; coeurs : {:.4f} s d'execution, "
+            "{:.4f} s d'attente (barrieres, inactivite, arrets globaux)\n"
+            "[profil] arrets globaux de tous les coeurs : {} ({:.4f} s)\n",
+            p.rounds, p.quanta, p.pausedQuanta, p.idleCoreQuanta, p.threadSwitches, p.immediateCalls, p.deferredCalls,
+            p.roundSeconds, p.coordinatorSeconds, p.coreBusySeconds, p.coreWaitSeconds, p.worldStops,
+            p.worldStopSeconds);
+        static constexpr const char* kNames[16] = {"exit", "putchar", "puts", "map", "unmap", "protect", "clock",
+                                                   "set_fs_base", "thread_create", "thread_exit", "thread_join",
+                                                   "futex_wait", "futex_wake", "yield", "thread_id", "core_count"};
+        std::string calls;
+        for (std::size_t i = 0; i < p.callsByNumber.size(); ++i) {
+            if (p.callsByNumber[i]) calls += std::format(" {}={}", kNames[i], p.callsByNumber[i]);
+        }
+        std::cerr << "[profil] appels par type :" << calls << '\n';
+    }
     switch (r.stop.reason) {
         case x86::StopReason::Exited:
             std::cerr << std::format("[x86] code de sortie : {}\n", r.stop.exitCode);

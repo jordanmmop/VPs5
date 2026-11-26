@@ -131,6 +131,9 @@ public:
 
     [[nodiscard]] std::vector<MemoryRegion> regions() const;
     [[nodiscard]] uint64_t mappedRamBytes() const { return mappedRamBytes_; }
+    // Incremented by every change of mappings or permissions: caches of
+    // translations (interpreter TLBs) compare it instead of flushing blindly.
+    [[nodiscard]] uint64_t generation() const { return generation_.load(std::memory_order_acquire); }
     [[nodiscard]] uint64_t faultCount() const { return faultCount_.load(std::memory_order_relaxed); }
 
 private:
@@ -189,6 +192,7 @@ private:
     std::vector<MemoryRegion> mmioRegions_;
     uint64_t mappedRamBytes_ = 0;
     std::atomic<uint64_t> faultCount_{0};
+    std::atomic<uint64_t> generation_{0};
     static thread_local MemoryFault lastFault_;
     std::mutex mmioMutex_;
     host::HostAllocationOptions hostOptions_;

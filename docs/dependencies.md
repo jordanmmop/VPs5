@@ -9,7 +9,7 @@ Politique : utiliser le paquet installé si CMake le trouve, sinon télécharger
 | SDL | 3.4.18 (archive officielle, SHA-256 `9c75cf16…34a3`) | manettes Xbox/DualSense/génériques, vibration, LED | FetchContent (statique) ou paquet `SDL3` | zlib |
 | GoogleTest | 1.17.0 (tag `v1.17.0`) | tests unitaires et d'intégration | FetchContent ou paquet `GTest` | BSD-3-Clause |
 | Vulkan-Headers | 1.4.335 (tag `v1.4.335`) | en-têtes Vulkan (le chargeur vient du pilote) | `find_package(Vulkan)` ou FetchContent | Apache-2.0 / MIT |
-| Zydis (+ Zycore) | 4.1.1 (tag `v4.1.1`, sous-module `dependencies/zycore`) | décodage et désassemblage x86-64 (encodeur désactivé) | FetchContent (statique) ou paquet `Zydis` | MIT |
+| Zydis (+ Zycore) | 4.1.1 (tag `v4.1.1`, sous-module `dependencies/zycore`) | décodage, désassemblage et (v0.6) encodeur, requis par la recompilation dynamique (un paquet Zydis système doit avoir été compilé avec l'encodeur ; non vérifié) | FetchContent (statique) ou paquet `Zydis` | MIT |
 | glslang (outil) | 15.x | régénérer le SPIR-V (`scripts/compile-shaders.*`) — **pas requis pour compiler** | Vulkan SDK / `glslang-tools` | BSD-3 / Apache-2.0 |
 
 Pourquoi ces choix :

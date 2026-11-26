@@ -71,7 +71,7 @@ if(PS5V_WITH_SDL3)
 endif()
 
 # ---------------------------------------------------------------------------
-# Zydis (x86-64 instruction decoder, MIT). Decoder + formatter only.
+# Zydis (x86-64 instruction decoder, MIT). Decoder, formatter and encoder (JIT).
 # ---------------------------------------------------------------------------
 set(PS5V_HAS_ZYDIS OFF)
 find_package(Zydis CONFIG QUIET)
@@ -86,7 +86,7 @@ elseif(PS5V_FETCH_DEPS)
     set(ZYDIS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(ZYDIS_BUILD_DOXYGEN OFF CACHE BOOL "" FORCE)
     set(ZYDIS_BUILD_SHARED_LIB OFF CACHE BOOL "" FORCE)
-    set(ZYDIS_FEATURE_ENCODER OFF CACHE BOOL "" FORCE)
+    set(ZYDIS_FEATURE_ENCODER ON CACHE BOOL "" FORCE)  # dynamic recompiler (v0.6)
     set(ZYAN_SYSTEM_ZYCORE OFF CACHE BOOL "" FORCE)
     FetchContent_Declare(zydis
         GIT_REPOSITORY https://github.com/zyantific/zydis.git

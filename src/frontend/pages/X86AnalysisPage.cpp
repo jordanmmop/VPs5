@@ -1,3 +1,4 @@
+#include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDir>
@@ -49,8 +50,9 @@ X86AnalysisPage::X86AnalysisPage(QWidget* parent) : QWidget(parent) {
     root->addWidget(makePageHeader(
         QStringLiteral("Analyse et exécution x86-64"),
         QStringLiteral("Programmes x86-64 non chiffrés : en-têtes, segments, chargement en mémoire invitée, "
-                       "désassemblage (%1) et exécution dans l'interpréteur (sous-ensemble d'instructions, ABI de "
-                       "test du projet — pas l'ABI de la PS5). Les fichiers chiffrés ou signés sont refusés.")
+                       "désassemblage (%1) et exécution par l'interpréteur et la recompilation dynamique des blocs "
+                       "fréquents (sous-ensemble d'instructions, ABI de test du projet — pas l'ABI de la PS5). Les "
+                       "fichiers chiffrés ou signés sont refusés.")
             .arg(QLatin1String(x86::decoderVersion())),
         this));
 
@@ -75,7 +77,7 @@ X86AnalysisPage::X86AnalysisPage(QWidget* parent) : QWidget(parent) {
     leftLayout->setContentsMargins(0, 0, 0, 0);
     summary_ = new QTextBrowser(left);
     auto* runBar = new QHBoxLayout;
-    run_ = new QPushButton(QStringLiteral("Exécuter (interpréteur)"), left);
+    run_ = new QPushButton(QStringLiteral("Exécuter"), left);
     run_->setObjectName(QStringLiteral("Primary"));
     compare_ = new QPushButton(QStringLiteral("Comparer avec l'exécution native"), left);
     const std::string nativeWhy = x86::nativeExecutionUnavailableReason();
@@ -90,7 +92,16 @@ X86AnalysisPage::X86AnalysisPage(QWidget* parent) : QWidget(parent) {
     cores_->setPrefix(QStringLiteral("Cœurs : "));
     cores_->setToolTip(QStringLiteral("Cœurs invités x86-64 : les threads du programme sont répartis sur autant de "
                                       "threads hôtes (couche système v0.5)."));
+    jit_ = new QCheckBox(QStringLiteral("Recompilation dynamique"), left);
+    const std::string jitWhy = x86::jit::unavailableReason();
+    jit_->setChecked(jitWhy.empty());
+    jit_->setEnabled(jitWhy.empty());
+    jit_->setToolTip(jitWhy.empty()
+                         ? QStringLiteral("Traduit les blocs d'instructions fréquents en code hôte (v0.6) ; décochée : "
+                                          "interpréteur seul. Mesures : docs/x86-performance.md.")
+                         : QString::fromStdString(jitWhy));
     runBar->addWidget(cores_);
+    runBar->addWidget(jit_);
     runBar->addWidget(run_);
     runBar->addWidget(compare_);
     runOutput_ = new QPlainTextEdit(left);
@@ -147,12 +158,14 @@ void X86AnalysisPage::execute(bool compareWithNative) {
     runOutput_->setPlainText(QStringLiteral("Exécution en cours…"));
     const std::string path = current_.toStdString();
     const unsigned cores = static_cast<unsigned>(cores_->value());
-    worker_ = std::thread([this, path, compareWithNative, cores] {
+    const bool jit = jit_->isChecked();
+    worker_ = std::thread([this, path, compareWithNative, cores, jit] {
         std::string text;
         auto parsed = loader::readElfFile(path);
         x86::SystemConfig cfg;
         cfg.cores = cores;
         cfg.parallel = cores > 1;
+        cfg.jit.enabled = jit;
         if (!parsed) {
             text = "Fichier refuse : " + parsed.error();
         } else if (auto run = x86::runSystem(parsed.value(), cfg); !run) {
@@ -163,11 +176,19 @@ void X86AnalysisPage::execute(bool compareWithNative) {
                 return st.reason == x86::StopReason::Exited ? std::format("termine, code de sortie {}", st.exitCode)
                                                             : std::string(x86::toString(st.reason)) + " : " + st.message;
             };
-            text = std::format("Interpreteur x86-64 : {}\n  {} instructions en {:.4f} s ({:.1f} MIPS), {} appels "
+            text = std::format("Emulation x86-64 ({}) : {}\n  {} instructions en {:.4f} s ({:.1f} MIPS), {} appels "
                                "systeme, {} blocs decodes\n",
-                               fin(r.stop), r.instructions, r.seconds,
+                               r.jitActive ? "interpreteur et blocs traduits" : "interpreteur seul", fin(r.stop),
+                               r.instructions, r.seconds,
                                r.seconds > 0 ? static_cast<double>(r.instructions) / r.seconds / 1e6 : 0.0, r.syscalls,
                                r.blocks);
+            if (r.jitActive) {
+                text += std::format("  {} blocs traduits, {:.1f} % des instructions executees en code traduit\n",
+                                    r.jit.blocks,
+                                    r.instructions ? 100.0 * static_cast<double>(r.jit.executed) /
+                                                         static_cast<double>(r.instructions)
+                                                   : 0.0);
+            }
             text += std::format("  {} thread(s), {} coeur(s){}\n", r.threads.size(), r.cores,
                                 r.parallel ? " en parallele" : "");
             if (compareWithNative) {
@@ -181,13 +202,13 @@ void X86AnalysisPage::execute(bool compareWithNative) {
                     text += std::format("Execution native : {}\n  {:.4f} s ({} syscall remplaces par un piege)\n",
                                         fin(n.stop), n.seconds, n.patchedSyscalls);
                     if (n.seconds > 0 && r.seconds > 0) {
-                        text += std::format("  l'interpreteur est {:.1f} fois plus lent\n", r.seconds / n.seconds);
+                        text += std::format("  l'emulation est {:.1f} fois plus lente\n", r.seconds / n.seconds);
                     }
                     text += same ? "Resultats IDENTIQUES (sortie et fin du programme)\n"
                                  : "Resultats DIFFERENTS\n--- sortie native ---\n" + n.output + "\n";
                 }
             }
-            text += "--- sortie du programme (interpreteur) ---\n" + r.output;
+            text += "--- sortie du programme (emulation) ---\n" + r.output;
         }
         QMetaObject::invokeMethod(
             this,

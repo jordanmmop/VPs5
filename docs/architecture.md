@@ -1,4 +1,4 @@
-# Architecture de PS5 Virtual (v0.5.0)
+# Architecture de PS5 Virtual (v0.6.0)
 
 ## 1. Analyse de l'environnement (étape 1)
 
@@ -77,7 +77,13 @@ l'ABI de test ; `x86/NativeRunner` exécute les mêmes programmes sur le process
 piège traité par l'hôte) comme référence et pour les mesures ([x86-interpreter.md](x86-interpreter.md)).
 `x86/X86System` (v0.5) ajoute la couche système minimale : M threads invités sur N cœurs exécutés par
 quanta avec `emu::QuantumRunner` (le moteur SMP de la machine PVX-1, extrait et partagé), appels « noyau »
-traités entre deux quanta, TLS ELF, mémoire dynamique ([x86-system.md](x86-system.md)).
+traités entre deux quanta, TLS ELF, mémoire dynamique ([x86-system.md](x86-system.md)). En v0.6, le mode
+parallèle par défaut laisse les cœurs tourner librement (synchronisation traitée par le cœur appelant sous
+un verrou noyau, arrêt de tous les cœurs seulement pour la carte mémoire), et `x86/X86Jit` ré-encode les
+blocs fréquents en code hôte : registres invités dans les registres hôtes de même numéro, TLB logicielle
+par cœur intégrée au code, blocs chaînés, budget d'instructions décompté à chaque entrée de bloc, code écrit
+par une seconde vue de la mémoire (W^X). L'interpréteur reste l'exécutant de référence : il exécute tout ce
+qui n'est pas traduit, chaque défaut de TLB et chaque faute ([x86-performance.md](x86-performance.md)).
 
 ### Temps et événements (`emulator/scheduler`, `system/Machine`)
 L'horloge de référence est le compteur de cycles invité. `Machine::run(n)` exécute le CPU jusqu'au

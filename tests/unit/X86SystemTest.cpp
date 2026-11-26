@@ -2,6 +2,8 @@
 
 #include <atomic>
 #include <filesystem>
+#include <format>
+#include <set>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -27,11 +29,14 @@ loader::ElfImage load(const std::string& name) {
     return r ? std::move(r).value() : loader::ElfImage{};
 }
 
-SystemRunResult runOk(const std::string& name, unsigned cores, bool parallel, uint64_t quantum = 20000) {
+SystemRunResult runOk(const std::string& name, unsigned cores, bool parallel, uint64_t quantum = 20000,
+                      bool lockstep = false, bool jit = true) {
     SystemConfig cfg;
     cfg.cores = cores;
     cfg.parallel = parallel;
     cfg.quantum = quantum;
+    cfg.lockstep = lockstep;
+    cfg.jit.enabled = jit;
     auto r = runSystem(load(name), cfg);
     EXPECT_TRUE(r) << name << " : " << (r ? "" : r.error());
     return r ? std::move(r).value() : SystemRunResult{};
@@ -62,8 +67,13 @@ struct Configuration {
     unsigned cores;
     bool parallel;
     uint64_t quantum;
+    bool lockstep = false;  // parallel only: v0.5 lock-step rounds instead of free-running cores
+    bool jit = true;        // translated code (default); false: interpreter alone
 };
-const Configuration kConfigurations[] = {{1, false, 20000}, {4, false, 997}, {2, true, 20000}, {4, true, 100}, {8, true, 5000}};
+const Configuration kConfigurations[] = {
+    {1, false, 20000},         {4, false, 997},           {2, true, 20000},         {4, true, 100},
+    {8, true, 5000},           {2, true, 20000, true},    {4, true, 997, true},     {1, false, 20000, false, false},
+    {4, true, 100, false, false}, {4, true, 997, true, false}};
 
 }  // namespace
 
@@ -74,11 +84,12 @@ TEST(X86SystemTest, ProgramsGiveTheExactOutputOnEveryConfiguration) {
                 // The heavy measurement program: parallel configurations only (test duration).
                 if (std::string(e.program) == "parallel" && (!c.parallel || c.cores < 4)) continue;
                 const std::string name = std::string(e.program) + "-" + kind;
-                const SystemRunResult r = runOk(name, c.cores, c.parallel, c.quantum);
+                const SystemRunResult r = runOk(name, c.cores, c.parallel, c.quantum, c.lockstep, c.jit);
                 EXPECT_EQ(r.stop.reason, StopReason::Exited)
                     << name << " (" << c.cores << " coeurs) : " << r.stop.message;
                 EXPECT_EQ(r.stop.exitCode, 0) << name;
-                EXPECT_EQ(r.output, e.output) << name << " (" << c.cores << " coeurs, parallele " << c.parallel << ")";
+                EXPECT_EQ(r.output, e.output) << name << " (" << c.cores << " coeurs, parallele " << c.parallel
+                                              << ", lockstep " << c.lockstep << ", jit " << c.jit << ")";
             }
         }
     }
@@ -95,7 +106,9 @@ TEST(X86SystemTest, SequentialModeIsDeterministic) {
 }
 
 TEST(X86SystemTest, ThreadsAreSpreadOverTheCores) {
-    const SystemRunResult r = runOk("parallel-static", 4, true);
+    // Interpreter alone: with translated code the program lasts ~5 ms and the
+    // share of each core then depends on the host scheduler (loaded test machine).
+    const SystemRunResult r = runOk("parallel-static", 4, true, 20000, false, false);
     ASSERT_EQ(r.coreInstructions.size(), 4U);
     for (uint64_t n : r.coreInstructions) EXPECT_GT(n, r.instructions / 8) << "every core did a real share";
     EXPECT_TRUE(r.parallel);
@@ -111,43 +124,82 @@ TEST(X86SystemTest, ThreadLocalStorageIsSetUpFromTheElf) {
     EXPECT_FALSE(runOk("hello-static", 1, false).tls);
 }
 
+// Sequential, lock-step parallel and free-running parallel modes.
+struct Mode {
+    const char* name;
+    bool parallel;
+    bool lockstep;
+};
+const Mode kModes[] = {{"sequentiel", false, false}, {"lockstep", true, true}, {"libre", true, false}};
+
 TEST(X86SystemTest, DeadlockIsDetectedAndExplained) {
-    const SystemRunResult r = runOk("deadlock-static", 2, true);
-    EXPECT_EQ(r.stop.reason, StopReason::Fault);
-    EXPECT_NE(r.stop.message.find("interblocage"), std::string::npos) << r.stop.message;
-    EXPECT_NE(r.stop.message.find("le thread 1 attend la fin du thread 2"), std::string::npos) << r.stop.message;
-    EXPECT_NE(r.stop.message.find("le thread 2 attend le futex"), std::string::npos) << r.stop.message;
-    EXPECT_EQ(r.output, "attente du thread\n");
+    for (const Mode& m : kModes) {
+        const SystemRunResult r = runOk("deadlock-static", 2, m.parallel, 20000, m.lockstep);
+        EXPECT_EQ(r.stop.reason, StopReason::Fault) << m.name;
+        EXPECT_NE(r.stop.message.find("interblocage"), std::string::npos) << m.name << " : " << r.stop.message;
+        EXPECT_NE(r.stop.message.find("le thread 1 attend la fin du thread 2"), std::string::npos) << r.stop.message;
+        EXPECT_NE(r.stop.message.find("le thread 2 attend le futex"), std::string::npos) << r.stop.message;
+        EXPECT_EQ(r.output, "attente du thread\n") << m.name;
+    }
 }
 
 TEST(X86SystemTest, AFaultInASecondaryThreadStopsTheProcess) {
-    const SystemRunResult r = runOk("threadfault-pie", 4, true);
-    EXPECT_EQ(r.stop.reason, StopReason::Fault);
-    EXPECT_EQ(r.stopThread, 2U);
-    EXPECT_EQ(r.stop.message.rfind("thread 2 : ", 0), 0U) << r.stop.message;
-    EXPECT_NE(r.stop.message.find("a 0x00000020"), std::string::npos) << r.stop.message;
-    EXPECT_EQ(r.threads[1].state, "a provoque l'arret");
+    for (const Mode& m : kModes) {
+        const SystemRunResult r = runOk("threadfault-pie", 4, m.parallel, 20000, m.lockstep);
+        EXPECT_EQ(r.stop.reason, StopReason::Fault) << m.name;
+        EXPECT_EQ(r.stopThread, 2U) << m.name;
+        EXPECT_EQ(r.stop.message.rfind("thread 2 : ", 0), 0U) << m.name << " : " << r.stop.message;
+        EXPECT_NE(r.stop.message.find("a 0x00000020"), std::string::npos) << r.stop.message;
+        ASSERT_GE(r.threads.size(), 2U);
+        EXPECT_EQ(r.threads[1].state, "a provoque l'arret") << m.name;
+    }
 }
 
 TEST(X86SystemTest, EveryErrorPathOfTheAbiReturnsItsCode) {
-    const SystemRunResult r = runOk("syscalls-static", 2, true);
-    EXPECT_EQ(r.output,
-              "thread_id : 1\ncore_count >= 1 : 1\njoin de soi-meme : 35\njoin d'un thread inexistant : 3\n"
-              "futex_wait non aligne : 14\nfutex_wait valeur differente : 11\nfutex_wake sans attente : 0\n"
-              "set_fs_base hors espace : 22\nprotect hors region : 22\nmap droits invalides : 22\n"
-              "join d'un thread : 42\nsecond join du meme thread : 42\nappel inconnu :\n");
-    EXPECT_EQ(r.stop.reason, StopReason::Fault);
-    EXPECT_NE(r.stop.message.find("appel systeme 99 inconnu"), std::string::npos) << r.stop.message;
+    for (const Mode& m : kModes) {
+        const SystemRunResult r = runOk("syscalls-static", 2, m.parallel, 20000, m.lockstep);
+        EXPECT_EQ(r.output,
+                  "thread_id : 1\ncore_count >= 1 : 1\njoin de soi-meme : 35\njoin d'un thread inexistant : 3\n"
+                  "futex_wait non aligne : 14\nfutex_wait valeur differente : 11\nfutex_wake sans attente : 0\n"
+                  "set_fs_base hors espace : 22\nprotect hors region : 22\nmap droits invalides : 22\n"
+                  "join d'un thread : 42\nsecond join du meme thread : 42\nappel inconnu :\n")
+            << m.name;
+        EXPECT_EQ(r.stop.reason, StopReason::Fault) << m.name;
+        EXPECT_NE(r.stop.message.find("appel systeme 99 inconnu"), std::string::npos) << r.stop.message;
+    }
 }
 
 TEST(X86SystemTest, InstructionBudgetIsExactWithSeveralCores) {
-    SystemConfig cfg;
-    cfg.cores = 4;
-    cfg.maxInstructions = 123457;
-    auto r = runSystem(load("parallel-pie"), cfg);
-    ASSERT_TRUE(r);
-    EXPECT_EQ(r.value().stop.reason, StopReason::InstructionLimit);
-    EXPECT_EQ(r.value().instructions, 123457U);
+    for (const Mode& m : kModes) {
+        SystemConfig cfg;
+        cfg.cores = 4;
+        cfg.parallel = m.parallel;
+        cfg.lockstep = m.lockstep;
+        cfg.maxInstructions = 123457;
+        auto r = runSystem(load("parallel-pie"), cfg);
+        ASSERT_TRUE(r) << m.name;
+        EXPECT_EQ(r.value().stop.reason, StopReason::InstructionLimit) << m.name;
+        EXPECT_EQ(r.value().instructions, 123457U) << m.name;
+    }
+}
+
+// The profile accounts for what each mode really did (docs/x86-performance.md).
+TEST(X86SystemTest, ProfileDescribesTheSchedulingOfEachMode) {
+    const SystemRunResult lock = runOk("threads-static", 4, true, 20000, true);
+    EXPECT_GT(lock.profile.rounds, 0U);
+    EXPECT_GT(lock.profile.deferredCalls, 0U) << "lock-step: shared-state calls are handled between rounds";
+    EXPECT_EQ(lock.profile.worldStops, 0U);
+
+    const SystemRunResult free = runOk("threads-static", 4, true);
+    EXPECT_EQ(free.profile.rounds, 0U) << "free-running cores have no rounds";
+    EXPECT_EQ(free.profile.callsByNumber[sys::ThreadCreate], 8U);
+    // Every core is stopped for thread creation (memory map change), not for futex calls.
+    EXPECT_EQ(free.profile.worldStops, 8U);
+    EXPECT_EQ(free.profile.deferredCalls, free.profile.worldStops);
+    uint64_t calls = 0;
+    for (uint64_t n : free.profile.callsByNumber) calls += n;
+    EXPECT_EQ(calls, free.syscalls);
+    EXPECT_EQ(free.profile.immediateCalls + free.profile.deferredCalls, free.syscalls);
 }
 
 TEST(X86SystemTest, InvalidConfigurationsAreRefused) {
@@ -199,6 +251,99 @@ TEST(QuantumRunnerTest, EveryCoreRunsExactlyOncePerRound) {
             EXPECT_NE(ids[1], ids[2]);
         } else {
             EXPECT_EQ(ids[4], std::this_thread::get_id());
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Dynamic recompilation (v0.6): translated code against the interpreter alone,
+// in the deterministic sequential mode. Everything must be identical to the
+// instruction: output, end, instruction counts (per core and per thread),
+// scheduling rounds, final registers and a hash of the whole guest memory.
+// ---------------------------------------------------------------------------
+TEST(X86JitTest, TranslatedCodeGivesExactlyTheInterpreterResults) {
+    if (const std::string why = jit::unavailableReason(); !why.empty()) GTEST_SKIP() << why;
+    struct Case {
+        const char* program;
+        uint64_t maxInstructions;
+    };
+    const Case cases[] = {{"hello", 0},    {"fibonacci", 0}, {"relocations", 0}, {"fault", 0},   {"simd", 0},
+                          {"heap", 0},     {"tls", 0},       {"threads", 0},     {"syscalls", 0}, {"deadlock", 0},
+                          {"threadfault", 0}, {"spin", 1'234'567}, {"benchmark", 0}, {"parallel", 0}};
+    // Programs whose blocks run often enough to be translated (simd: vector
+    // code, left to the interpreter; the others run most blocks only once).
+    const std::set<std::string> translatedAtThreshold2 = {"fibonacci", "heap", "tls",       "threads",
+                                                          "syscalls",  "spin", "benchmark", "parallel"};
+    for (const Case& c : cases) {
+        for (const char* kind : {"static", "pie"}) {
+            const std::string name = std::string(c.program) + "-" + kind;
+            const loader::ElfImage image = load(name);
+            // 1 core: blocks translated at their 2nd execution; 4 cores: at the
+            // first one (fault paths of short programs through translated code too).
+            for (const auto& [cores, quantum] : {std::pair<unsigned, uint64_t>{1, 20000}, {4, 997}}) {
+                SystemConfig cfg;
+                cfg.cores = cores;
+                cfg.parallel = false;
+                cfg.quantum = quantum;
+                cfg.hashMemory = true;
+                if (c.maxInstructions) cfg.maxInstructions = c.maxInstructions;
+                cfg.jit.enabled = false;
+                auto ra = runSystem(image, cfg);
+                cfg.jit.enabled = true;
+                cfg.jit.threshold = cores == 1 ? 2 : 1;
+                auto rb = runSystem(image, cfg);
+                ASSERT_TRUE(ra && rb) << name;
+                const SystemRunResult& a = ra.value();
+                const SystemRunResult& b = rb.value();
+                const std::string where = std::format("{} ({} coeur(s), quantum {})", name, cores, quantum);
+                EXPECT_TRUE(b.jitActive) << where;
+                EXPECT_EQ(a.stop.reason, b.stop.reason) << where;
+                EXPECT_EQ(a.stop.exitCode, b.stop.exitCode) << where;
+                EXPECT_EQ(a.stop.address, b.stop.address) << where;
+                EXPECT_EQ(a.stop.message, b.stop.message) << where;
+                EXPECT_EQ(a.output, b.output) << where;
+                EXPECT_EQ(a.instructions, b.instructions) << where;
+                EXPECT_EQ(a.syscalls, b.syscalls) << where;
+                EXPECT_EQ(a.rounds, b.rounds) << where;
+                EXPECT_EQ(a.coreInstructions, b.coreInstructions) << where;
+                ASSERT_EQ(a.threads.size(), b.threads.size()) << where;
+                for (std::size_t i = 0; i < a.threads.size(); ++i) {
+                    EXPECT_EQ(a.threads[i].instructions, b.threads[i].instructions) << where << " thread " << i + 1;
+                    EXPECT_EQ(a.threads[i].state, b.threads[i].state) << where;
+                    EXPECT_EQ(a.threads[i].exitCode, b.threads[i].exitCode) << where;
+                }
+                EXPECT_EQ(a.finalState.gpr, b.finalState.gpr) << where;
+                EXPECT_EQ(a.finalState.rip, b.finalState.rip) << where;
+                EXPECT_EQ(a.finalState.rflags & flags::Status, b.finalState.rflags & flags::Status) << where;
+                EXPECT_EQ(a.finalState.fsBase, b.finalState.fsBase) << where;
+                for (std::size_t i = 0; i < 16; ++i) EXPECT_EQ(a.finalState.ymm[i].bytes, b.finalState.ymm[i].bytes) << where;
+                EXPECT_EQ(a.memoryHash, b.memoryHash) << where;
+                EXPECT_EQ(a.jit.executed, 0U);
+                if (translatedAtThreshold2.contains(c.program) || (cfg.jit.threshold == 1 && c.program != std::string("simd"))) {
+                    EXPECT_GT(b.jit.executed, 0U) << where << " : aucune instruction en code traduit";
+                }
+            }
+        }
+    }
+}
+
+// Free-running cores with translated code: same outputs as the reference.
+TEST(X86JitTest, ParallelProgramsGiveTheExactOutputWithTranslatedCode) {
+    if (const std::string why = jit::unavailableReason(); !why.empty()) GTEST_SKIP() << why;
+    for (const Expected& e : kPrograms) {
+        for (const Mode& m : {kModes[1], kModes[2]}) {
+            SystemConfig cfg;
+            cfg.cores = 4;
+            cfg.parallel = m.parallel;
+            cfg.lockstep = m.lockstep;
+            cfg.quantum = 997;
+            cfg.jit.enabled = true;
+            const std::string name = std::string(e.program) + "-pie";
+            auto r = runSystem(load(name), cfg);
+            ASSERT_TRUE(r) << name;
+            EXPECT_EQ(r.value().stop.reason, StopReason::Exited) << name << " " << m.name << " : " << r.value().stop.message;
+            EXPECT_EQ(r.value().output, e.output) << name << " " << m.name;
+            EXPECT_GT(r.value().jit.executed, 0U) << name;
         }
     }
 }

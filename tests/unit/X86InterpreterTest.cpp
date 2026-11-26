@@ -520,17 +520,23 @@ std::string hexBytes(const uint8_t* p, std::size_t n) {
 
 }  // namespace
 
-TEST(X86DifferentialTest, EveryInstructionOfTheSubsetMatchesTheHostCpu) {
-    if (const std::string why = nativeExecutionUnavailableReason(); !why.empty()) GTEST_SKIP() << why;
+// Every case on the host CPU and in the emulator: the interpreter alone, or
+// with the dynamic recompiler translating each instruction as its own block
+// (translated = true; instructions it does not translate stay interpreted).
+void differentialCampaign(bool translated) {
     // PS5V_DIFF_ITERATIONS=N for a longer campaign (default 300 inputs per instruction).
     int kIterations = 300;
     if (const char* env = std::getenv("PS5V_DIFF_ITERATIONS")) kIterations = std::max(1, std::atoi(env));
-    std::size_t compared = 0, failedCases = 0;
+    std::size_t compared = 0, failedCases = 0, translatedCases = 0;
+    uint64_t translatedRuns = 0;
     for (const DiffCase& c : kDiffCases) {
         ExecutableBuffer native(nativeHarness(c));
         ASSERT_TRUE(native.valid());
         const auto call = reinterpret_cast<void (*)(RegFile*)>(native.data());
         TinyGuest g(std::vector<uint8_t>(c.bytes.begin(), c.bytes.begin() + c.length));
+        if (translated) {
+            ASSERT_TRUE(g.cpu.setJit(JitOptions{true, 1, 1}));
+        }
         Rng rng{0x2545F4914F6CDD1DULL ^ (static_cast<uint64_t>(c.length) << 32) ^ std::hash<std::string>{}(c.text)};
         int mismatches = 0;
         for (int it = 0; it < kIterations && mismatches == 0; ++it) {
@@ -593,11 +599,33 @@ TEST(X86DifferentialTest, EveryInstructionOfTheSubsetMatchesTheHostCpu) {
             ++compared;
         }
         if (mismatches) ++failedCases;
+        if (translated && g.cpu.jitStats().executed > 0) {
+            ++translatedCases;
+            translatedRuns += g.cpu.jitStats().executed;
+        }
     }
     EXPECT_EQ(failedCases, 0U);
     std::cout << std::format("[ x86 ] {} instructions x {} entrees aleatoires comparees au processeur hote ({} executions)\n",
                              std::size(kDiffCases), kIterations, compared);
+    if (translated) {
+        std::cout << std::format("[ x86 ] code traduit : {} cas sur {} executes par le recompilateur ({} executions), "
+                                 "les autres laisses a l'interpreteur\n",
+                                 translatedCases, std::size(kDiffCases), translatedRuns);
+        EXPECT_GT(translatedCases, std::size(kDiffCases) / 4) << "the recompiler must really be exercised";
+    }
 }
+
+TEST(X86DifferentialTest, EveryInstructionOfTheSubsetMatchesTheHostCpu) {
+    if (const std::string why = nativeExecutionUnavailableReason(); !why.empty()) GTEST_SKIP() << why;
+    differentialCampaign(false);
+}
+
+TEST(X86DifferentialTest, TranslatedInstructionsMatchTheHostCpu) {
+    if (const std::string why = nativeExecutionUnavailableReason(); !why.empty()) GTEST_SKIP() << why;
+    if (const std::string why = jit::unavailableReason(); !why.empty()) GTEST_SKIP() << why;
+    differentialCampaign(true);
+}
+
 
 TEST(X86DifferentialTest, EveryCaseDecodesToTheExpectedInstruction) {
     // Guards the generated table: Zydis must read the same instruction as llvm-mc wrote.

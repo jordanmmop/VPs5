@@ -24,6 +24,7 @@ std::string_view toString(StopReason reason) {
         case StopReason::Unsupported: return "instruction non prise en charge";
         case StopReason::InstructionLimit: return "budget d'instructions epuise";
         case StopReason::Paused: return "en pause (appel systeme)";
+        case StopReason::Interrupted: return "interrompu";
     }
     return "?";
 }
@@ -76,6 +77,10 @@ struct Block {
     std::array<const Block*, 2> next{nullptr, nullptr};
     uint8_t nextVictim = 0;
     bool cached = false;
+    // Dynamic recompilation (X86Jit.h): translated prefix of the block.
+    const jit::Block* jit = nullptr;
+    uint32_t hits = 0;
+    bool jitTried = false;
 };
 
 // A guest-visible stop raised while executing an instruction.
@@ -403,6 +408,10 @@ struct X86Interpreter::Engine {
     Block scratch;  // block from writable code pages (never cached)
     bool exitRequested = false;
     bool pauseRequested = false;
+    const std::atomic<bool>* interrupt = nullptr;
+    std::unique_ptr<jit::Engine> jitEngine;  // null: interpreter only
+    unsigned jitThreshold = 2;
+    unsigned jitMaxBlock = 64;
     int64_t exitCode = 0;
     std::vector<uint64_t> trace;
     std::size_t traceDepth = 0;
@@ -417,7 +426,11 @@ struct X86Interpreter::Engine {
     };
     static constexpr std::size_t kTlbSize = 256;
     std::array<TlbEntry, kTlbSize> tlb{};
-    void flushTlb() { tlb.fill(TlbEntry{}); }
+    uint64_t tlbGeneration = ~0ULL;  // GuestMemory::generation() the TLB was filled under
+    void flushTlb() {
+        tlb.fill(TlbEntry{});
+        tlbGeneration = ~0ULL;
+    }
     uint8_t* hostAccess(uint64_t a, unsigned size, uint8_t need) {
         const uint64_t page = a >> emu::GuestMemory::kPageBits;
         const uint64_t offset = a & (emu::GuestMemory::kPageSize - 1);
@@ -1276,6 +1289,31 @@ struct X86Interpreter::Engine {
             default: unsupported("taille d'operation verrouillee");
         }
     }
+    // Single hardware read-modify-write (lock xadd / lock and ... / xchg on the host):
+    // no compare-and-swap retry storm under contention (measured, see docs/x86-performance.md).
+    enum class FetchOp : uint8_t { Add, And, Or, Xor, Exchange };
+    template <typename T>
+    static uint64_t fetchOp(uint8_t* h, FetchOp op, uint64_t value) {
+        std::atomic_ref<T> ref(*reinterpret_cast<T*>(h));
+        const T v = static_cast<T>(value);
+        switch (op) {
+            case FetchOp::Add: return ref.fetch_add(v);
+            case FetchOp::And: return ref.fetch_and(v);
+            case FetchOp::Or: return ref.fetch_or(v);
+            case FetchOp::Xor: return ref.fetch_xor(v);
+            default: return ref.exchange(v);
+        }
+    }
+    uint64_t atomicFetch(const Operand& d, FetchOp op, uint64_t value) {
+        uint8_t* h = lockedTarget(d);
+        switch (d.size) {
+            case 1: return fetchOp<uint8_t>(h, op, value);
+            case 2: return fetchOp<uint16_t>(h, op, value);
+            case 4: return fetchOp<uint32_t>(h, op, value);
+            case 8: return fetchOp<uint64_t>(h, op, value);
+            default: unsupported("taille d'operation verrouillee");
+        }
+    }
     template <typename T>
     static uint64_t casOnce(uint8_t* h, uint64_t expected, uint64_t desired) {
         std::atomic_ref<T> ref(*reinterpret_cast<T*>(h));
@@ -1291,20 +1329,29 @@ struct X86Interpreter::Engine {
         const uint64_t carry = (s.rflags & flags::CF) ? 1 : 0;
         AluResult r{};
         switch (in.mnemonic) {
-            case ZYDIS_MNEMONIC_ADD: case ZYDIS_MNEMONIC_ADC: case ZYDIS_MNEMONIC_SUB: case ZYDIS_MNEMONIC_SBB:
+            case ZYDIS_MNEMONIC_ADD: case ZYDIS_MNEMONIC_SUB: {
+                const uint64_t b = get(in.op[1]) & m;
+                const bool isAdd = in.mnemonic == ZYDIS_MNEMONIC_ADD;
+                const uint64_t old = atomicFetch(d, FetchOp::Add, isAdd ? b : (0 - b) & m);
+                r = isAdd ? add(old, b, 0, size) : sub(old, b, 0, size);
+                setStatus(r.flags);
+                return;
+            }
             case ZYDIS_MNEMONIC_AND: case ZYDIS_MNEMONIC_OR: case ZYDIS_MNEMONIC_XOR: {
                 const uint64_t b = get(in.op[1]) & m;
-                const ZydisMnemonic op = in.mnemonic;
+                const FetchOp op = in.mnemonic == ZYDIS_MNEMONIC_AND  ? FetchOp::And
+                                   : in.mnemonic == ZYDIS_MNEMONIC_OR ? FetchOp::Or
+                                                                      : FetchOp::Xor;
+                const uint64_t old = atomicFetch(d, op, b);
+                const uint64_t v = op == FetchOp::And ? (old & b) : op == FetchOp::Or ? (old | b) : ((old ^ b) & m);
+                setStatus(szp(v, size));
+                return;
+            }
+            case ZYDIS_MNEMONIC_ADC: case ZYDIS_MNEMONIC_SBB: {  // need the carry: compare-and-swap loop
+                const uint64_t b = get(in.op[1]) & m;
+                const bool isAdc = in.mnemonic == ZYDIS_MNEMONIC_ADC;
                 atomicUpdate(d, [&](uint64_t a) {
-                    switch (op) {
-                        case ZYDIS_MNEMONIC_ADD: r = add(a, b, 0, size); break;
-                        case ZYDIS_MNEMONIC_ADC: r = add(a, b, carry, size); break;
-                        case ZYDIS_MNEMONIC_SUB: r = sub(a, b, 0, size); break;
-                        case ZYDIS_MNEMONIC_SBB: r = sub(a, b, carry, size); break;
-                        case ZYDIS_MNEMONIC_AND: r = {a & b, szp(a & b, size)}; break;
-                        case ZYDIS_MNEMONIC_OR: r = {a | b, szp(a | b, size)}; break;
-                        default: r = {(a ^ b) & m, szp(a ^ b, size)}; break;
-                    }
+                    r = isAdc ? add(a, b, carry, size) : sub(a, b, carry, size);
                     return r.value;
                 });
                 setStatus(r.flags);
@@ -1312,10 +1359,8 @@ struct X86Interpreter::Engine {
             }
             case ZYDIS_MNEMONIC_INC: case ZYDIS_MNEMONIC_DEC: {
                 const bool inc = in.mnemonic == ZYDIS_MNEMONIC_INC;
-                atomicUpdate(d, [&](uint64_t a) {
-                    r = inc ? add(a, 1, 0, size) : sub(a, 1, 0, size);
-                    return r.value;
-                });
+                const uint64_t old = atomicFetch(d, FetchOp::Add, inc ? 1 : m);  // m = -1 at this size
+                r = inc ? add(old, 1, 0, size) : sub(old, 1, 0, size);
                 setStatus((r.flags & ~flags::CF) | (s.rflags & flags::CF));
                 return;
             }
@@ -1329,7 +1374,7 @@ struct X86Interpreter::Engine {
             case ZYDIS_MNEMONIC_NOT: atomicUpdate(d, [&](uint64_t a) { return ~a & m; }); return;
             case ZYDIS_MNEMONIC_XADD: {
                 const uint64_t b = get(in.op[1]) & m;
-                const uint64_t old = atomicUpdate(d, [&](uint64_t a) { return (a + b) & m; });
+                const uint64_t old = atomicFetch(d, FetchOp::Add, b);
                 r = add(old, b, 0, size);
                 set(in.op[1], old);
                 setStatus(r.flags);
@@ -1340,7 +1385,7 @@ struct X86Interpreter::Engine {
                 const Operand& memOp = d.kind == OpKind::Mem ? d : in.op[1];
                 const Operand& regOp = d.kind == OpKind::Mem ? in.op[1] : d;
                 const uint64_t v = get(regOp) & maskOf(memOp.size);
-                const uint64_t old = atomicUpdate(memOp, [&](uint64_t) { return v; });
+                const uint64_t old = atomicFetch(memOp, FetchOp::Exchange, v);
                 set(regOp, old);
                 return;
             }
@@ -1611,16 +1656,47 @@ struct X86Interpreter::Engine {
         unsupported("instruction hors du sous-ensemble implemente");
     }
 
+    void compile(Block& b) {
+        b.jitTried = true;
+        const unsigned n = static_cast<unsigned>(std::min<std::size_t>(b.insns.size(), jitMaxBlock));
+        bool full = false;
+        b.jit = jitEngine->translate(b.insns.front().address, n, full);
+        if (full) {  // code cache full: start again from an empty cache
+            resetJit();
+            b.jitTried = true;
+            b.jit = jitEngine->translate(b.insns.front().address, n, full);
+        }
+    }
+    void resetJit() {
+        for (auto& [address, block] : cache) {
+            block.jit = nullptr;
+            block.jitTried = false;
+            block.hits = 0;
+        }
+        if (jitEngine) jitEngine->flush();
+    }
+
     StopInfo run(uint64_t maxInstructions) {
         StopInfo info;
         exitRequested = false;
         pauseRequested = false;
-        flushTlb();
+        // Flush only if mappings or permissions changed since the TLB was filled.
+        if (const uint64_t g = mem.generation(); g != tlbGeneration) {
+            tlb.fill(TlbEntry{});
+            tlbGeneration = g;
+        }
+        if (jitEngine) jitEngine->syncGeneration(tlbGeneration);
         uint64_t done = 0;
         const Insn* current = nullptr;
         try {
             const Block* b = nullptr;
             while (done < maxInstructions) {
+                if (interrupt && interrupt->load(std::memory_order_relaxed)) [[unlikely]] {
+                    info.reason = StopReason::Interrupted;
+                    info.address = s.rip;
+                    cpu.executed_ += done;
+                    return info;
+                }
                 current = nullptr;  // a fault in blockAt() is an instruction-fetch fault at s.rip
                 const Block* nb = nullptr;
                 if (b && b->cached) {  // chained successor?
@@ -1637,9 +1713,28 @@ struct X86Interpreter::Engine {
                     }
                 }
                 b = nb;
+                std::size_t first = 0;  // first instruction left to the interpreter
+                if (jitEngine && b->cached && traceDepth == 0) {
+                    Block& mb = const_cast<Block&>(*b);
+                    if (!mb.jitTried && ++mb.hits >= jitThreshold) compile(mb);
+                    // Entered only if the budget covers the whole translated prefix (exact counts).
+                    if (mb.jit && maxInstructions - done >= mb.jit->count) {
+                        const jit::ExitInfo ex = jitEngine->execute(*mb.jit, s, maxInstructions - done);
+                        done += ex.executed;
+                        if (ex.miss) jitEngine->fillTlb();
+                        // Left inside this block (TLB miss, untranslated instruction): the
+                        // interpreter goes on from there; otherwise dispatch on the new RIP.
+                        if (ex.block != mb.jit || ex.completed >= mb.insns.size() ||
+                            s.rip != mb.insns[ex.completed].address) {
+                            continue;
+                        }
+                        first = ex.completed;
+                    }
+                }
                 const std::size_t count = b->insns.size();
-                const bool whole = maxInstructions - done >= count && traceDepth == 0;
-                for (const Insn& in : b->insns) {
+                const bool whole = maxInstructions - done >= count - first && traceDepth == 0;
+                for (std::size_t k = first; k < count; ++k) {
+                    const Insn& in = b->insns[k];
                     if (!whole) {
                         if (done >= maxInstructions) break;
                         if (traceDepth) {
@@ -1699,6 +1794,8 @@ StopInfo X86Interpreter::run(uint64_t maxInstructions) {
 
 void X86Interpreter::requestPause() { engine_->pauseRequested = true; }
 
+void X86Interpreter::setInterruptFlag(const std::atomic<bool>* flag) { engine_->interrupt = flag; }
+
 void X86Interpreter::requestExit(int64_t code) {
     engine_->exitRequested = true;
     engine_->exitCode = code;
@@ -1710,7 +1807,30 @@ std::size_t X86Interpreter::cachedBlocks() const { return engine_->cache.size();
 void X86Interpreter::flushCodeCache() {
     engine_->cache.clear();
     engine_->flushTlb();
+    if (engine_->jitEngine) {
+        engine_->jitEngine->flush();
+        engine_->jitEngine->flushTlb();
+    }
 }
+
+bool X86Interpreter::setJit(const JitOptions& options) {
+    Engine& e = *engine_;
+    e.resetJit();
+    e.jitEngine.reset();
+    if (!options.enabled || !jit::unavailableReason().empty()) return !options.enabled;
+    e.jitEngine = std::make_unique<jit::Engine>(memory_);
+    if (!e.jitEngine->ready()) {
+        e.jitEngine.reset();
+        return false;
+    }
+    e.jitThreshold = std::max(1U, options.threshold);
+    e.jitMaxBlock = std::clamp(options.maxBlockInstructions, 1U, 64U);
+    return true;
+}
+
+bool X86Interpreter::jitEnabled() const { return engine_->jitEngine != nullptr; }
+
+jit::Stats X86Interpreter::jitStats() const { return engine_->jitEngine ? engine_->jitEngine->stats() : jit::Stats{}; }
 
 void X86Interpreter::setTraceDepth(std::size_t depth) {
     engine_->traceDepth = depth;

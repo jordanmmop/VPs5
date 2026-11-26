@@ -22,6 +22,7 @@ class QListWidget;
 class QLineEdit;
 class QComboBox;
 class QSpinBox;
+class QCheckBox;
 class QTextBrowser;
 class QVBoxLayout;
 
@@ -176,7 +177,8 @@ private:
 };
 
 // Plain ELF64 x86-64 programs: headers, segments, load map, disassembly
-// (Zydis), execution in the x86-64 interpreter and, on request, measured
+// (Zydis), execution in the x86-64 interpreter (with translated blocks by
+// default, v0.6) and, on request, measured
 // comparison with native execution (project test programs).
 class X86AnalysisPage final : public QWidget {
     Q_OBJECT
@@ -196,6 +198,7 @@ private:
     QPushButton* run_;
     QPushButton* compare_;
     QSpinBox* cores_;
+    QCheckBox* jit_;  // dynamic recompilation of basic blocks (v0.6)
     QPlainTextEdit* runOutput_;
     QString current_;
     std::thread worker_;

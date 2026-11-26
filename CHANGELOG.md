@@ -2,6 +2,48 @@
 
 Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable).
 
+## [0.6.0] — 2026-11-26 — performances de l'exécution x86-64, mesurées d'abord
+
+### Ajouté
+- **Recompilation dynamique des blocs** (`src/x86/X86Jit`, expérimentale, active par défaut sur un hôte
+  x86-64) : instructions entières et atomiques ré-encodées pour l'hôte avec l'encodeur Zydis (registres
+  invités dans les registres hôtes de même numéro, RSP invité dans le contexte), TLB logicielle par cœur dans
+  le code traduit (défaut → l'interpréteur exécute l'instruction), blocs chaînés par sauts directs, budget
+  d'instructions décompté à chaque entrée de bloc (comptes exacts), drapeaux sauvegardés et restaurés selon
+  leur vivacité, W^X par mappage double (`memfd` / section partagée) avec repli sur `mprotect`.
+  Vectoriel, division, chaînes et appels système restent interprétés.
+- **Cœurs libres** (nouveau mode parallèle par défaut) : synchronisation traitée immédiatement par le cœur
+  appelant sous un verrou noyau ; arrêt de tous les cœurs seulement pour `map`, `unmap`, `protect` et la
+  création de thread ; `futex_wake`, `futex_wait` sans attente et `yield` sans concurrent servis sans sortir
+  de l'interpréteur. Le mode v0.5 reste disponible (`--lockstep`).
+- `ps5v-cli x86run --no-jit` (interpréteur seul), `--jit-verify` (deux exécutions déterministes comparées :
+  sortie, fin, instructions par cœur et par thread, registres, empreinte de toute la mémoire invitée),
+  `--lockstep`, `--profile` (où va le temps). Case *Recompilation dynamique* dans la page Analyse x86-64.
+- `GuestMemory::generation()` (TLB vidées seulement si la carte mémoire a changé), `SystemConfig::hashMemory`,
+  statistiques de traduction dans `SystemRunResult`.
+- Tests : test différentiel exécuté aussi à travers le code traduit, égalité code traduit / interpréteur sur
+  tous les programmes, les trois modes d'ordonnancement couverts explicitement. 198 tests au total.
+- [docs/x86-performance.md](docs/x86-performance.md) : profils, changements, mesures, décision.
+
+### Modifié
+- Instructions atomiques `lock add/sub/and/or/xor/inc/dec`, `xadd`, `xchg` : une seule opération atomique
+  matérielle au lieu d'une boucle de comparaison-échange.
+- Encodeur Zydis activé dans la compilation (`ZYDIS_FEATURE_ENCODER`).
+
+### Mesuré (Release, Xeon 2,3 GHz, 4 threads, médianes de 5)
+- `benchmark` : 0,493 s → **0,032 s (×15)** avec le code traduit ; le natif reste 4,3 fois plus rapide.
+- `parallel` : 0,388 s → **0,0084 s (×46)** sur 1 cœur ; au-delà de 2 cœurs, plus d'accélération (programme
+  de 5 ms, coûts fixes). Interpréteur seul : ×3,9 sur 4 cœurs en cœurs libres (×3,5 en mode v0.5).
+- `threads` (contention) : sur 4 cœurs, 0,0266 s en cœurs libres, 0,0224 s en mode v0.5 ; le même
+  algorithme natif est lui aussi environ 5 fois plus lent sur 4 processeurs que sur 1.
+- Instructions hôte par instruction invitée : 143,5 → 8,0 (`benchmark`), 131,3 → 1,5 (`parallel`).
+- Essayé puis retiré : attente active sur le verrou noyau (plus lent sur 4 cœurs).
+- Contre-épreuves : saut conditionnel inversé et décompte faussé détectés par `--jit-verify` ; drapeaux non
+  restaurés détectés par le test différentiel seulement.
+
+### Non vérifié
+- Exécution sous Windows (compilation croisée MinGW uniquement), dont le mappage double et le code traduit.
+
 ## [0.5.0] — 2026-11-26 — couche système minimale et threads x86-64 multi-cœurs
 
 ### Ajouté

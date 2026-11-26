@@ -124,6 +124,11 @@ Le profilage (callgrind) a guidé deux optimisations : le chaînage des blocs (a
 table de hachage avait lieu toutes les 4 instructions) et une table de parité, qui remplace un comptage de
 bits logiciel. Elles ont fait passer l'interpréteur d'environ 90 à environ 125 MIPS.
 
+**v0.6** : la recompilation dynamique des blocs fréquents (`src/x86/X86Jit`, active par défaut dans
+`x86run`, sauf `--no-jit`) exécute `benchmark` en 0,032 s au lieu de 0,49 s (×15), soit 4,3 fois plus
+lentement que le natif. `--compare` mesure toujours l'interpréteur seul. Détails, validation et mesures :
+[x86-performance.md](x86-performance.md).
+
 ## 5. Utilisation
 
 ```bash
@@ -136,13 +141,14 @@ ps5v-cli x86run tests/x86/bin/spin-static.elf --max 1000000 --trace 8
 Codes de sortie : celui du programme, sinon 3 = faute, 4 = instruction non prise en charge, 5 = budget ou
 délai épuisé, 6 = résultats différents (`--compare`).
 
-Dans l'interface, la page **Analyse x86-64** propose les boutons *Exécuter (interpréteur)* et *Comparer
-avec l'exécution native*. Pour l'automatisation : `PS5Virtual --analyze <elf> --analyze-run`.
+Dans l'interface, la page **Analyse x86-64** propose les boutons *Exécuter* (case *Recompilation
+dynamique* à côté, v0.6) et *Comparer avec l'exécution native*. Pour l'automatisation : `PS5Virtual --analyze <elf> --analyze-run`.
 
 ## 6. Limites et suite
 
 - Un seul cœur, mode utilisateur 64 bits, sans TLS (FS/GS), sans allocation dynamique ni threads : l'ABI de
   test se limite à exit, putchar et puts.
-- L'interpréteur reste 50 à 75 fois plus lent que le natif. Une recompilation dynamique ou une exécution
-  native isolée ne serait envisagée qu'à partir de mesures sur des charges plus réalistes.
-- Prochaine étape proposée : voir [roadmap.md](roadmap.md) (étape 0.5).
+- L'interpréteur seul reste 50 à 75 fois plus lent que le natif ; la recompilation dynamique de la v0.6
+  réduit l'écart à ×4,3 sur `benchmark` ([x86-performance.md](x86-performance.md)).
+- La v0.5 a ajouté threads, TLS et mémoire dynamique ([x86-system.md](x86-system.md)) ; prochaine étape
+  proposée : voir [roadmap.md](roadmap.md).

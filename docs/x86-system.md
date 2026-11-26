@@ -1,4 +1,4 @@
-# Couche système x86-64 minimale et threads multi-cœurs (v0.5.0)
+# Couche système x86-64 minimale et threads multi-cœurs (v0.5, cœurs libres en v0.6)
 
 L'étape 0.5 donne aux programmes x86-64 de test du projet un environnement plus proche de ce qu'attend un
 vrai programme :
@@ -71,12 +71,34 @@ contient sa propre adresse.
 - **Budget d'instructions** : il est partagé entre les cœurs actifs et n'est jamais dépassé, y compris en
   multi-cœur.
 
+### Cœurs libres (v0.6, mode parallèle par défaut)
+
+Le schéma ci-dessus (tours séparés par des barrières) est celui de la v0.5, conservé sous `--lockstep` et
+pour le mode séquentiel. Depuis la v0.6, le mode parallèle laisse chaque cœur tourner **sans barrière** :
+
+- un appel de synchronisation (`futex_wait`, `futex_wake`, `thread_join`, `thread_exit`, `yield`, `exit`) est
+  traité aussitôt par le cœur appelant, sous un verrou « noyau » ; s'il bloque le thread, le cœur prend un
+  autre thread prêt. Un `futex_wait` ne peut toujours pas manquer un réveil : la valeur est relue sous le
+  verrou, et le réveil prend le même verrou ;
+- `futex_wake`, `futex_wait` dont le mot a déjà une autre valeur et `yield` sans autre thread prêt sont
+  servis pendant l'appel lui-même, sans sortir de l'interpréteur ;
+- seuls `map`, `unmap`, `protect` et la création de thread **arrêtent tous les cœurs** (au bloc de base
+  suivant, ou à la sortie du code traduit) : la carte mémoire n'est jamais modifiée pendant qu'un cœur
+  traduit une adresse ;
+- le budget d'instructions est réservé par quantum dans un compteur atomique partagé, et n'est jamais dépassé ;
+- l'interblocage est détecté quand aucun cœur n'a de thread et qu'aucun thread n'est prêt.
+
+Mesures, comparaison avec le mode synchronisé et avec le même algorithme exécuté nativement :
+[x86-performance.md](x86-performance.md).
+
 ### Instructions atomiques
 
 Le préfixe `lock` (sur `add`, `adc`, `sub`, `sbb`, `and`, `or`, `xor`, `inc`, `dec`, `neg`, `not`, `xadd`
 et `cmpxchg`) et `xchg` avec un opérande mémoire sont exécutés avec `std::atomic_ref` sur la RAM invitée.
-Ils sont donc **réellement atomiques** entre les threads hôtes. `cmpxchg` utilise `compare_exchange_strong`,
-les autres une boucle de compare-and-swap. `mfence`, `lfence` et `sfence` posent une barrière complète.
+Ils sont donc **réellement atomiques** entre les threads hôtes. `cmpxchg` utilise `compare_exchange_strong` ;
+depuis la v0.6, `add`, `sub`, `and`, `or`, `xor`, `inc`, `dec`, `xadd` et `xchg` font une seule opération
+atomique matérielle (`fetch_add`, `fetch_and`, `exchange`...), `adc`, `sbb`, `neg` et `not` une boucle de
+compare-and-swap. Le code traduit (v0.6) exécute ces instructions telles quelles sur la mémoire hôte. `mfence`, `lfence` et `sfence` posent une barrière complète.
 Un accès verrouillé non aligné (« split lock ») est refusé explicitement.
 
 ## 3. Instructions ajoutées parce que du code compilé les exigeait
@@ -121,6 +143,9 @@ l'étape ; elles sont validées de la même façon. Le sous-ensemble passe ainsi
 
 ## 6. Mesures (Release, conteneur de développement : Xeon 2,3 GHz, 4 threads logiques)
 
+Mesures de la v0.5 (interpréteur seul, tours synchronisés). Celles de la v0.6 (cœurs libres, recompilation
+dynamique) sont dans [x86-performance.md](x86-performance.md).
+
 `ps5v-cli x86run tests/x86/bin/parallel-static.elf --cores N` (8 threads, 56 millions d'instructions),
 médianes de 3 passes :
 
@@ -146,9 +171,15 @@ ps5v-cli x86run tests/x86/bin/threads-pie.elf --cores 4            # 4 cœurs, t
 ps5v-cli x86run tests/x86/bin/threads-pie.elf --cores 4 --sequential --quantum 997   # déterministe
 ps5v-cli x86run tests/x86/bin/parallel-static.elf --cores 3 --quiet  # mesure
 ps5v-cli x86run tests/x86/bin/heap-static.elf --compare            # interpréteur puis natif
+ps5v-cli x86run tests/x86/bin/threads-pie.elf --cores 4 --lockstep --profile   # tours v0.5, profil
+ps5v-cli x86run tests/x86/bin/parallel-pie.elf --cores 4 --no-jit  # interpréteur seul (pas de code traduit)
 ```
 
-Dans l'interface, la page **Analyse x86-64** propose un choix *Cœurs* (1 à 8) à côté de *Exécuter*.
+`--profile` affiche où va le temps : quanta, appels traités sur le cœur ou entre deux tours, temps
+d'exécution et d'attente des cœurs, arrêts globaux, appels par type.
+
+Dans l'interface, la page **Analyse x86-64** propose un choix *Cœurs* (1 à 8) et une case
+*Recompilation dynamique* à côté de *Exécuter*.
 
 ## 8. Limites
 

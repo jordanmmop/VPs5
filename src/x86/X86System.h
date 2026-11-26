@@ -21,17 +21,23 @@
 //   12 futex_wake(address, count) -> number of threads woken
 //   13 yield()           14 thread_id()      15 core_count()
 //
-// Execution model: M guest threads on N guest cores. Each core is an
-// X86Interpreter on a shared GuestMemory; the cores run by quanta with the
-// QuantumRunner of the PVX-1 SMP machine (one host thread per core, or
-// sequential and deterministic). Calls that change shared state (threads,
-// futexes, mappings, exit) pause the core; the coordinator handles them
-// between two quanta while every core is stopped, so no guest-visible state
-// needs locking and a futex check-then-sleep cannot miss a wake-up. More
-// runnable threads than cores: round-robin at each quantum. ELF thread-local
+// Execution model: M guest threads on N guest cores, each core an
+// X86Interpreter on a shared GuestMemory.
+//  * Sequential mode (deterministic): lock-step rounds; calls that change
+//    shared state are handled between two rounds.
+//  * Parallel mode (v0.6, measured in docs/x86-performance.md): free-running
+//    cores on host threads. Synchronisation calls (futex, join, yield, thread
+//    exit) are handled at once by the calling core under a kernel lock, which
+//    then switches to another runnable thread; every core is stopped (at the
+//    next basic block) only for calls that change the memory map (map, unmap,
+//    protect, thread creation). The v0.5 lock-step parallel mode (QuantumRunner
+//    rounds) remains available for comparison (SystemConfig::lockstep).
+// A futex check-then-sleep cannot miss a wake-up (both under the kernel lock,
+// or between rounds). More runnable threads than cores: round-robin per quantum. ELF thread-local
 // storage (PT_TLS) is set up for every thread like a program loader does
 // (variant II: FS base = thread pointer, fs:0 holds the thread pointer).
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -62,6 +68,10 @@ inline constexpr uint64_t kSystemAreaEnd = 0x0000'7FFF'0000'0000ULL;   // below 
 struct SystemConfig {
     unsigned cores = 1;               // guest cores (1..8)
     bool parallel = true;             // one host thread per core; false = sequential, deterministic
+    // Parallel mode only: true = v0.5 lock-step rounds (two barriers per quantum);
+    // false (default, v0.6) = free-running cores, synchronisation calls handled at
+    // once under a kernel lock, all cores stopped only for memory-map changes.
+    bool lockstep = false;
     uint64_t quantum = 20'000;        // instructions per core between two scheduling points
     uint64_t maxInstructions = 10'000'000'000ULL;  // all threads together
     uint64_t pieBase = loader::kDefaultPieBase;
@@ -70,6 +80,10 @@ struct SystemConfig {
     unsigned maxThreads = 64;
     uint64_t maxMappedBytes = 1ULL << 30;  // budget of map()
     std::size_t traceDepth = 0;            // per core
+    // Dynamic recompilation (v0.6): on by default, adopted on the measurements of
+    // docs/x86-performance.md; ignored (interpreter alone) where the host cannot run it.
+    JitOptions jit{true};
+    bool hashMemory = false;               // SystemRunResult::memoryHash (translation checks)
     std::function<void(std::string_view)> onOutput;              // live console output
     std::function<std::string(unsigned core)> workerThreadSetup;  // host thread tuning (cores 1..n-1)
 };
@@ -79,6 +93,24 @@ struct ThreadReport {
     std::string state;  // "termine", "bloque (join 2)", ...
     int64_t exitCode = 0;
     uint64_t instructions = 0;
+};
+
+// Where the time goes (ps5v-cli x86run --profile). Measured, not estimated.
+struct SystemProfile {
+    uint64_t rounds = 0;
+    uint64_t quanta = 0;            // (core, round) pairs that ran a thread
+    uint64_t pausedQuanta = 0;      // quanta cut short by a call handled between quanta
+    uint64_t idleCoreQuanta = 0;    // (core, round) pairs without a runnable thread
+    uint64_t threadSwitches = 0;    // a core started running another thread
+    uint64_t deferredCalls = 0;     // calls handled between quanta (cores stopped)
+    uint64_t immediateCalls = 0;    // calls handled on the calling core
+    double roundSeconds = 0;        // wall time inside the rounds
+    double coordinatorSeconds = 0;  // wall time between rounds (scheduling, deferred calls)
+    double coreBusySeconds = 0;     // sum over cores of the time spent executing guest code
+    double coreWaitSeconds = 0;     // lock-step: barrier waits; free-running: idle + stopped-by-others time
+    uint64_t worldStops = 0;        // free-running: all cores stopped for a memory-map change / thread creation
+    double worldStopSeconds = 0;    // time to stop every core and perform those operations
+    std::array<uint64_t, 16> callsByNumber{};
 };
 
 struct SystemRunResult {
@@ -102,6 +134,10 @@ struct SystemRunResult {
     std::vector<uint64_t> trace;    // last instructions of the core that stopped the process
     CpuState finalState;            // thread that stopped the process
     std::vector<std::string> workerReports;
+    SystemProfile profile;
+    uint64_t memoryHash = 0;  // FNV-1a of every RAM region (addresses, sizes, contents) if asked
+    bool jitActive = false;  // translated code was allowed on every core
+    jit::Stats jit;          // summed over the cores
 };
 
 Result<SystemRunResult> runSystem(const loader::ElfImage& image, const SystemConfig& config = {});

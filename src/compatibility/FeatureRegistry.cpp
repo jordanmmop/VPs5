@@ -97,11 +97,19 @@ constexpr std::array kFeatures = {
             "Convention inventée pour le projet : ce n'est PAS l'interface système de la PS5.",
             "tests X86SystemTest* (programmes heap, tls, syscalls : chaque code d'erreur vérifié)"},
     Feature{"x86-64", "Threads x86-64 sur plusieurs cœurs", S::Implemented,
-            "1 à 8 cœurs invités exécutés par quanta sur des threads hôtes (ordonnancement de la v0.2 réutilisé), "
-            "ou en séquentiel déterministe ; plus de threads que de cœurs : tourniquet ; instructions atomiques "
-            "réellement atomiques (lock, xchg, cmpxchg, xadd) ; interblocage détecté et expliqué.",
+            "1 à 8 cœurs invités sur des threads hôtes : cœurs libres (v0.6, synchronisation traitée par le cœur "
+            "appelant, arrêt de tous les cœurs seulement pour la carte mémoire), tours synchronisés de la v0.2 "
+            "(--lockstep) ou séquentiel déterministe ; plus de threads que de cœurs : tourniquet ; instructions "
+            "atomiques réellement atomiques (lock, xchg, cmpxchg, xadd) ; interblocage détecté et expliqué.",
             "programmes threads, tls, parallel sur 1 à 8 cœurs ; 300 exécutions parallèles sans écart ; "
             "contre-épreuve (atomicité volontairement cassée détectée)"},
+    Feature{"x86-64", "Recompilation dynamique des blocs (v0.6)", S::Experimental,
+            "Blocs fréquents ré-encodés en code hôte (registres invités dans les registres hôtes, TLB logicielle "
+            "par cœur, blocs chaînés, budget d'instructions exact, W^X par mappage double). Instructions entières "
+            "et atomiques seulement : vectoriel, division, chaînes et appels système restent interprétés. Active "
+            "par défaut sur un hôte x86-64 ; ×15 sur benchmark, ×46 sur parallel (1 cœur), mesuré.",
+            "identique à l'interpréteur sur 14 programmes × 2 × 2 configurations (sortie, instructions, registres, "
+            "mémoire) ; 187 formes comparées au processeur hôte ; contre-épreuves détectées ; Linux seulement"},
     Feature{"x86-64", "Exécution native comparée", S::Experimental,
             "Les programmes de test s'exécutent aussi directement sur le processeur hôte (syscall remplacé par un "
             "piège) pour servir de référence et mesurer l'écart de vitesse ; appels mémoire et horloge de l'ABI v2 "
@@ -123,7 +131,7 @@ constexpr std::array kFeatures = {
     // --- Real PS5 emulation -------------------------------------------------------------------
     Feature{"PS5", "Processeur x86-64 (AMD Zen 2)", S::Absent,
             "Un interpréteur exécute un sous-ensemble x86-64 sur les programmes de test du projet (zone x86-64), "
-            "mais aucun logiciel PS5 : ni multi-cœur x86, ni instructions système, ni environnement PS5.",
+            "mais aucun logiciel PS5 : ni instructions système, ni environnement PS5.",
             "-"},
     Feature{"PS5", "Chargeur d'exécutables PS5", S::Absent,
             "Le chargeur ELF64 générique ne prend en charge aucun exécutable PS5 (modules, liaison dynamique, ABI) ; "

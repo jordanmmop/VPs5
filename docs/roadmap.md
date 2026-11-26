@@ -54,20 +54,30 @@ Détails : [x86-interpreter.md](x86-interpreter.md).
 Détails et mesures : [x86-system.md](x86-system.md). Accélération de ×2,9 sur 3 à 4 cœurs pour une charge de
 calcul, ralentissement de ×2,6 pour une charge dominée par la synchronisation.
 
-## Étape 0.6 — prochaine étape proposée : performances de l'exécution invitée, mesurées d'abord
+## Étape 0.6 — performances de l'exécution invitée, mesurées d'abord (faite)
 
-L'interpréteur reste 50 à 75 fois plus lent que le processeur réel et la synchronisation multi-cœur coûte
-cher. Avant tout travail sur le matériel de la PS5, réduire cet écart sur les programmes de test :
+| Objectif | Statut | Vérification |
+|---|---|---|
+| Profiler `benchmark`, `parallel` et `threads` | fait | callgrind (143 à 184 instructions hôte par instruction invitée), profil intégré `x86run --profile` |
+| Synchronisation et changement de thread moins coûteux | fait | cœurs libres par défaut : `parallel` ×3,9 sur 4 cœurs ; `threads` comparé au même algorithme natif (la contention ralentit aussi le vrai processeur) ; attente active essayée puis retirée (mesure défavorable) |
+| Recompilation dynamique comparée en permanence à l'interpréteur, adoptée si le gain le justifie | **adoptée** (expérimentale) | identique à l'interpréteur (programmes complets, mémoire comprise), test différentiel, contre-épreuves ; ×15 sur `benchmark`, ×46 sur `parallel` |
 
-1. **Profilage** systématique (instructions hôte par instruction invitée, coût des tours et des appels
-   différés) sur `benchmark`, `parallel` et `threads`.
-2. **Appels système rapides** : traiter `futex_wake` sans attente et `yield` sans finir le quantum quand
-   c'est sûr ; quanta adaptatifs selon la contention.
-3. **Recompilation dynamique expérimentale** des blocs de base vers du code hôte, derrière une option et
-   comparée en permanence à l'interpréteur par le test différentiel et les programmes de test (même sortie,
-   mêmes fautes) ; adoptée seulement si le gain mesuré le justifie.
-4. *Critères* : sorties identiques sur tous les programmes et toutes les configurations, gain mesuré
-   publié, aucune régression des tests.
+Détails, mesures et décision : [x86-performance.md](x86-performance.md).
+
+## Étape 0.7 — prochaine étape proposée : élargir le code traduit, toujours mesuré
+
+Le code traduit couvre l'entier et les atomiques ; tout le reste repasse par l'interpréteur. Sur les
+programmes de test :
+
+1. **Traduire le vectoriel** (SSE/AVX/AVX2/FMA en VEX), la division (avec `#DE` précis) et les retours
+   (cache de cibles indirectes dans le code traduit), chaque forme ajoutée validée par le test différentiel
+   contre le processeur hôte, comme aujourd'hui.
+2. **Programme vectoriel et programme à appels de fonctions** plus longs que `simd` et `fibonacci`, pour
+   mesurer ces ajouts sur autre chose qu'une boucle.
+3. **Cache de code partagé entre les cœurs** (aujourd'hui un par cœur) si la mesure du coût de traduction en
+   multi-cœur le justifie.
+4. *Critères* : `--jit-verify` identique sur tous les programmes, aucune régression, gains mesurés publiés
+   et retraits documentés quand la mesure est défavorable.
 
 ## Étapes suivantes (ordre indicatif)
 - ~~Couche HLE minimale (sortie console, temps, mémoire, threads)~~ et ~~multi-thread invité,

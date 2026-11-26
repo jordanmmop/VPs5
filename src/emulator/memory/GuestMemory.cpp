@@ -120,6 +120,7 @@ GuestMemory::Page& GuestMemory::pageForMapping(uint64_t pageIndex) {
 }
 
 void GuestMemory::mapRam(std::string name, uint64_t base, uint64_t size, uint8_t perms) {
+    generation_.fetch_add(1, std::memory_order_acq_rel);
     checkRange(base, size);
     // Zero-initialised host memory (large pages / locking per hostOptions_, with fallback).
     RamBlock block{std::move(name), base, size, host::HostAllocation::allocate(size, hostOptions_)};
@@ -132,6 +133,7 @@ void GuestMemory::mapRam(std::string name, uint64_t base, uint64_t size, uint8_t
 }
 
 void GuestMemory::mapMmio(std::string name, uint64_t base, uint64_t size, MmioDevice* device) {
+    generation_.fetch_add(1, std::memory_order_acq_rel);
     if (!device) throw std::invalid_argument("peripherique MMIO nul");
     checkRange(base, size);
     for (uint64_t off = 0; off < size; off += kPageSize) {
@@ -142,6 +144,7 @@ void GuestMemory::mapMmio(std::string name, uint64_t base, uint64_t size, MmioDe
 }
 
 void GuestMemory::setPermissions(uint64_t base, uint64_t size, uint8_t perms) {
+    generation_.fetch_add(1, std::memory_order_acq_rel);
     const uint64_t first = base & ~(kPageSize - 1);
     const uint64_t last = base + size;
     for (uint64_t a = first; a < last && a < kAddressSpaceSize; a += kPageSize) {
@@ -153,6 +156,7 @@ void GuestMemory::setPermissions(uint64_t base, uint64_t size, uint8_t perms) {
 bool GuestMemory::unmapRam(uint64_t base) {
     const auto it = std::find_if(ram_.begin(), ram_.end(), [base](const RamBlock& b) { return b.base == base; });
     if (it == ram_.end()) return false;
+    generation_.fetch_add(1, std::memory_order_acq_rel);
     for (uint64_t off = 0; off < it->size; off += kPageSize) {
         if (Page* p = findEntry((base + off) >> kPageBits)) *p = Page{};
     }
@@ -162,6 +166,7 @@ bool GuestMemory::unmapRam(uint64_t base) {
 }
 
 void GuestMemory::unmapAll() {
+    generation_.fetch_add(1, std::memory_order_acq_rel);
     for (auto& l2 : l1_) l2.reset();
     for (auto& top : high_) top.reset();
     ram_.clear();
