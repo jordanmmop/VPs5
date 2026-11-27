@@ -1,0 +1,916 @@
+
+bin/vector-static.elf:	file format elf64-x86-64
+
+Disassembly of section .text:
+
+0000000000201530 <_start>:
+  201530: 55                           	push	rbp
+  201531: 48 89 e5                     	mov	rbp, rsp
+  201534: 41 56                        	push	r14
+  201536: 53                           	push	rbx
+  201537: 48 83 e4 e0                  	and	rsp, -0x20
+  20153b: 48 81 ec c0 00 00 00         	sub	rsp, 0xc0
+  201542: c5 fd 6f 05 b6 ed ff ff      	vmovdqa	ymm0, ymmword ptr [rip - 0x124a] # 0x200300
+  20154a: c4 e2 7d 58 0d a9 ee ff ff   	vpbroadcastd	ymm1, dword ptr [rip - 0x1157] # 0x2003fc
+  201553: c4 e2 7d 58 15 ac ee ff ff   	vpbroadcastd	ymm2, dword ptr [rip - 0x1154] # 0x200408
+  20155c: c4 e2 7d 58 1d 7f ee ff ff   	vpbroadcastd	ymm3, dword ptr [rip - 0x1181] # 0x2003e4
+  201565: c5 fd 6f 25 53 ec ff ff      	vmovdqa	ymm4, ymmword ptr [rip - 0x13ad] # 0x2001c0
+  20156d: c5 fd 6f 2d ab ec ff ff      	vmovdqa	ymm5, ymmword ptr [rip - 0x1355] # 0x200220
+  201575: c5 fd 6f 35 c3 ec ff ff      	vmovdqa	ymm6, ymmword ptr [rip - 0x133d] # 0x200240
+  20157d: c5 fd 6f 3d db eb ff ff      	vmovdqa	ymm7, ymmword ptr [rip - 0x1425] # 0x200160
+  201585: c5 7d 6f 05 d3 ec ff ff      	vmovdqa	ymm8, ymmword ptr [rip - 0x132d] # 0x200260
+  20158d: c5 7d 6f 0d 0b ec ff ff      	vmovdqa	ymm9, ymmword ptr [rip - 0x13f5] # 0x2001a0
+  201595: c5 7d 6f 15 23 ed ff ff      	vmovdqa	ymm10, ymmword ptr [rip - 0x12dd] # 0x2002c0
+  20159d: b8 20 37 20 00               	mov	eax, 0x203720
+  2015a2: 31 c9                        	xor	ecx, ecx
+  2015a4: 66 66 66 2e 0f 1f 84 00 00 00 00 00  	nop	word ptr cs:[rax + rax]
+  2015b0: c5 79 6e d9                  	vmovd	xmm11, ecx
+  2015b4: 48 83 c1 05                  	add	rcx, 0x5
+  2015b8: c4 42 7d 58 db               	vpbroadcastd	ymm11, xmm11
+  2015bd: c5 25 fe e0                  	vpaddd	ymm12, ymm11, ymm0
+  2015c1: c4 41 7d 70 ec f5            	vpshufd	ymm13, ymm12, 0xf5      # ymm13 = ymm12[1,1,3,3,5,5,7,7]
+  2015c7: c5 1d f4 f1                  	vpmuludq	ymm14, ymm12, ymm1
+  2015cb: c5 15 f4 e9                  	vpmuludq	ymm13, ymm13, ymm1
+  2015cf: c4 41 7d 70 f6 f5            	vpshufd	ymm14, ymm14, 0xf5      # ymm14 = ymm14[1,1,3,3,5,5,7,7]
+  2015d5: c4 43 0d 02 ed aa            	vpblendd	ymm13, ymm14, ymm13, 0xaa # ymm13 = ymm14[0],ymm13[1],ymm14[2],ymm13[3],ymm14[4],ymm13[5],ymm14[6],ymm13[7]
+  2015db: c4 c1 15 72 d5 02            	vpsrld	ymm13, ymm13, 0x2
+  2015e1: c4 62 15 40 ea               	vpmulld	ymm13, ymm13, ymm2
+  2015e6: c4 41 1d fa e5               	vpsubd	ymm12, ymm12, ymm13
+  2015eb: c5 25 fe ec                  	vpaddd	ymm13, ymm11, ymm4
+  2015ef: c4 41 7d 70 f5 f5            	vpshufd	ymm14, ymm13, 0xf5      # ymm14 = ymm13[1,1,3,3,5,5,7,7]
+  2015f5: c5 15 f4 f9                  	vpmuludq	ymm15, ymm13, ymm1
+  2015f9: c5 1d fe e3                  	vpaddd	ymm12, ymm12, ymm3
+  2015fd: c5 0d f4 f1                  	vpmuludq	ymm14, ymm14, ymm1
+  201601: c4 41 7c 5b e4               	vcvtdq2ps	ymm12, ymm12
+  201606: c4 41 7d 70 ff f5            	vpshufd	ymm15, ymm15, 0xf5      # ymm15 = ymm15[1,1,3,3,5,5,7,7]
+  20160c: c5 7c 29 a0 20 ff ff ff      	vmovaps	ymmword ptr [rax - 0xe0], ymm12
+  201614: c4 43 05 02 f6 aa            	vpblendd	ymm14, ymm15, ymm14, 0xaa # ymm14 = ymm15[0],ymm14[1],ymm15[2],ymm14[3],ymm15[4],ymm14[5],ymm15[6],ymm14[7]
+  20161a: c4 c1 1d 72 d6 02            	vpsrld	ymm12, ymm14, 0x2
+  201620: c4 62 1d 40 e2               	vpmulld	ymm12, ymm12, ymm2
+  201625: c4 41 15 fa e4               	vpsubd	ymm12, ymm13, ymm12
+  20162a: c5 1d fe e3                  	vpaddd	ymm12, ymm12, ymm3
+  20162e: c4 41 7c 5b e4               	vcvtdq2ps	ymm12, ymm12
+  201633: c5 7c 29 a0 40 ff ff ff      	vmovaps	ymmword ptr [rax - 0xc0], ymm12
+  20163b: c5 25 fe e5                  	vpaddd	ymm12, ymm11, ymm5
+  20163f: c4 41 7d 70 ec f5            	vpshufd	ymm13, ymm12, 0xf5      # ymm13 = ymm12[1,1,3,3,5,5,7,7]
+  201645: c5 1d f4 f1                  	vpmuludq	ymm14, ymm12, ymm1
+  201649: c5 15 f4 e9                  	vpmuludq	ymm13, ymm13, ymm1
+  20164d: c4 41 7d 70 f6 f5            	vpshufd	ymm14, ymm14, 0xf5      # ymm14 = ymm14[1,1,3,3,5,5,7,7]
+  201653: c4 43 0d 02 ed aa            	vpblendd	ymm13, ymm14, ymm13, 0xaa # ymm13 = ymm14[0],ymm13[1],ymm14[2],ymm13[3],ymm14[4],ymm13[5],ymm14[6],ymm13[7]
+  201659: c4 c1 15 72 d5 02            	vpsrld	ymm13, ymm13, 0x2
+  20165f: c4 62 15 40 ea               	vpmulld	ymm13, ymm13, ymm2
+  201664: c4 41 1d fa e5               	vpsubd	ymm12, ymm12, ymm13
+  201669: c5 1d fe e3                  	vpaddd	ymm12, ymm12, ymm3
+  20166d: c4 41 7c 5b e4               	vcvtdq2ps	ymm12, ymm12
+  201672: c5 7c 29 a0 60 ff ff ff      	vmovaps	ymmword ptr [rax - 0xa0], ymm12
+  20167a: c5 25 fe e6                  	vpaddd	ymm12, ymm11, ymm6
+  20167e: c4 41 7d 70 ec f5            	vpshufd	ymm13, ymm12, 0xf5      # ymm13 = ymm12[1,1,3,3,5,5,7,7]
+  201684: c5 1d f4 f1                  	vpmuludq	ymm14, ymm12, ymm1
+  201688: c5 15 f4 e9                  	vpmuludq	ymm13, ymm13, ymm1
+  20168c: c4 41 7d 70 f6 f5            	vpshufd	ymm14, ymm14, 0xf5      # ymm14 = ymm14[1,1,3,3,5,5,7,7]
+  201692: c4 43 0d 02 ed aa            	vpblendd	ymm13, ymm14, ymm13, 0xaa # ymm13 = ymm14[0],ymm13[1],ymm14[2],ymm13[3],ymm14[4],ymm13[5],ymm14[6],ymm13[7]
+  201698: c4 c1 15 72 d5 02            	vpsrld	ymm13, ymm13, 0x2
+  20169e: c4 62 15 40 ea               	vpmulld	ymm13, ymm13, ymm2
+  2016a3: c4 41 1d fa e5               	vpsubd	ymm12, ymm12, ymm13
+  2016a8: c5 1d fe e3                  	vpaddd	ymm12, ymm12, ymm3
+  2016ac: c4 41 7c 5b e4               	vcvtdq2ps	ymm12, ymm12
+  2016b1: c5 7c 29 60 80               	vmovaps	ymmword ptr [rax - 0x80], ymm12
+  2016b6: c5 25 fe e7                  	vpaddd	ymm12, ymm11, ymm7
+  2016ba: c4 41 7d 70 ec f5            	vpshufd	ymm13, ymm12, 0xf5      # ymm13 = ymm12[1,1,3,3,5,5,7,7]
+  2016c0: c5 1d f4 f1                  	vpmuludq	ymm14, ymm12, ymm1
+  2016c4: c5 15 f4 e9                  	vpmuludq	ymm13, ymm13, ymm1
+  2016c8: c4 41 7d 70 f6 f5            	vpshufd	ymm14, ymm14, 0xf5      # ymm14 = ymm14[1,1,3,3,5,5,7,7]
+  2016ce: c4 43 0d 02 ed aa            	vpblendd	ymm13, ymm14, ymm13, 0xaa # ymm13 = ymm14[0],ymm13[1],ymm14[2],ymm13[3],ymm14[4],ymm13[5],ymm14[6],ymm13[7]
+  2016d4: c4 c1 15 72 d5 02            	vpsrld	ymm13, ymm13, 0x2
+  2016da: c4 62 15 40 ea               	vpmulld	ymm13, ymm13, ymm2
+  2016df: c4 41 1d fa e5               	vpsubd	ymm12, ymm12, ymm13
+  2016e4: c4 41 25 fe e8               	vpaddd	ymm13, ymm11, ymm8
+  2016e9: c4 41 7d 70 f5 f5            	vpshufd	ymm14, ymm13, 0xf5      # ymm14 = ymm13[1,1,3,3,5,5,7,7]
+  2016ef: c5 15 f4 f9                  	vpmuludq	ymm15, ymm13, ymm1
+  2016f3: c5 1d fe e3                  	vpaddd	ymm12, ymm12, ymm3
+  2016f7: c5 0d f4 f1                  	vpmuludq	ymm14, ymm14, ymm1
+  2016fb: c4 41 7c 5b e4               	vcvtdq2ps	ymm12, ymm12
+  201700: c4 41 7d 70 ff f5            	vpshufd	ymm15, ymm15, 0xf5      # ymm15 = ymm15[1,1,3,3,5,5,7,7]
+  201706: c5 7c 29 60 a0               	vmovaps	ymmword ptr [rax - 0x60], ymm12
+  20170b: c4 43 05 02 f6 aa            	vpblendd	ymm14, ymm15, ymm14, 0xaa # ymm14 = ymm15[0],ymm14[1],ymm15[2],ymm14[3],ymm15[4],ymm14[5],ymm15[6],ymm14[7]
+  201711: c4 c1 1d 72 d6 02            	vpsrld	ymm12, ymm14, 0x2
+  201717: c4 62 1d 40 e2               	vpmulld	ymm12, ymm12, ymm2
+  20171c: c4 41 15 fa e4               	vpsubd	ymm12, ymm13, ymm12
+  201721: c5 1d fe e3                  	vpaddd	ymm12, ymm12, ymm3
+  201725: c4 41 7c 5b e4               	vcvtdq2ps	ymm12, ymm12
+  20172a: c5 7c 29 60 c0               	vmovaps	ymmword ptr [rax - 0x40], ymm12
+  20172f: c4 41 25 fe e1               	vpaddd	ymm12, ymm11, ymm9
+  201734: c4 41 25 fe da               	vpaddd	ymm11, ymm11, ymm10
+  201739: c4 41 7d 70 ec f5            	vpshufd	ymm13, ymm12, 0xf5      # ymm13 = ymm12[1,1,3,3,5,5,7,7]
+  20173f: c5 1d f4 f1                  	vpmuludq	ymm14, ymm12, ymm1
+  201743: c5 15 f4 e9                  	vpmuludq	ymm13, ymm13, ymm1
+  201747: c4 41 7d 70 f6 f5            	vpshufd	ymm14, ymm14, 0xf5      # ymm14 = ymm14[1,1,3,3,5,5,7,7]
+  20174d: c4 43 0d 02 ed aa            	vpblendd	ymm13, ymm14, ymm13, 0xaa # ymm13 = ymm14[0],ymm13[1],ymm14[2],ymm13[3],ymm14[4],ymm13[5],ymm14[6],ymm13[7]
+  201753: c4 c1 15 72 d5 02            	vpsrld	ymm13, ymm13, 0x2
+  201759: c4 62 15 40 ea               	vpmulld	ymm13, ymm13, ymm2
+  20175e: c4 41 1d fa e5               	vpsubd	ymm12, ymm12, ymm13
+  201763: c5 25 f4 e9                  	vpmuludq	ymm13, ymm11, ymm1
+  201767: c5 1d fe e3                  	vpaddd	ymm12, ymm12, ymm3
+  20176b: c4 41 7c 5b e4               	vcvtdq2ps	ymm12, ymm12
+  201770: c4 41 7d 70 ed f5            	vpshufd	ymm13, ymm13, 0xf5      # ymm13 = ymm13[1,1,3,3,5,5,7,7]
+  201776: c5 7c 29 60 e0               	vmovaps	ymmword ptr [rax - 0x20], ymm12
+  20177b: c4 41 7d 70 e3 f5            	vpshufd	ymm12, ymm11, 0xf5      # ymm12 = ymm11[1,1,3,3,5,5,7,7]
+  201781: c5 1d f4 e1                  	vpmuludq	ymm12, ymm12, ymm1
+  201785: c4 43 15 02 e4 aa            	vpblendd	ymm12, ymm13, ymm12, 0xaa # ymm12 = ymm13[0],ymm12[1],ymm13[2],ymm12[3],ymm13[4],ymm12[5],ymm13[6],ymm12[7]
+  20178b: c4 c1 1d 72 d4 02            	vpsrld	ymm12, ymm12, 0x2
+  201791: c4 62 1d 40 e2               	vpmulld	ymm12, ymm12, ymm2
+  201796: c4 41 25 fa dc               	vpsubd	ymm11, ymm11, ymm12
+  20179b: c5 25 fe db                  	vpaddd	ymm11, ymm11, ymm3
+  20179f: c4 41 7c 5b db               	vcvtdq2ps	ymm11, ymm11
+  2017a4: c5 7c 29 18                  	vmovaps	ymmword ptr [rax], ymm11
+  2017a8: 48 05 00 01 00 00            	add	rax, 0x100
+  2017ae: 48 81 f9 40 01 00 00         	cmp	rcx, 0x140
+  2017b5: 0f 85 f5 fd ff ff            	jne	0x2015b0 <_start+0x80>
+  2017bb: c4 e2 7d 58 35 28 ec ff ff   	vpbroadcastd	ymm6, dword ptr [rip - 0x13d8] # 0x2003ec
+  2017c4: c4 e2 7d 58 3d 27 ec ff ff   	vpbroadcastd	ymm7, dword ptr [rip - 0x13d9] # 0x2003f4
+  2017cd: c4 62 7d 58 05 36 ec ff ff   	vpbroadcastd	ymm8, dword ptr [rip - 0x13ca] # 0x20040c
+  2017d6: c4 e2 7d 59 05 71 ec ff ff   	vpbroadcastq	ymm0, qword ptr [rip - 0x138f] # 0x200450
+  2017df: c4 e2 7d 59 0d 70 ec ff ff   	vpbroadcastq	ymm1, qword ptr [rip - 0x1390] # 0x200458
+  2017e8: c5 fd 6f 2d f0 ea ff ff      	vmovdqa	ymm5, ymmword ptr [rip - 0x1510] # 0x2002e0
+  2017f0: c5 7d 6f 0d 88 ea ff ff      	vmovdqa	ymm9, ymmword ptr [rip - 0x1578] # 0x200280
+  2017f8: c5 7d 6f 15 e0 e9 ff ff      	vmovdqa	ymm10, ymmword ptr [rip - 0x1620] # 0x2001e0
+  201800: c5 7d 6f 1d 98 ea ff ff      	vmovdqa	ymm11, ymmword ptr [rip - 0x1568] # 0x2002a0
+  201808: c5 7d 6f 25 10 eb ff ff      	vmovdqa	ymm12, ymmword ptr [rip - 0x14f0] # 0x200320
+  201810: c5 7d 6f 2d 88 eb ff ff      	vmovdqa	ymm13, ymmword ptr [rip - 0x1478] # 0x2003a0
+  201818: c5 7d 6f 35 60 e9 ff ff      	vmovdqa	ymm14, ymmword ptr [rip - 0x16a0] # 0x200180
+  201820: c5 7d 6f 3d 58 eb ff ff      	vmovdqa	ymm15, ymmword ptr [rip - 0x14a8] # 0x200380
+  201828: 45 31 f6                     	xor	r14d, r14d
+  20182b: 31 db                        	xor	ebx, ebx
+  20182d: c5 fd 7f 44 24 40            	vmovdqa	ymmword ptr [rsp + 0x40], ymm0
+  201833: c5 fd 7f 4c 24 20            	vmovdqa	ymmword ptr [rsp + 0x20], ymm1
+  201839: c5 fd 7f b4 24 a0 00 00 00   	vmovdqa	ymmword ptr [rsp + 0xa0], ymm6
+  201842: c5 fd 7f bc 24 80 00 00 00   	vmovdqa	ymmword ptr [rsp + 0x80], ymm7
+  20184b: c5 7d 7f 44 24 60            	vmovdqa	ymmword ptr [rsp + 0x60], ymm8
+  201851: 66 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00 	nop	word ptr cs:[rax + rax]
+  201860: 48 c7 c0 00 c0 ff ff         	mov	rax, -0x4000
+  201867: 4c 89 f1                     	mov	rcx, r14
+  20186a: 66 0f 1f 44 00 00            	nop	word ptr [rax + rax]
+  201870: c5 f9 6e c1                  	vmovd	xmm0, ecx
+  201874: 48 83 c1 07                  	add	rcx, 0x7
+  201878: c4 e2 7d 58 c0               	vpbroadcastd	ymm0, xmm0
+  20187d: c5 fd fe cd                  	vpaddd	ymm1, ymm0, ymm5
+  201881: c5 fd 70 d1 f5               	vpshufd	ymm2, ymm1, 0xf5        # ymm2 = ymm1[1,1,3,3,5,5,7,7]
+  201886: c5 f5 f4 de                  	vpmuludq	ymm3, ymm1, ymm6
+  20188a: c5 ed f4 d6                  	vpmuludq	ymm2, ymm2, ymm6
+  20188e: c5 fd 70 db f5               	vpshufd	ymm3, ymm3, 0xf5        # ymm3 = ymm3[1,1,3,3,5,5,7,7]
+  201893: c4 e3 65 02 d2 aa            	vpblendd	ymm2, ymm3, ymm2, 0xaa  # ymm2 = ymm3[0],ymm2[1],ymm3[2],ymm2[3],ymm3[4],ymm2[5],ymm3[6],ymm2[7]
+  201899: c5 ed db df                  	vpand	ymm3, ymm2, ymm7
+  20189d: c5 ed 72 d2 04               	vpsrld	ymm2, ymm2, 0x4
+  2018a2: c5 ed fe d3                  	vpaddd	ymm2, ymm2, ymm3
+  2018a6: c5 f5 fa ca                  	vpsubd	ymm1, ymm1, ymm2
+  2018aa: c5 bd fe c9                  	vpaddd	ymm1, ymm8, ymm1
+  2018ae: c5 fc 5b c9                  	vcvtdq2ps	ymm1, ymm1
+  2018b2: c5 fc 29 88 40 b6 20 00      	vmovaps	ymmword ptr [rax + 0x20b640], ymm1
+  2018ba: c5 b5 fe c8                  	vpaddd	ymm1, ymm9, ymm0
+  2018be: c5 fd 70 d1 f5               	vpshufd	ymm2, ymm1, 0xf5        # ymm2 = ymm1[1,1,3,3,5,5,7,7]
+  2018c3: c5 f5 f4 de                  	vpmuludq	ymm3, ymm1, ymm6
+  2018c7: c5 ed f4 d6                  	vpmuludq	ymm2, ymm2, ymm6
+  2018cb: c5 fd 70 db f5               	vpshufd	ymm3, ymm3, 0xf5        # ymm3 = ymm3[1,1,3,3,5,5,7,7]
+  2018d0: c4 e3 65 02 d2 aa            	vpblendd	ymm2, ymm3, ymm2, 0xaa  # ymm2 = ymm3[0],ymm2[1],ymm3[2],ymm2[3],ymm3[4],ymm2[5],ymm3[6],ymm2[7]
+  2018d6: c5 ed db df                  	vpand	ymm3, ymm2, ymm7
+  2018da: c5 ed 72 d2 04               	vpsrld	ymm2, ymm2, 0x4
+  2018df: c5 ed fe d3                  	vpaddd	ymm2, ymm2, ymm3
+  2018e3: c5 f5 fa ca                  	vpsubd	ymm1, ymm1, ymm2
+  2018e7: c5 ad fe d0                  	vpaddd	ymm2, ymm10, ymm0
+  2018eb: c5 fd 70 da f5               	vpshufd	ymm3, ymm2, 0xf5        # ymm3 = ymm2[1,1,3,3,5,5,7,7]
+  2018f0: c5 ed f4 e6                  	vpmuludq	ymm4, ymm2, ymm6
+  2018f4: c5 bd fe c9                  	vpaddd	ymm1, ymm8, ymm1
+  2018f8: c5 e5 f4 de                  	vpmuludq	ymm3, ymm3, ymm6
+  2018fc: c5 fc 5b c9                  	vcvtdq2ps	ymm1, ymm1
+  201900: c5 fd 70 e4 f5               	vpshufd	ymm4, ymm4, 0xf5        # ymm4 = ymm4[1,1,3,3,5,5,7,7]
+  201905: c5 fc 29 88 60 b6 20 00      	vmovaps	ymmword ptr [rax + 0x20b660], ymm1
+  20190d: c4 e3 5d 02 db aa            	vpblendd	ymm3, ymm4, ymm3, 0xaa  # ymm3 = ymm4[0],ymm3[1],ymm4[2],ymm3[3],ymm4[4],ymm3[5],ymm4[6],ymm3[7]
+  201913: c5 e5 db cf                  	vpand	ymm1, ymm3, ymm7
+  201917: c5 e5 72 d3 04               	vpsrld	ymm3, ymm3, 0x4
+  20191c: c5 e5 fe c9                  	vpaddd	ymm1, ymm3, ymm1
+  201920: c5 ed fa c9                  	vpsubd	ymm1, ymm2, ymm1
+  201924: c5 bd fe c9                  	vpaddd	ymm1, ymm8, ymm1
+  201928: c5 fc 5b c9                  	vcvtdq2ps	ymm1, ymm1
+  20192c: c5 fc 29 88 80 b6 20 00      	vmovaps	ymmword ptr [rax + 0x20b680], ymm1
+  201934: c5 a5 fe c8                  	vpaddd	ymm1, ymm11, ymm0
+  201938: c5 fd 70 d1 f5               	vpshufd	ymm2, ymm1, 0xf5        # ymm2 = ymm1[1,1,3,3,5,5,7,7]
+  20193d: c5 f5 f4 de                  	vpmuludq	ymm3, ymm1, ymm6
+  201941: c5 ed f4 d6                  	vpmuludq	ymm2, ymm2, ymm6
+  201945: c5 fd 70 db f5               	vpshufd	ymm3, ymm3, 0xf5        # ymm3 = ymm3[1,1,3,3,5,5,7,7]
+  20194a: c4 e3 65 02 d2 aa            	vpblendd	ymm2, ymm3, ymm2, 0xaa  # ymm2 = ymm3[0],ymm2[1],ymm3[2],ymm2[3],ymm3[4],ymm2[5],ymm3[6],ymm2[7]
+  201950: c5 ed db df                  	vpand	ymm3, ymm2, ymm7
+  201954: c5 ed 72 d2 04               	vpsrld	ymm2, ymm2, 0x4
+  201959: c5 ed fe d3                  	vpaddd	ymm2, ymm2, ymm3
+  20195d: c5 f5 fa ca                  	vpsubd	ymm1, ymm1, ymm2
+  201961: c5 9d fe d0                  	vpaddd	ymm2, ymm12, ymm0
+  201965: c5 fd 70 da f5               	vpshufd	ymm3, ymm2, 0xf5        # ymm3 = ymm2[1,1,3,3,5,5,7,7]
+  20196a: c5 ed f4 e6                  	vpmuludq	ymm4, ymm2, ymm6
+  20196e: c5 bd fe c9                  	vpaddd	ymm1, ymm8, ymm1
+  201972: c5 e5 f4 de                  	vpmuludq	ymm3, ymm3, ymm6
+  201976: c5 fc 5b c9                  	vcvtdq2ps	ymm1, ymm1
+  20197a: c5 fd 70 e4 f5               	vpshufd	ymm4, ymm4, 0xf5        # ymm4 = ymm4[1,1,3,3,5,5,7,7]
+  20197f: c5 fc 29 88 a0 b6 20 00      	vmovaps	ymmword ptr [rax + 0x20b6a0], ymm1
+  201987: c4 e3 5d 02 db aa            	vpblendd	ymm3, ymm4, ymm3, 0xaa  # ymm3 = ymm4[0],ymm3[1],ymm4[2],ymm3[3],ymm4[4],ymm3[5],ymm4[6],ymm3[7]
+  20198d: c5 e5 db cf                  	vpand	ymm1, ymm3, ymm7
+  201991: c5 e5 72 d3 04               	vpsrld	ymm3, ymm3, 0x4
+  201996: c5 e5 fe c9                  	vpaddd	ymm1, ymm3, ymm1
+  20199a: c5 ed fa c9                  	vpsubd	ymm1, ymm2, ymm1
+  20199e: c5 bd fe c9                  	vpaddd	ymm1, ymm8, ymm1
+  2019a2: c5 fc 5b c9                  	vcvtdq2ps	ymm1, ymm1
+  2019a6: c5 fc 29 88 c0 b6 20 00      	vmovaps	ymmword ptr [rax + 0x20b6c0], ymm1
+  2019ae: c5 95 fe c8                  	vpaddd	ymm1, ymm13, ymm0
+  2019b2: c5 fd 70 d1 f5               	vpshufd	ymm2, ymm1, 0xf5        # ymm2 = ymm1[1,1,3,3,5,5,7,7]
+  2019b7: c5 f5 f4 de                  	vpmuludq	ymm3, ymm1, ymm6
+  2019bb: c5 ed f4 d6                  	vpmuludq	ymm2, ymm2, ymm6
+  2019bf: c5 fd 70 db f5               	vpshufd	ymm3, ymm3, 0xf5        # ymm3 = ymm3[1,1,3,3,5,5,7,7]
+  2019c4: c4 e3 65 02 d2 aa            	vpblendd	ymm2, ymm3, ymm2, 0xaa  # ymm2 = ymm3[0],ymm2[1],ymm3[2],ymm2[3],ymm3[4],ymm2[5],ymm3[6],ymm2[7]
+  2019ca: c5 ed db df                  	vpand	ymm3, ymm2, ymm7
+  2019ce: c5 ed 72 d2 04               	vpsrld	ymm2, ymm2, 0x4
+  2019d3: c5 ed fe d3                  	vpaddd	ymm2, ymm2, ymm3
+  2019d7: c5 f5 fa ca                  	vpsubd	ymm1, ymm1, ymm2
+  2019db: c5 8d fe d0                  	vpaddd	ymm2, ymm14, ymm0
+  2019df: c5 85 fe c0                  	vpaddd	ymm0, ymm15, ymm0
+  2019e3: c5 fd 70 da f5               	vpshufd	ymm3, ymm2, 0xf5        # ymm3 = ymm2[1,1,3,3,5,5,7,7]
+  2019e8: c5 ed f4 e6                  	vpmuludq	ymm4, ymm2, ymm6
+  2019ec: c5 bd fe c9                  	vpaddd	ymm1, ymm8, ymm1
+  2019f0: c5 e5 f4 de                  	vpmuludq	ymm3, ymm3, ymm6
+  2019f4: c5 fc 5b c9                  	vcvtdq2ps	ymm1, ymm1
+  2019f8: c5 fd 70 e4 f5               	vpshufd	ymm4, ymm4, 0xf5        # ymm4 = ymm4[1,1,3,3,5,5,7,7]
+  2019fd: c5 fc 29 88 e0 b6 20 00      	vmovaps	ymmword ptr [rax + 0x20b6e0], ymm1
+  201a05: c4 e3 5d 02 db aa            	vpblendd	ymm3, ymm4, ymm3, 0xaa  # ymm3 = ymm4[0],ymm3[1],ymm4[2],ymm3[3],ymm4[4],ymm3[5],ymm4[6],ymm3[7]
+  201a0b: c5 e5 db cf                  	vpand	ymm1, ymm3, ymm7
+  201a0f: c5 e5 72 d3 04               	vpsrld	ymm3, ymm3, 0x4
+  201a14: c5 e5 fe c9                  	vpaddd	ymm1, ymm3, ymm1
+  201a18: c5 ed fa c9                  	vpsubd	ymm1, ymm2, ymm1
+  201a1c: c5 fd f4 d6                  	vpmuludq	ymm2, ymm0, ymm6
+  201a20: c5 bd fe c9                  	vpaddd	ymm1, ymm8, ymm1
+  201a24: c5 fc 5b c9                  	vcvtdq2ps	ymm1, ymm1
+  201a28: c5 fd 70 d2 f5               	vpshufd	ymm2, ymm2, 0xf5        # ymm2 = ymm2[1,1,3,3,5,5,7,7]
+  201a2d: c5 fc 29 88 00 b7 20 00      	vmovaps	ymmword ptr [rax + 0x20b700], ymm1
+  201a35: c5 fd 70 c8 f5               	vpshufd	ymm1, ymm0, 0xf5        # ymm1 = ymm0[1,1,3,3,5,5,7,7]
+  201a3a: c5 f5 f4 ce                  	vpmuludq	ymm1, ymm1, ymm6
+  201a3e: c4 e3 6d 02 c9 aa            	vpblendd	ymm1, ymm2, ymm1, 0xaa  # ymm1 = ymm2[0],ymm1[1],ymm2[2],ymm1[3],ymm2[4],ymm1[5],ymm2[6],ymm1[7]
+  201a44: c5 f5 db d7                  	vpand	ymm2, ymm1, ymm7
+  201a48: c5 f5 72 d1 04               	vpsrld	ymm1, ymm1, 0x4
+  201a4d: c5 f5 fe ca                  	vpaddd	ymm1, ymm1, ymm2
+  201a51: c5 fd fa c1                  	vpsubd	ymm0, ymm0, ymm1
+  201a55: c5 bd fe c0                  	vpaddd	ymm0, ymm8, ymm0
+  201a59: c5 fc 5b c0                  	vcvtdq2ps	ymm0, ymm0
+  201a5d: c5 fc 29 80 20 b7 20 00      	vmovaps	ymmword ptr [rax + 0x20b720], ymm0
+  201a65: 48 05 00 01 00 00            	add	rax, 0x100
+  201a6b: 0f 85 ff fd ff ff            	jne	0x201870 <_start+0x340>
+  201a71: c5 f8 77                     	vzeroupper
+  201a74: e8 37 07 00 00               	call	0x2021b0 <matmul>
+  201a79: c5 fd 6f 35 df e8 ff ff      	vmovdqa	ymm6, ymmword ptr [rip - 0x1721] # 0x200360
+  201a81: c5 fd 6f 7c 24 40            	vmovdqa	ymm7, ymmword ptr [rsp + 0x40]
+  201a87: c5 7d 6f 44 24 20            	vmovdqa	ymm8, ymmword ptr [rsp + 0x20]
+  201a8d: b8 40 b6 20 00               	mov	eax, 0x20b640
+  201a92: 31 c9                        	xor	ecx, ecx
+  201a94: 66 66 66 2e 0f 1f 84 00 00 00 00 00  	nop	word ptr cs:[rax + rax]
+  201aa0: c4 e1 f9 6e c9               	vmovq	xmm1, rcx
+  201aa5: c4 e1 f9 6e c3               	vmovq	xmm0, rbx
+  201aaa: 31 d2                        	xor	edx, edx
+  201aac: c5 fd 6f d6                  	vmovdqa	ymm2, ymm6
+  201ab0: c4 e2 7d 59 c9               	vpbroadcastq	ymm1, xmm1
+  201ab5: 66 66 2e 0f 1f 84 00 00 00 00 00     	nop	word ptr cs:[rax + rax]
+  201ac0: c4 e1 fa 2c 7c 90 08         	vcvttss2si	rdi, dword ptr [rax + 4*rdx + 0x8]
+  201ac7: c4 e1 fa 2c 74 90 0c         	vcvttss2si	rsi, dword ptr [rax + 4*rdx + 0xc]
+  201ace: c4 61 fa 2c 44 90 04         	vcvttss2si	r8, dword ptr [rax + 4*rdx + 0x4]
+  201ad5: c4 e1 f9 6e e7               	vmovq	xmm4, rdi
+  201ada: c4 e1 fa 2c 3c 90            	vcvttss2si	rdi, dword ptr [rax + 4*rdx]
+  201ae0: c4 e1 f9 6e de               	vmovq	xmm3, rsi
+  201ae5: 48 83 c2 04                  	add	rdx, 0x4
+  201ae9: c5 d9 6c db                  	vpunpcklqdq	xmm3, xmm4, xmm3 # xmm3 = xmm4[0],xmm3[0]
+  201aed: c4 c1 f9 6e e0               	vmovq	xmm4, r8
+  201af2: c4 e1 f9 6e ef               	vmovq	xmm5, rdi
+  201af7: c5 d1 6c e4                  	vpunpcklqdq	xmm4, xmm5, xmm4 # xmm4 = xmm5[0],xmm4[0]
+  201afb: c4 e3 5d 38 db 01            	vinserti128	ymm3, ymm4, xmm3, 0x1
+  201b01: c5 ed ef e1                  	vpxor	ymm4, ymm2, ymm1
+  201b05: c5 bd d4 d2                  	vpaddq	ymm2, ymm8, ymm2
+  201b09: c5 dd db e7                  	vpand	ymm4, ymm4, ymm7
+  201b0d: c5 dd f4 eb                  	vpmuludq	ymm5, ymm4, ymm3
+  201b11: c5 e5 73 d3 20               	vpsrlq	ymm3, ymm3, 0x20
+  201b16: c5 dd f4 db                  	vpmuludq	ymm3, ymm4, ymm3
+  201b1a: c5 d5 d4 c0                  	vpaddq	ymm0, ymm5, ymm0
+  201b1e: c5 e5 73 f3 20               	vpsllq	ymm3, ymm3, 0x20
+  201b23: c5 fd d4 c3                  	vpaddq	ymm0, ymm0, ymm3
+  201b27: 48 83 fa 40                  	cmp	rdx, 0x40
+  201b2b: 75 93                        	jne	0x201ac0 <_start+0x590>
+  201b2d: c4 e3 7d 39 c1 01            	vextracti128	xmm1, ymm0, 0x1
+  201b33: 48 ff c1                     	inc	rcx
+  201b36: 48 05 00 01 00 00            	add	rax, 0x100
+  201b3c: c5 f9 d4 c1                  	vpaddq	xmm0, xmm0, xmm1
+  201b40: c5 f9 70 c8 ee               	vpshufd	xmm1, xmm0, 0xee        # xmm1 = xmm0[2,3,2,3]
+  201b45: c5 f9 d4 c1                  	vpaddq	xmm0, xmm0, xmm1
+  201b49: c4 e1 f9 7e c3               	vmovq	rbx, xmm0
+  201b4e: 48 83 f9 40                  	cmp	rcx, 0x40
+  201b52: 0f 85 48 ff ff ff            	jne	0x201aa0 <_start+0x570>
+  201b58: c5 fd 6f 2d 80 e7 ff ff      	vmovdqa	ymm5, ymmword ptr [rip - 0x1880] # 0x2002e0
+  201b60: c5 fd 6f b4 24 a0 00 00 00   	vmovdqa	ymm6, ymmword ptr [rsp + 0xa0]
+  201b69: c5 fd 6f bc 24 80 00 00 00   	vmovdqa	ymm7, ymmword ptr [rsp + 0x80]
+  201b72: c5 7d 6f 44 24 60            	vmovdqa	ymm8, ymmword ptr [rsp + 0x60]
+  201b78: c5 7d 6f 0d 00 e7 ff ff      	vmovdqa	ymm9, ymmword ptr [rip - 0x1900] # 0x200280
+  201b80: c5 7d 6f 15 58 e6 ff ff      	vmovdqa	ymm10, ymmword ptr [rip - 0x19a8] # 0x2001e0
+  201b88: c5 7d 6f 1d 10 e7 ff ff      	vmovdqa	ymm11, ymmword ptr [rip - 0x18f0] # 0x2002a0
+  201b90: c5 7d 6f 25 88 e7 ff ff      	vmovdqa	ymm12, ymmword ptr [rip - 0x1878] # 0x200320
+  201b98: c5 7d 6f 2d 00 e8 ff ff      	vmovdqa	ymm13, ymmword ptr [rip - 0x1800] # 0x2003a0
+  201ba0: c5 7d 6f 35 d8 e5 ff ff      	vmovdqa	ymm14, ymmword ptr [rip - 0x1a28] # 0x200180
+  201ba8: c5 7d 6f 3d d0 e7 ff ff      	vmovdqa	ymm15, ymmword ptr [rip - 0x1830] # 0x200380
+  201bb0: 49 ff c6                     	inc	r14
+  201bb3: 49 83 fe 28                  	cmp	r14, 0x28
+  201bb7: 0f 85 a3 fc ff ff            	jne	0x201860 <_start+0x330>
+  201bbd: b8 02 00 00 00               	mov	eax, 0x2
+  201bc2: bf e8 04 20 00               	mov	edi, 0x2004e8
+  201bc7: 0f 05                        	syscall
+  201bc9: 48 85 db                     	test	rbx, rbx
+  201bcc: 79 0f                        	jns	0x201bdd <_start+0x6ad>
+  201bce: b8 01 00 00 00               	mov	eax, 0x1
+  201bd3: bf 2d 00 00 00               	mov	edi, 0x2d
+  201bd8: 0f 05                        	syscall
+  201bda: 48 f7 db                     	neg	rbx
+  201bdd: b8 14 00 00 00               	mov	eax, 0x14
+  201be2: 48 be cd cc cc cc cc cc cc cc	movabs	rsi, -0x3333333333333333
+  201bec: c6 44 24 14 00               	mov	byte ptr [rsp + 0x14], 0x0
+  201bf1: 66 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00 	nop	word ptr cs:[rax + rax]
+  201c00: 48 89 da                     	mov	rdx, rbx
+  201c03: 89 df                        	mov	edi, ebx
+  201c05: c4 e2 f3 f6 ce               	mulx	rcx, rcx, rsi
+  201c0a: 48 c1 e9 03                  	shr	rcx, 0x3
+  201c0e: 8d 14 09                     	lea	edx, [rcx + rcx]
+  201c11: 8d 14 92                     	lea	edx, [rdx + 4*rdx]
+  201c14: 29 d7                        	sub	edi, edx
+  201c16: 40 80 cf 30                  	or	dil, 0x30
+  201c1a: 40 88 7c 04 ff               	mov	byte ptr [rsp + rax - 0x1], dil
+  201c1f: 48 ff c8                     	dec	rax
+  201c22: 48 83 fb 09                  	cmp	rbx, 0x9
+  201c26: 48 89 cb                     	mov	rbx, rcx
+  201c29: 77 d5                        	ja	0x201c00 <_start+0x6d0>
+  201c2b: c4 e2 79 59 05 14 e8 ff ff   	vpbroadcastq	xmm0, qword ptr [rip - 0x17ec] # 0x200448
+  201c34: c5 f9 6f 0d 54 e8 ff ff      	vmovdqa	xmm1, xmmword ptr [rip - 0x17ac] # 0x200490
+  201c3c: c4 e2 79 58 15 9b e7 ff ff   	vpbroadcastd	xmm2, dword ptr [rip - 0x1865] # 0x2003e0
+  201c45: c4 e2 79 58 1d b6 e7 ff ff   	vpbroadcastd	xmm3, dword ptr [rip - 0x184a] # 0x200404
+  201c4e: c4 e2 79 58 25 91 e7 ff ff   	vpbroadcastd	xmm4, dword ptr [rip - 0x186f] # 0x2003e8
+  201c57: c4 62 7d 19 05 e0 e7 ff ff   	vbroadcastsd	ymm8, qword ptr [rip - 0x1820] # 0x200440
+  201c60: c4 62 79 79 0d 67 e8 ff ff   	vpbroadcastw	xmm9, word ptr [rip - 0x1799] # 0x2004d0
+  201c69: c4 62 79 58 15 7e e7 ff ff   	vpbroadcastd	xmm10, dword ptr [rip - 0x1882] # 0x2003f0
+  201c72: c4 62 79 58 1d 7d e7 ff ff   	vpbroadcastd	xmm11, dword ptr [rip - 0x1883] # 0x2003f8
+  201c7b: c4 62 79 79 25 4e e8 ff ff   	vpbroadcastw	xmm12, word ptr [rip - 0x17b2] # 0x2004d2
+  201c84: 48 8d 3c 04                  	lea	rdi, [rsp + rax]
+  201c88: b8 02 00 00 00               	mov	eax, 0x2
+  201c8d: 0f 05                        	syscall
+  201c8f: b8 01 00 00 00               	mov	eax, 0x1
+  201c94: bf 0a 00 00 00               	mov	edi, 0xa
+  201c99: 0f 05                        	syscall
+  201c9b: 48 c7 c0 00 e0 ff ff         	mov	rax, -0x2000
+  201ca2: 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00    	nop	word ptr cs:[rax + rax]
+  201cb0: c5 f1 fe ea                  	vpaddd	xmm5, xmm1, xmm2
+  201cb4: c5 7e e6 f1                  	vcvtdq2pd	ymm14, xmm1
+  201cb8: c5 f1 fe f3                  	vpaddd	xmm6, xmm1, xmm3
+  201cbc: c5 79 fd 3d ec e7 ff ff      	vpaddw	xmm15, xmm0, xmmword ptr [rip - 0x1814] # 0x2004b0
+  201cc4: c5 f1 fe fc                  	vpaddd	xmm7, xmm1, xmm4
+  201cc8: c5 79 fd 2d f0 e7 ff ff      	vpaddw	xmm13, xmm0, xmmword ptr [rip - 0x1810] # 0x2004c0
+  201cd0: c5 a1 fe c9                  	vpaddd	xmm1, xmm11, xmm1
+  201cd4: c5 fe e6 ed                  	vcvtdq2pd	ymm5, xmm5
+  201cd8: c5 fe e6 f6                  	vcvtdq2pd	ymm6, xmm6
+  201cdc: c5 fe e6 ff                  	vcvtdq2pd	ymm7, xmm7
+  201ce0: c4 41 0d 59 f0               	vmulpd	ymm14, ymm14, ymm8
+  201ce5: c5 bd 59 ed                  	vmulpd	ymm5, ymm8, ymm5
+  201ce9: c5 bd 59 f6                  	vmulpd	ymm6, ymm8, ymm6
+  201ced: c5 bd 59 ff                  	vmulpd	ymm7, ymm8, ymm7
+  201cf1: c5 7d 29 b0 40 16 21 00      	vmovapd	ymmword ptr [rax + 0x211640], ymm14
+  201cf9: c5 79 fd 35 9f e7 ff ff      	vpaddw	xmm14, xmm0, xmmword ptr [rip - 0x1861] # 0x2004a0
+  201d01: c5 fd 29 a8 60 16 21 00      	vmovapd	ymmword ptr [rax + 0x211660], ymm5
+  201d09: c5 b1 e4 e8                  	vpmulhuw	xmm5, xmm9, xmm0
+  201d0d: c5 fd 29 b0 80 16 21 00      	vmovapd	ymmword ptr [rax + 0x211680], ymm6
+  201d15: c5 fd 29 b8 a0 16 21 00      	vmovapd	ymmword ptr [rax + 0x2116a0], ymm7
+  201d1d: c5 f9 f9 f5                  	vpsubw	xmm6, xmm0, xmm5
+  201d21: c5 c9 71 d6 01               	vpsrlw	xmm6, xmm6, 0x1
+  201d26: c5 c9 fd ed                  	vpaddw	xmm5, xmm6, xmm5
+  201d2a: c5 d1 71 d5 02               	vpsrlw	xmm5, xmm5, 0x2
+  201d2f: c5 c9 71 f5 03               	vpsllw	xmm6, xmm5, 0x3
+  201d34: c5 d1 f9 ee                  	vpsubw	xmm5, xmm5, xmm6
+  201d38: c4 c1 01 e4 f1               	vpmulhuw	xmm6, xmm15, xmm9
+  201d3d: c5 f9 fd ed                  	vpaddw	xmm5, xmm0, xmm5
+  201d41: c5 99 fd c0                  	vpaddw	xmm0, xmm12, xmm0
+  201d45: c4 e2 79 33 ed               	vpmovzxwd	xmm5, xmm5      # xmm5 = xmm5[0],zero,xmm5[1],zero,xmm5[2],zero,xmm5[3],zero
+  201d4a: c5 a9 fe ed                  	vpaddd	xmm5, xmm10, xmm5
+  201d4e: c5 81 f9 fe                  	vpsubw	xmm7, xmm15, xmm6
+  201d52: c5 fe e6 ed                  	vcvtdq2pd	ymm5, xmm5
+  201d56: c5 c1 71 d7 01               	vpsrlw	xmm7, xmm7, 0x1
+  201d5b: c5 c1 fd f6                  	vpaddw	xmm6, xmm7, xmm6
+  201d5f: c5 c9 71 d6 02               	vpsrlw	xmm6, xmm6, 0x2
+  201d64: c5 fc 29 a8 40 36 21 00      	vmovaps	ymmword ptr [rax + 0x213640], ymm5
+  201d6c: c5 c1 71 f6 03               	vpsllw	xmm7, xmm6, 0x3
+  201d71: c5 c9 f9 f7                  	vpsubw	xmm6, xmm6, xmm7
+  201d75: c4 c1 11 e4 f9               	vpmulhuw	xmm7, xmm13, xmm9
+  201d7a: c5 81 fd f6                  	vpaddw	xmm6, xmm15, xmm6
+  201d7e: c4 e2 79 33 ee               	vpmovzxwd	xmm5, xmm6      # xmm5 = xmm6[0],zero,xmm6[1],zero,xmm6[2],zero,xmm6[3],zero
+  201d83: c5 a9 fe ed                  	vpaddd	xmm5, xmm10, xmm5
+  201d87: c5 11 f9 ff                  	vpsubw	xmm15, xmm13, xmm7
+  201d8b: c5 fe e6 ed                  	vcvtdq2pd	ymm5, xmm5
+  201d8f: c4 c1 01 71 d7 01            	vpsrlw	xmm15, xmm15, 0x1
+  201d95: c5 81 fd ff                  	vpaddw	xmm7, xmm15, xmm7
+  201d99: c5 c1 71 d7 02               	vpsrlw	xmm7, xmm7, 0x2
+  201d9e: c5 fc 29 a8 60 36 21 00      	vmovaps	ymmword ptr [rax + 0x213660], ymm5
+  201da6: c5 81 71 f7 03               	vpsllw	xmm15, xmm7, 0x3
+  201dab: c4 c1 41 f9 ff               	vpsubw	xmm7, xmm7, xmm15
+  201db0: c5 91 fd ff                  	vpaddw	xmm7, xmm13, xmm7
+  201db4: c4 41 09 e4 e9               	vpmulhuw	xmm13, xmm14, xmm9
+  201db9: c4 e2 79 33 ef               	vpmovzxwd	xmm5, xmm7      # xmm5 = xmm7[0],zero,xmm7[1],zero,xmm7[2],zero,xmm7[3],zero
+  201dbe: c5 a9 fe ed                  	vpaddd	xmm5, xmm10, xmm5
+  201dc2: c5 fe e6 ed                  	vcvtdq2pd	ymm5, xmm5
+  201dc6: c4 41 09 f9 fd               	vpsubw	xmm15, xmm14, xmm13
+  201dcb: c4 c1 01 71 d7 01            	vpsrlw	xmm15, xmm15, 0x1
+  201dd1: c4 41 01 fd ed               	vpaddw	xmm13, xmm15, xmm13
+  201dd6: c5 fc 29 a8 80 36 21 00      	vmovaps	ymmword ptr [rax + 0x213680], ymm5
+  201dde: c4 c1 11 71 d5 02            	vpsrlw	xmm13, xmm13, 0x2
+  201de4: c4 c1 01 71 f5 03            	vpsllw	xmm15, xmm13, 0x3
+  201dea: c4 41 11 f9 ef               	vpsubw	xmm13, xmm13, xmm15
+  201def: c4 41 09 fd ed               	vpaddw	xmm13, xmm14, xmm13
+  201df4: c4 c2 79 33 ed               	vpmovzxwd	xmm5, xmm13     # xmm5 = xmm13[0],zero,xmm13[1],zero,xmm13[2],zero,xmm13[3],zero
+  201df9: c5 a9 fe ed                  	vpaddd	xmm5, xmm10, xmm5
+  201dfd: c5 fe e6 ed                  	vcvtdq2pd	ymm5, xmm5
+  201e01: c5 fd 7f a8 a0 36 21 00      	vmovdqa	ymmword ptr [rax + 0x2136a0], ymm5
+  201e09: 48 83 e8 80                  	sub	rax, -0x80
+  201e0d: 0f 85 9d fe ff ff            	jne	0x201cb0 <_start+0x780>
+  201e13: c5 fb 10 0d 15 e6 ff ff      	vmovsd	xmm1, qword ptr [rip - 0x19eb] # 0x200430
+  201e1b: c5 f9 ef c0                  	vpxor	xmm0, xmm0, xmm0
+  201e1f: 31 c0                        	xor	eax, eax
+  201e21: 66 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00 	nop	word ptr cs:[rax + rax]
+  201e30: c5 e9 ef d2                  	vpxor	xmm2, xmm2, xmm2
+  201e34: 48 c7 c1 fc ff ff ff         	mov	rcx, -0x4
+  201e3b: 0f 1f 44 00 00               	nop	dword ptr [rax + rax]
+  201e40: c5 fd 28 1c cd 60 f6 20 00   	vmovapd	ymm3, ymmword ptr [8*rcx + 0x20f660]
+  201e49: c4 e2 e5 b8 14 cd 60 16 21 00	vfmadd231pd	ymm2, ymm3, ymmword ptr [8*rcx + 0x211660] # ymm2 = (ymm3 * mem) + ymm2
+  201e53: 48 83 c1 04                  	add	rcx, 0x4
+  201e57: 48 81 f9 fc 03 00 00         	cmp	rcx, 0x3fc
+  201e5e: 72 e0                        	jb	0x201e40 <_start+0x910>
+  201e60: c5 e9 c6 da 01               	vshufpd	xmm3, xmm2, xmm2, 0x1   # xmm3 = xmm2[1,0]
+  201e65: c5 eb 58 db                  	vaddsd	xmm3, xmm2, xmm3
+  201e69: c4 e3 7d 19 d2 01            	vextractf128	xmm2, ymm2, 0x1
+  201e6f: c5 eb 58 db                  	vaddsd	xmm3, xmm2, xmm3
+  201e73: c5 e9 c6 d2 01               	vshufpd	xmm2, xmm2, xmm2, 0x1   # xmm2 = xmm2[1,0]
+  201e78: c5 eb 58 d3                  	vaddsd	xmm2, xmm2, xmm3
+  201e7c: c5 f3 58 1c c5 40 f6 20 00   	vaddsd	xmm3, xmm1, qword ptr [8*rax + 0x20f640]
+  201e85: c5 fb 58 c2                  	vaddsd	xmm0, xmm0, xmm2
+  201e89: c5 fb 11 1c c5 40 f6 20 00   	vmovsd	qword ptr [8*rax + 0x20f640], xmm3
+  201e92: 48 ff c0                     	inc	rax
+  201e95: 48 3d c8 00 00 00            	cmp	rax, 0xc8
+  201e9b: 75 93                        	jne	0x201e30 <_start+0x900>
+  201e9d: c5 fb 59 05 7b e5 ff ff      	vmulsd	xmm0, xmm0, qword ptr [rip - 0x1a85] # 0x200420
+  201ea5: b8 02 00 00 00               	mov	eax, 0x2
+  201eaa: bf 16 05 20 00               	mov	edi, 0x200516
+  201eaf: 0f 05                        	syscall
+  201eb1: c4 e1 fb 2c d0               	vcvttsd2si	rdx, xmm0
+  201eb6: 48 85 d2                     	test	rdx, rdx
+  201eb9: 79 0f                        	jns	0x201eca <_start+0x99a>
+  201ebb: b8 01 00 00 00               	mov	eax, 0x1
+  201ec0: bf 2d 00 00 00               	mov	edi, 0x2d
+  201ec5: 0f 05                        	syscall
+  201ec7: 48 f7 da                     	neg	rdx
+  201eca: b8 14 00 00 00               	mov	eax, 0x14
+  201ecf: c6 44 24 14 00               	mov	byte ptr [rsp + 0x14], 0x0
+  201ed4: 66 66 66 2e 0f 1f 84 00 00 00 00 00  	nop	word ptr cs:[rax + rax]
+  201ee0: c4 e2 f3 f6 ce               	mulx	rcx, rcx, rsi
+  201ee5: 41 89 d0                     	mov	r8d, edx
+  201ee8: 48 c1 e9 03                  	shr	rcx, 0x3
+  201eec: 8d 3c 09                     	lea	edi, [rcx + rcx]
+  201eef: 8d 3c bf                     	lea	edi, [rdi + 4*rdi]
+  201ef2: 41 29 f8                     	sub	r8d, edi
+  201ef5: 41 80 c8 30                  	or	r8b, 0x30
+  201ef9: 44 88 44 04 ff               	mov	byte ptr [rsp + rax - 0x1], r8b
+  201efe: 48 ff c8                     	dec	rax
+  201f01: 48 83 fa 09                  	cmp	rdx, 0x9
+  201f05: 48 89 ca                     	mov	rdx, rcx
+  201f08: 77 d6                        	ja	0x201ee0 <_start+0x9b0>
+  201f0a: c5 fd 6f 0d 2e e4 ff ff      	vmovdqa	ymm1, ymmword ptr [rip - 0x1bd2] # 0x200340
+  201f12: 48 8d 3c 04                  	lea	rdi, [rsp + rax]
+  201f16: b8 02 00 00 00               	mov	eax, 0x2
+  201f1b: 0f 05                        	syscall
+  201f1d: b8 01 00 00 00               	mov	eax, 0x1
+  201f22: bf 0a 00 00 00               	mov	edi, 0xa
+  201f27: c5 f9 57 c0                  	vxorpd	xmm0, xmm0, xmm0
+  201f2b: 0f 05                        	syscall
+  201f2d: b8 e0 93 04 00               	mov	eax, 0x493e0
+  201f32: 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00    	nop	word ptr cs:[rax + rax]
+  201f40: c5 ed 72 f1 0d               	vpslld	ymm2, ymm1, 0xd
+  201f45: ff c8                        	dec	eax
+  201f47: c5 ed ef c9                  	vpxor	ymm1, ymm2, ymm1
+  201f4b: c5 ed 72 d1 11               	vpsrld	ymm2, ymm1, 0x11
+  201f50: c5 ed ef c9                  	vpxor	ymm1, ymm2, ymm1
+  201f54: c5 ed 72 f1 05               	vpslld	ymm2, ymm1, 0x5
+  201f59: c5 ed ef c9                  	vpxor	ymm1, ymm2, ymm1
+  201f5d: c5 f5 fe c0                  	vpaddd	ymm0, ymm1, ymm0
+  201f61: 75 dd                        	jne	0x201f40 <_start+0xa10>
+  201f63: c5 f9 7e c0                  	vmovd	eax, xmm0
+  201f67: bf d4 04 20 00               	mov	edi, 0x2004d4
+  201f6c: 48 89 c1                     	mov	rcx, rax
+  201f6f: 48 c1 e1 05                  	shl	rcx, 0x5
+  201f73: 48 29 c1                     	sub	rcx, rax
+  201f76: c4 e3 79 16 c0 01            	vpextrd	eax, xmm0, 0x1
+  201f7c: 48 01 c8                     	add	rax, rcx
+  201f7f: 48 89 c1                     	mov	rcx, rax
+  201f82: 48 c1 e1 05                  	shl	rcx, 0x5
+  201f86: 48 29 c1                     	sub	rcx, rax
+  201f89: c4 e3 79 16 c0 02            	vpextrd	eax, xmm0, 0x2
+  201f8f: 48 01 c8                     	add	rax, rcx
+  201f92: 48 89 c1                     	mov	rcx, rax
+  201f95: 48 c1 e1 05                  	shl	rcx, 0x5
+  201f99: 48 29 c1                     	sub	rcx, rax
+  201f9c: c4 e3 79 16 c0 03            	vpextrd	eax, xmm0, 0x3
+  201fa2: c4 e3 7d 39 c0 01            	vextracti128	xmm0, ymm0, 0x1
+  201fa8: c4 e3 79 16 c2 03            	vpextrd	edx, xmm0, 0x3
+  201fae: 48 01 c8                     	add	rax, rcx
+  201fb1: 48 89 c1                     	mov	rcx, rax
+  201fb4: 48 c1 e1 05                  	shl	rcx, 0x5
+  201fb8: 48 29 c1                     	sub	rcx, rax
+  201fbb: c5 f9 7e c0                  	vmovd	eax, xmm0
+  201fbf: 48 01 c8                     	add	rax, rcx
+  201fc2: 48 89 c1                     	mov	rcx, rax
+  201fc5: 48 c1 e1 05                  	shl	rcx, 0x5
+  201fc9: 48 29 c1                     	sub	rcx, rax
+  201fcc: c4 e3 79 16 c0 01            	vpextrd	eax, xmm0, 0x1
+  201fd2: 48 01 c8                     	add	rax, rcx
+  201fd5: 48 89 c1                     	mov	rcx, rax
+  201fd8: 48 c1 e1 05                  	shl	rcx, 0x5
+  201fdc: 48 29 c1                     	sub	rcx, rax
+  201fdf: c4 e3 79 16 c0 02            	vpextrd	eax, xmm0, 0x2
+  201fe5: 48 01 c8                     	add	rax, rcx
+  201fe8: 49 89 c0                     	mov	r8, rax
+  201feb: 49 c1 e0 05                  	shl	r8, 0x5
+  201fef: 49 29 c0                     	sub	r8, rax
+  201ff2: b8 02 00 00 00               	mov	eax, 0x2
+  201ff7: 0f 05                        	syscall
+  201ff9: 4c 01 c2                     	add	rdx, r8
+  201ffc: 79 0f                        	jns	0x20200d <_start+0xadd>
+  201ffe: b8 01 00 00 00               	mov	eax, 0x1
+  202003: bf 2d 00 00 00               	mov	edi, 0x2d
+  202008: 0f 05                        	syscall
+  20200a: 48 f7 da                     	neg	rdx
+  20200d: b8 14 00 00 00               	mov	eax, 0x14
+  202012: c6 44 24 14 00               	mov	byte ptr [rsp + 0x14], 0x0
+  202017: 66 0f 1f 84 00 00 00 00 00   	nop	word ptr [rax + rax]
+  202020: c4 e2 f3 f6 ce               	mulx	rcx, rcx, rsi
+  202025: 41 89 d0                     	mov	r8d, edx
+  202028: 48 c1 e9 03                  	shr	rcx, 0x3
+  20202c: 8d 3c 09                     	lea	edi, [rcx + rcx]
+  20202f: 8d 3c bf                     	lea	edi, [rdi + 4*rdi]
+  202032: 41 29 f8                     	sub	r8d, edi
+  202035: 41 80 c8 30                  	or	r8b, 0x30
+  202039: 44 88 44 04 ff               	mov	byte ptr [rsp + rax - 0x1], r8b
+  20203e: 48 ff c8                     	dec	rax
+  202041: 48 83 fa 09                  	cmp	rdx, 0x9
+  202045: 48 89 ca                     	mov	rdx, rcx
+  202048: 77 d6                        	ja	0x202020 <_start+0xaf0>
+  20204a: c5 fd 6f 15 ae e1 ff ff      	vmovdqa	ymm2, ymmword ptr [rip - 0x1e52] # 0x200200
+  202052: c5 fd 6f 05 66 e3 ff ff      	vmovdqa	ymm0, ymmword ptr [rip - 0x1c9a] # 0x2003c0
+  20205a: c5 fd 6f 0d fe e2 ff ff      	vmovdqa	ymm1, ymmword ptr [rip - 0x1d02] # 0x200360
+  202062: c4 e2 7d 58 1d 95 e3 ff ff   	vpbroadcastd	ymm3, dword ptr [rip - 0x1c6b] # 0x200400
+  20206b: c4 e2 7d 58 25 9c e3 ff ff   	vpbroadcastd	ymm4, dword ptr [rip - 0x1c64] # 0x200410
+  202074: c4 e2 7d 59 2d bb e3 ff ff   	vpbroadcastq	ymm5, qword ptr [rip - 0x1c45] # 0x200438
+  20207d: c4 e2 7d 59 35 a2 e3 ff ff   	vpbroadcastq	ymm6, qword ptr [rip - 0x1c5e] # 0x200428
+  202086: c4 e2 7d 59 3d 89 e3 ff ff   	vpbroadcastq	ymm7, qword ptr [rip - 0x1c77] # 0x200418
+  20208f: c4 62 7d 58 05 6c e3 ff ff   	vpbroadcastd	ymm8, dword ptr [rip - 0x1c94] # 0x200404
+  202098: 48 8d 3c 04                  	lea	rdi, [rsp + rax]
+  20209c: b8 02 00 00 00               	mov	eax, 0x2
+  2020a1: 0f 05                        	syscall
+  2020a3: b8 01 00 00 00               	mov	eax, 0x1
+  2020a8: bf 0a 00 00 00               	mov	edi, 0xa
+  2020ad: 0f 05                        	syscall
+  2020af: 48 c7 c0 00 c0 ff ff         	mov	rax, -0x4000
+  2020b6: c5 7d 6f ca                  	vmovdqa	ymm9, ymm2
+  2020ba: 66 0f 1f 44 00 00            	nop	word ptr [rax + rax]
+  2020c0: c4 62 6d 40 d3               	vpmulld	ymm10, ymm2, ymm3
+  2020c5: c5 75 ef dd                  	vpxor	ymm11, ymm1, ymm5
+  2020c9: c5 7d ef e5                  	vpxor	ymm12, ymm0, ymm5
+  2020cd: c4 62 35 40 eb               	vpmulld	ymm13, ymm9, ymm3
+  2020d2: c5 f5 d4 cf                  	vpaddq	ymm1, ymm1, ymm7
+  2020d6: c5 fd d4 c7                  	vpaddq	ymm0, ymm0, ymm7
+  2020da: c5 bd fe d2                  	vpaddd	ymm2, ymm8, ymm2
+  2020de: c4 41 35 fe c8               	vpaddd	ymm9, ymm9, ymm8
+  2020e3: c4 42 4d 37 db               	vpcmpgtq	ymm11, ymm6, ymm11
+  2020e8: c4 42 4d 37 e4               	vpcmpgtq	ymm12, ymm6, ymm12
+  2020ed: c4 41 25 6b dc               	vpackssdw	ymm11, ymm11, ymm12
+  2020f2: c4 43 fd 00 db d8            	vpermq	ymm11, ymm11, 0xd8      # ymm11 = ymm11[0,2,1,3]
+  2020f8: c5 2d fe d4                  	vpaddd	ymm10, ymm10, ymm4
+  2020fc: c4 43 2d 4a d5 b0            	vblendvps	ymm10, ymm10, ymm13, ymm11
+  202102: c4 41 7c 5b d2               	vcvtdq2ps	ymm10, ymm10
+  202107: c5 7c 29 90 40 76 21 00      	vmovaps	ymmword ptr [rax + 0x217640], ymm10
+  20210f: 48 83 c0 20                  	add	rax, 0x20
+  202113: 75 ab                        	jne	0x2020c0 <_start+0xb90>
+  202115: 31 c0                        	xor	eax, eax
+  202117: 31 f6                        	xor	esi, esi
+  202119: 0f 1f 80 00 00 00 00         	nop	dword ptr [rax]
+  202120: 8d 48 03                     	lea	ecx, [rax + 0x3]
+  202123: c5 8a 2a c1                  	vcvtsi2ss	xmm0, xmm14, ecx
+  202127: 48 c7 c1 f8 ff ff ff         	mov	rcx, -0x8
+  20212e: c4 e2 7d 18 c8               	vbroadcastss	ymm1, xmm0
+  202133: c5 f8 57 c0                  	vxorps	xmm0, xmm0, xmm0
+  202137: 66 0f 1f 84 00 00 00 00 00   	nop	word ptr [rax + rax]
+  202140: c5 fc 28 14 8d 60 36 21 00   	vmovaps	ymm2, ymmword ptr [4*rcx + 0x213660]
+  202149: 48 83 c1 08                  	add	rcx, 0x8
+  20214d: c5 ec 5e d1                  	vdivps	ymm2, ymm2, ymm1
+  202151: c5 fe 5b d2                  	vcvttps2dq	ymm2, ymm2
+  202155: c5 fd fe c2                  	vpaddd	ymm0, ymm0, ymm2
+  202159: 48 81 f9 f8 0f 00 00         	cmp	rcx, 0xff8
+  202160: 72 de                        	jb	0x202140 <_start+0xc10>
+  202162: c4 e3 7d 39 c1 01            	vextracti128	xmm1, ymm0, 0x1
+  202168: c4 e2 7d 25 c0               	vpmovsxdq	ymm0, xmm0
+  20216d: ff c0                        	inc	eax
+  20216f: c4 e2 7d 25 c9               	vpmovsxdq	ymm1, xmm1
+  202174: c5 fd d4 c1                  	vpaddq	ymm0, ymm0, ymm1
+  202178: c4 e3 7d 39 c1 01            	vextracti128	xmm1, ymm0, 0x1
+  20217e: c5 f9 d4 c1                  	vpaddq	xmm0, xmm0, xmm1
+  202182: c5 f9 70 c8 ee               	vpshufd	xmm1, xmm0, 0xee        # xmm1 = xmm0[2,3,2,3]
+  202187: c5 f9 d4 c1                  	vpaddq	xmm0, xmm0, xmm1
+  20218b: c4 e1 f9 7e c1               	vmovq	rcx, xmm0
+  202190: 48 01 ce                     	add	rsi, rcx
+  202193: 83 f8 14                     	cmp	eax, 0x14
+  202196: 75 88                        	jne	0x202120 <_start+0xbf0>
+  202198: bf 00 05 20 00               	mov	edi, 0x200500
+  20219d: c5 f8 77                     	vzeroupper
+  2021a0: e8 2b 02 00 00               	call	0x2023d0 <print_line>
+  2021a5: 31 c0                        	xor	eax, eax
+  2021a7: 31 ff                        	xor	edi, edi
+  2021a9: 0f 05                        	syscall
+  2021ab: 0f 1f 44 00 00               	nop	dword ptr [rax + rax]
+
+00000000002021b0 <matmul>:
+  2021b0: 55                           	push	rbp
+  2021b1: b8 40 76 20 00               	mov	eax, 0x207640
+  2021b6: 31 c9                        	xor	ecx, ecx
+  2021b8: 48 89 e5                     	mov	rbp, rsp
+  2021bb: 0f 1f 44 00 00               	nop	dword ptr [rax + rax]
+  2021c0: c5 f8 57 c0                  	vxorps	xmm0, xmm0, xmm0
+  2021c4: 48 c7 c2 00 c0 ff ff         	mov	rdx, -0x4000
+  2021cb: 48 89 c6                     	mov	rsi, rax
+  2021ce: 66 90                        	nop
+  2021d0: c4 e2 7d 18 0e               	vbroadcastss	ymm1, dword ptr [rsi]
+  2021d5: 48 83 c6 04                  	add	rsi, 0x4
+  2021d9: c4 e2 75 b8 82 40 76 20 00   	vfmadd231ps	ymm0, ymm1, ymmword ptr [rdx + 0x207640] # ymm0 = (ymm1 * mem) + ymm0
+  2021e2: 48 81 c2 00 01 00 00         	add	rdx, 0x100
+  2021e9: 75 e5                        	jne	0x2021d0 <matmul+0x20>
+  2021eb: 48 89 ca                     	mov	rdx, rcx
+  2021ee: 48 c7 c6 00 c0 ff ff         	mov	rsi, -0x4000
+  2021f5: 48 89 c7                     	mov	rdi, rax
+  2021f8: 48 c1 e2 08                  	shl	rdx, 0x8
+  2021fc: c5 fc 29 82 40 b6 20 00      	vmovaps	ymmword ptr [rdx + 0x20b640], ymm0
+  202204: c5 f8 57 c0                  	vxorps	xmm0, xmm0, xmm0
+  202208: 0f 1f 84 00 00 00 00 00      	nop	dword ptr [rax + rax]
+  202210: c4 e2 7d 18 0f               	vbroadcastss	ymm1, dword ptr [rdi]
+  202215: 48 83 c7 04                  	add	rdi, 0x4
+  202219: c4 e2 75 b8 86 60 76 20 00   	vfmadd231ps	ymm0, ymm1, ymmword ptr [rsi + 0x207660] # ymm0 = (ymm1 * mem) + ymm0
+  202222: 48 81 c6 00 01 00 00         	add	rsi, 0x100
+  202229: 75 e5                        	jne	0x202210 <matmul+0x60>
+  20222b: c5 fc 29 82 60 b6 20 00      	vmovaps	ymmword ptr [rdx + 0x20b660], ymm0
+  202233: c5 f8 57 c0                  	vxorps	xmm0, xmm0, xmm0
+  202237: 48 c7 c6 00 c0 ff ff         	mov	rsi, -0x4000
+  20223e: 48 89 c7                     	mov	rdi, rax
+  202241: 66 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00 	nop	word ptr cs:[rax + rax]
+  202250: c4 e2 7d 18 0f               	vbroadcastss	ymm1, dword ptr [rdi]
+  202255: 48 83 c7 04                  	add	rdi, 0x4
+  202259: c4 e2 75 b8 86 80 76 20 00   	vfmadd231ps	ymm0, ymm1, ymmword ptr [rsi + 0x207680] # ymm0 = (ymm1 * mem) + ymm0
+  202262: 48 81 c6 00 01 00 00         	add	rsi, 0x100
+  202269: 75 e5                        	jne	0x202250 <matmul+0xa0>
+  20226b: c5 fc 29 82 80 b6 20 00      	vmovaps	ymmword ptr [rdx + 0x20b680], ymm0
+  202273: c5 f8 57 c0                  	vxorps	xmm0, xmm0, xmm0
+  202277: 48 c7 c6 00 c0 ff ff         	mov	rsi, -0x4000
+  20227e: 48 89 c7                     	mov	rdi, rax
+  202281: 66 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00 	nop	word ptr cs:[rax + rax]
+  202290: c4 e2 7d 18 0f               	vbroadcastss	ymm1, dword ptr [rdi]
+  202295: 48 83 c7 04                  	add	rdi, 0x4
+  202299: c4 e2 75 b8 86 a0 76 20 00   	vfmadd231ps	ymm0, ymm1, ymmword ptr [rsi + 0x2076a0] # ymm0 = (ymm1 * mem) + ymm0
+  2022a2: 48 81 c6 00 01 00 00         	add	rsi, 0x100
+  2022a9: 75 e5                        	jne	0x202290 <matmul+0xe0>
+  2022ab: c5 fc 29 82 a0 b6 20 00      	vmovaps	ymmword ptr [rdx + 0x20b6a0], ymm0
+  2022b3: c5 f8 57 c0                  	vxorps	xmm0, xmm0, xmm0
+  2022b7: 48 c7 c6 00 c0 ff ff         	mov	rsi, -0x4000
+  2022be: 48 89 c7                     	mov	rdi, rax
+  2022c1: 66 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00 	nop	word ptr cs:[rax + rax]
+  2022d0: c4 e2 7d 18 0f               	vbroadcastss	ymm1, dword ptr [rdi]
+  2022d5: 48 83 c7 04                  	add	rdi, 0x4
+  2022d9: c4 e2 75 b8 86 c0 76 20 00   	vfmadd231ps	ymm0, ymm1, ymmword ptr [rsi + 0x2076c0] # ymm0 = (ymm1 * mem) + ymm0
+  2022e2: 48 81 c6 00 01 00 00         	add	rsi, 0x100
+  2022e9: 75 e5                        	jne	0x2022d0 <matmul+0x120>
+  2022eb: c5 fc 29 82 c0 b6 20 00      	vmovaps	ymmword ptr [rdx + 0x20b6c0], ymm0
+  2022f3: c5 f8 57 c0                  	vxorps	xmm0, xmm0, xmm0
+  2022f7: 48 c7 c6 00 c0 ff ff         	mov	rsi, -0x4000
+  2022fe: 48 89 c7                     	mov	rdi, rax
+  202301: 66 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00 	nop	word ptr cs:[rax + rax]
+  202310: c4 e2 7d 18 0f               	vbroadcastss	ymm1, dword ptr [rdi]
+  202315: 48 83 c7 04                  	add	rdi, 0x4
+  202319: c4 e2 75 b8 86 e0 76 20 00   	vfmadd231ps	ymm0, ymm1, ymmword ptr [rsi + 0x2076e0] # ymm0 = (ymm1 * mem) + ymm0
+  202322: 48 81 c6 00 01 00 00         	add	rsi, 0x100
+  202329: 75 e5                        	jne	0x202310 <matmul+0x160>
+  20232b: c5 fc 29 82 e0 b6 20 00      	vmovaps	ymmword ptr [rdx + 0x20b6e0], ymm0
+  202333: c5 f8 57 c0                  	vxorps	xmm0, xmm0, xmm0
+  202337: 48 c7 c6 00 c0 ff ff         	mov	rsi, -0x4000
+  20233e: 48 89 c7                     	mov	rdi, rax
+  202341: 66 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00 	nop	word ptr cs:[rax + rax]
+  202350: c4 e2 7d 18 0f               	vbroadcastss	ymm1, dword ptr [rdi]
+  202355: 48 83 c7 04                  	add	rdi, 0x4
+  202359: c4 e2 75 b8 86 00 77 20 00   	vfmadd231ps	ymm0, ymm1, ymmword ptr [rsi + 0x207700] # ymm0 = (ymm1 * mem) + ymm0
+  202362: 48 81 c6 00 01 00 00         	add	rsi, 0x100
+  202369: 75 e5                        	jne	0x202350 <matmul+0x1a0>
+  20236b: c5 fc 29 82 00 b7 20 00      	vmovaps	ymmword ptr [rdx + 0x20b700], ymm0
+  202373: c5 f8 57 c0                  	vxorps	xmm0, xmm0, xmm0
+  202377: 48 c7 c6 00 c0 ff ff         	mov	rsi, -0x4000
+  20237e: 48 89 c7                     	mov	rdi, rax
+  202381: 66 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00 	nop	word ptr cs:[rax + rax]
+  202390: c4 e2 7d 18 0f               	vbroadcastss	ymm1, dword ptr [rdi]
+  202395: 48 83 c7 04                  	add	rdi, 0x4
+  202399: c4 e2 75 b8 86 20 77 20 00   	vfmadd231ps	ymm0, ymm1, ymmword ptr [rsi + 0x207720] # ymm0 = (ymm1 * mem) + ymm0
+  2023a2: 48 81 c6 00 01 00 00         	add	rsi, 0x100
+  2023a9: 75 e5                        	jne	0x202390 <matmul+0x1e0>
+  2023ab: 48 ff c1                     	inc	rcx
+  2023ae: 48 05 00 01 00 00            	add	rax, 0x100
+  2023b4: c5 fc 29 82 20 b7 20 00      	vmovaps	ymmword ptr [rdx + 0x20b720], ymm0
+  2023bc: 48 83 f9 40                  	cmp	rcx, 0x40
+  2023c0: 0f 85 fa fd ff ff            	jne	0x2021c0 <matmul+0x10>
+  2023c6: 5d                           	pop	rbp
+  2023c7: c5 f8 77                     	vzeroupper
+  2023ca: c3                           	ret
+  2023cb: 0f 1f 44 00 00               	nop	dword ptr [rax + rax]
+
+00000000002023d0 <print_line>:
+  2023d0: b8 02 00 00 00               	mov	eax, 0x2
+  2023d5: 0f 05                        	syscall
+  2023d7: 48 89 f2                     	mov	rdx, rsi
+  2023da: 48 85 f6                     	test	rsi, rsi
+  2023dd: 79 0f                        	jns	0x2023ee <print_line+0x1e>
+  2023df: b8 01 00 00 00               	mov	eax, 0x1
+  2023e4: bf 2d 00 00 00               	mov	edi, 0x2d
+  2023e9: 0f 05                        	syscall
+  2023eb: 48 f7 da                     	neg	rdx
+  2023ee: 55                           	push	rbp
+  2023ef: 48 89 e5                     	mov	rbp, rsp
+  2023f2: b8 14 00 00 00               	mov	eax, 0x14
+  2023f7: 48 b9 cd cc cc cc cc cc cc cc	movabs	rcx, -0x3333333333333333
+  202401: c6 45 f4 00                  	mov	byte ptr [rbp - 0xc], 0x0
+  202405: 66 66 2e 0f 1f 84 00 00 00 00 00     	nop	word ptr cs:[rax + rax]
+  202410: c4 e2 cb f6 f1               	mulx	rsi, rsi, rcx
+  202415: 41 89 d0                     	mov	r8d, edx
+  202418: 48 c1 ee 03                  	shr	rsi, 0x3
+  20241c: 8d 3c 36                     	lea	edi, [rsi + rsi]
+  20241f: 8d 3c bf                     	lea	edi, [rdi + 4*rdi]
+  202422: 41 29 f8                     	sub	r8d, edi
+  202425: 41 80 c8 30                  	or	r8b, 0x30
+  202429: 44 88 44 05 df               	mov	byte ptr [rbp + rax - 0x21], r8b
+  20242e: 48 ff c8                     	dec	rax
+  202431: 48 83 fa 09                  	cmp	rdx, 0x9
+  202435: 48 89 f2                     	mov	rdx, rsi
+  202438: 77 d6                        	ja	0x202410 <print_line+0x40>
+  20243a: 48 8d 7c 05 e0               	lea	rdi, [rbp + rax - 0x20]
+  20243f: b8 02 00 00 00               	mov	eax, 0x2
+  202444: 0f 05                        	syscall
+  202446: b8 01 00 00 00               	mov	eax, 0x1
+  20244b: bf 0a 00 00 00               	mov	edi, 0xa
+  202450: 0f 05                        	syscall
+  202452: 5d                           	pop	rbp
+  202453: c3                           	ret
+  202454: cc                           	int3
+  202455: cc                           	int3
+  202456: cc                           	int3
+  202457: cc                           	int3
+  202458: cc                           	int3
+  202459: cc                           	int3
+  20245a: cc                           	int3
+  20245b: cc                           	int3
+  20245c: cc                           	int3
+  20245d: cc                           	int3
+  20245e: cc                           	int3
+  20245f: cc                           	int3
+
+0000000000202460 <memset>:
+  202460: 48 89 f8                     	mov	rax, rdi
+  202463: 48 85 d2                     	test	rdx, rdx
+  202466: 0f 84 97 00 00 00            	je	0x202503 <memset+0xa3>
+  20246c: 48 83 fa 10                  	cmp	rdx, 0x10
+  202470: 73 0b                        	jae	0x20247d <memset+0x1d>
+  202472: 48 89 c7                     	mov	rdi, rax
+  202475: 49 89 d0                     	mov	r8, rdx
+  202478: e9 8a 00 00 00               	jmp	0x202507 <memset+0xa7>
+  20247d: 48 81 fa 80 00 00 00         	cmp	rdx, 0x80
+  202484: 73 04                        	jae	0x20248a <memset+0x2a>
+  202486: 31 c9                        	xor	ecx, ecx
+  202488: eb 40                        	jmp	0x2024ca <memset+0x6a>
+  20248a: c5 f9 6e c6                  	vmovd	xmm0, esi
+  20248e: 48 89 d1                     	mov	rcx, rdx
+  202491: 31 ff                        	xor	edi, edi
+  202493: 48 83 e1 80                  	and	rcx, -0x80
+  202497: c4 e2 7d 78 c0               	vpbroadcastb	ymm0, xmm0
+  20249c: 0f 1f 40 00                  	nop	dword ptr [rax]
+  2024a0: c5 fe 7f 04 38               	vmovdqu	ymmword ptr [rax + rdi], ymm0
+  2024a5: c5 fe 7f 44 38 20            	vmovdqu	ymmword ptr [rax + rdi + 0x20], ymm0
+  2024ab: c5 fe 7f 44 38 40            	vmovdqu	ymmword ptr [rax + rdi + 0x40], ymm0
+  2024b1: c5 fe 7f 44 38 60            	vmovdqu	ymmword ptr [rax + rdi + 0x60], ymm0
+  2024b7: 48 83 ef 80                  	sub	rdi, -0x80
+  2024bb: 48 39 f9                     	cmp	rcx, rdi
+  2024be: 75 e0                        	jne	0x2024a0 <memset+0x40>
+  2024c0: 48 39 d1                     	cmp	rcx, rdx
+  2024c3: 74 3e                        	je	0x202503 <memset+0xa3>
+  2024c5: f6 c2 70                     	test	dl, 0x70
+  2024c8: 74 57                        	je	0x202521 <memset+0xc1>
+  2024ca: c5 f9 6e c6                  	vmovd	xmm0, esi
+  2024ce: 49 89 d1                     	mov	r9, rdx
+  2024d1: 41 89 d0                     	mov	r8d, edx
+  2024d4: 49 83 e1 f0                  	and	r9, -0x10
+  2024d8: 41 83 e0 0f                  	and	r8d, 0xf
+  2024dc: 4a 8d 3c 08                  	lea	rdi, [rax + r9]
+  2024e0: c4 e2 79 78 c0               	vpbroadcastb	xmm0, xmm0
+  2024e5: 66 66 2e 0f 1f 84 00 00 00 00 00     	nop	word ptr cs:[rax + rax]
+  2024f0: c5 fa 7f 04 08               	vmovdqu	xmmword ptr [rax + rcx], xmm0
+  2024f5: 48 83 c1 10                  	add	rcx, 0x10
+  2024f9: 49 39 c9                     	cmp	r9, rcx
+  2024fc: 75 f2                        	jne	0x2024f0 <memset+0x90>
+  2024fe: 49 39 d1                     	cmp	r9, rdx
+  202501: 75 04                        	jne	0x202507 <memset+0xa7>
+  202503: c5 f8 77                     	vzeroupper
+  202506: c3                           	ret
+  202507: 55                           	push	rbp
+  202508: 31 c9                        	xor	ecx, ecx
+  20250a: 48 89 e5                     	mov	rbp, rsp
+  20250d: 0f 1f 00                     	nop	dword ptr [rax]
+  202510: 40 88 34 0f                  	mov	byte ptr [rdi + rcx], sil
+  202514: 48 ff c1                     	inc	rcx
+  202517: 49 39 c8                     	cmp	r8, rcx
+  20251a: 75 f4                        	jne	0x202510 <memset+0xb0>
+  20251c: 5d                           	pop	rbp
+  20251d: c5 f8 77                     	vzeroupper
+  202520: c3                           	ret
+  202521: 48 01 c1                     	add	rcx, rax
+  202524: 83 e2 7f                     	and	edx, 0x7f
+  202527: 48 89 cf                     	mov	rdi, rcx
+  20252a: e9 46 ff ff ff               	jmp	0x202475 <memset+0x15>
+  20252f: 90                           	nop
+
+0000000000202530 <memcpy>:
+  202530: 48 89 f8                     	mov	rax, rdi
+  202533: 48 85 d2                     	test	rdx, rdx
+  202536: 0f 84 bc 00 00 00            	je	0x2025f8 <memcpy+0xc8>
+  20253c: 48 83 fa 10                  	cmp	rdx, 0x10
+  202540: 72 1c                        	jb	0x20255e <memcpy+0x2e>
+  202542: 48 89 c1                     	mov	rcx, rax
+  202545: 48 29 f1                     	sub	rcx, rsi
+  202548: 48 81 f9 80 00 00 00         	cmp	rcx, 0x80
+  20254f: 72 0d                        	jb	0x20255e <memcpy+0x2e>
+  202551: 48 81 fa 80 00 00 00         	cmp	rdx, 0x80
+  202558: 73 12                        	jae	0x20256c <memcpy+0x3c>
+  20255a: 31 c9                        	xor	ecx, ecx
+  20255c: eb 63                        	jmp	0x2025c1 <memcpy+0x91>
+  20255e: 48 89 f7                     	mov	rdi, rsi
+  202561: 49 89 c0                     	mov	r8, rax
+  202564: 49 89 d1                     	mov	r9, rdx
+  202567: e9 90 00 00 00               	jmp	0x2025fc <memcpy+0xcc>
+  20256c: 48 89 d1                     	mov	rcx, rdx
+  20256f: 31 ff                        	xor	edi, edi
+  202571: 48 83 e1 80                  	and	rcx, -0x80
+  202575: 66 66 2e 0f 1f 84 00 00 00 00 00     	nop	word ptr cs:[rax + rax]
+  202580: c5 fc 10 04 3e               	vmovups	ymm0, ymmword ptr [rsi + rdi]
+  202585: c5 fc 10 4c 3e 20            	vmovups	ymm1, ymmword ptr [rsi + rdi + 0x20]
+  20258b: c5 fc 10 54 3e 40            	vmovups	ymm2, ymmword ptr [rsi + rdi + 0x40]
+  202591: c5 fc 10 5c 3e 60            	vmovups	ymm3, ymmword ptr [rsi + rdi + 0x60]
+  202597: c5 fc 11 04 38               	vmovups	ymmword ptr [rax + rdi], ymm0
+  20259c: c5 fc 11 4c 38 20            	vmovups	ymmword ptr [rax + rdi + 0x20], ymm1
+  2025a2: c5 fc 11 54 38 40            	vmovups	ymmword ptr [rax + rdi + 0x40], ymm2
+  2025a8: c5 fc 11 5c 38 60            	vmovups	ymmword ptr [rax + rdi + 0x60], ymm3
+  2025ae: 48 83 ef 80                  	sub	rdi, -0x80
+  2025b2: 48 39 f9                     	cmp	rcx, rdi
+  2025b5: 75 c9                        	jne	0x202580 <memcpy+0x50>
+  2025b7: 48 39 d1                     	cmp	rcx, rdx
+  2025ba: 74 3c                        	je	0x2025f8 <memcpy+0xc8>
+  2025bc: f6 c2 70                     	test	dl, 0x70
+  2025bf: 74 64                        	je	0x202625 <memcpy+0xf5>
+  2025c1: 49 89 d2                     	mov	r10, rdx
+  2025c4: 41 89 d1                     	mov	r9d, edx
+  2025c7: 49 83 e2 f0                  	and	r10, -0x10
+  2025cb: 41 83 e1 0f                  	and	r9d, 0xf
+  2025cf: 4a 8d 3c 16                  	lea	rdi, [rsi + r10]
+  2025d3: 4e 8d 04 10                  	lea	r8, [rax + r10]
+  2025d7: 66 0f 1f 84 00 00 00 00 00   	nop	word ptr [rax + rax]
+  2025e0: c5 f8 10 04 0e               	vmovups	xmm0, xmmword ptr [rsi + rcx]
+  2025e5: c5 f8 11 04 08               	vmovups	xmmword ptr [rax + rcx], xmm0
+  2025ea: 48 83 c1 10                  	add	rcx, 0x10
+  2025ee: 49 39 ca                     	cmp	r10, rcx
+  2025f1: 75 ed                        	jne	0x2025e0 <memcpy+0xb0>
+  2025f3: 49 39 d2                     	cmp	r10, rdx
+  2025f6: 75 04                        	jne	0x2025fc <memcpy+0xcc>
+  2025f8: c5 f8 77                     	vzeroupper
+  2025fb: c3                           	ret
+  2025fc: 55                           	push	rbp
+  2025fd: 31 c9                        	xor	ecx, ecx
+  2025ff: 48 89 e5                     	mov	rbp, rsp
+  202602: 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00    	nop	word ptr cs:[rax + rax]
+  202610: 0f b6 14 0f                  	movzx	edx, byte ptr [rdi + rcx]
+  202614: 41 88 14 08                  	mov	byte ptr [r8 + rcx], dl
+  202618: 48 ff c1                     	inc	rcx
+  20261b: 49 39 c9                     	cmp	r9, rcx
+  20261e: 75 f0                        	jne	0x202610 <memcpy+0xe0>
+  202620: 5d                           	pop	rbp
+  202621: c5 f8 77                     	vzeroupper
+  202624: c3                           	ret
+  202625: 48 01 ce                     	add	rsi, rcx
+  202628: 83 e2 7f                     	and	edx, 0x7f
+  20262b: 4c 8d 04 08                  	lea	r8, [rax + rcx]
+  20262f: 48 89 f7                     	mov	rdi, rsi
+  202632: e9 2d ff ff ff               	jmp	0x202564 <memcpy+0x34>

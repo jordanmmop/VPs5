@@ -86,10 +86,10 @@ constexpr std::array kFeatures = {
             "vérifié manuellement (captures d'écran)"},
     // --- x86-64 (project test programs; NOT PS5 software) ------------------------------------------
     Feature{"x86-64", "Interpréteur x86-64 (sous-ensemble défini)", S::Implemented,
-            "222 mnémoniques : instructions entières du code C compilé, BMI1/BMI2, AVX/AVX2/FMA (encodage VEX), "
+            "230 mnémoniques : instructions entières du code C compilé, BMI1/BMI2, AVX/AVX2/FMA (encodage VEX), "
             "atomiques, segments FS/GS, mode 64 bits utilisateur. Toute instruction hors du sous-ensemble (x87, "
             "SSE non VEX, AVX-512, instructions système, chaînes...) arrête le programme avec un message explicite.",
-            "programmes de test : sorties exactes ; 371 formes d'instructions comparées au processeur hôte "
+            "programmes de test : sorties exactes ; 397 formes d'instructions comparées au processeur hôte "
             "(entrées aléatoires) ; fautes précises testées"},
     Feature{"x86-64", "Couche système minimale (ABI de test v2)", S::Implemented,
             "16 appels : sortie console, mémoire dynamique (map / unmap / protect), horloge monotone, base FS, "
@@ -103,13 +103,15 @@ constexpr std::array kFeatures = {
             "atomiques réellement atomiques (lock, xchg, cmpxchg, xadd) ; interblocage détecté et expliqué.",
             "programmes threads, tls, parallel sur 1 à 8 cœurs ; 300 exécutions parallèles sans écart ; "
             "contre-épreuve (atomicité volontairement cassée détectée)"},
-    Feature{"x86-64", "Recompilation dynamique des blocs (v0.6)", S::Experimental,
-            "Blocs fréquents ré-encodés en code hôte (registres invités dans les registres hôtes, TLB logicielle "
-            "par cœur, blocs chaînés, budget d'instructions exact, W^X par mappage double). Instructions entières "
-            "et atomiques seulement : vectoriel, division, chaînes et appels système restent interprétés. Active "
-            "par défaut sur un hôte x86-64 ; ×15 sur benchmark, ×46 sur parallel (1 cœur), mesuré.",
-            "identique à l'interpréteur sur 14 programmes × 2 × 2 configurations (sortie, instructions, registres, "
-            "mémoire) ; 187 formes comparées au processeur hôte ; contre-épreuves détectées ; Linux seulement"},
+    Feature{"x86-64", "Recompilation dynamique des blocs (v0.6, v0.7)", S::Experimental,
+            "Blocs fréquents ré-encodés en code hôte (registres invités dans les registres hôtes, ymm compris, TLB "
+            "logicielle par cœur, blocs chaînés, table de cibles indirectes pour ret / jmp / call indirects, budget "
+            "d'instructions exact, W^X par mappage double). Entiers, atomiques, BMI, vectoriel VEX (AVX/AVX2/FMA) et "
+            "divisions (fautes #DE laissées à l'interpréteur) ; chaînes, appels système et registres AH..DH restent "
+            "interprétés. Active par défaut sur un hôte x86-64 ; ×29 sur benchmark, ×21 sur vector, ×4,2 sur calls, "
+            "mesuré.",
+            "identique à l'interpréteur sur 16 programmes × 2 × 2 configurations (sortie, instructions, registres, "
+            "mémoire) ; 385 formes comparées au processeur hôte ; contre-épreuves détectées ; Linux seulement"},
     Feature{"x86-64", "Exécution native comparée", S::Experimental,
             "Les programmes de test s'exécutent aussi directement sur le processeur hôte (syscall remplacé par un "
             "piège) pour servir de référence et mesurer l'écart de vitesse ; appels mémoire et horloge de l'ABI v2 "

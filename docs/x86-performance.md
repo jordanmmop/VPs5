@@ -1,4 +1,4 @@
-# Performances de l'exécution x86-64 (v0.6)
+# Performances de l'exécution x86-64 (v0.6, v0.7)
 
 Étape 0.6 : rendre l'exécution des programmes de test x86-64 plus rapide, **en mesurant d'abord** et en
 n'adoptant une technique que si le gain mesuré le justifie. Tout ce qui suit concerne les programmes de test
@@ -74,7 +74,7 @@ mode synchronisé est plus rapide sur ce programme parce que ses tours sérialis
 défaut** (gain sur le calcul parallèle, comportement fidèle au matériel) ; `--lockstep` ou moins de cœurs
 pour un programme dominé par la contention, comme sur une vraie machine.
 
-## 3. Recompilation dynamique des blocs (`src/x86/X86Jit`)
+## 3. Recompilation dynamique des blocs (`src/x86/X86Jit`, v0.6)
 
 ### Principe
 
@@ -163,11 +163,122 @@ donne l'interpréteur seul, et `--jit-verify` compare les deux sur n'importe que
 reste marquée **expérimentale** : validée sur les programmes et les formes d'instructions du projet
 seulement, et sous Linux seulement (le chemin Windows est compilé, pas exécuté).
 
+## 4. Étendre le code traduit (v0.7)
+
+### Programmes de test plus longs
+
+Deux programmes ont été ajoutés pour mesurer ce que `simd` (16 instructions vectorielles) et `fibonacci`
+(quelques centaines d'instructions) ne pouvaient pas montrer. Leurs sorties attendues sont calculées
+**indépendamment** par `scripts/x86-test-outputs.py` (arithmétique entière exacte en Python ; les valeurs
+sont choisies pour que chaque calcul flottant soit exact), et l'exécution native du même binaire sur le
+processeur hôte donne la même sortie.
+
+| Programme | Contenu | Instructions |
+|---|---|---|
+| `vector` | produits de matrices 64×64 en `float` (`vbroadcastss` + `vfmadd231ps`), produit scalaire en `double`, générateur xorshift sur 8 voies de 32 bits, divisions vectorielles tronquées | 11,0 M (statique), 12,4 M (PIE) |
+| `calls` | `fib(24)` récursif, 90 000 PGCD (`div`), exponentiation modulaire, divisions signées 64 et 32 bits (`idiv`), tri rapide avec comparateur par pointeur de fonction, machine à pile (`switch` → table de sauts), appels par table de fonctions | 18,8 M |
+
+Clang a émis pour `vector.c` 8 instructions absentes de l'interpréteur ; elles ont été ajoutées, chacune
+avec des cas du test différentiel contre le processeur hôte (26 cas, tous identiques du premier coup) :
+`vpmuludq`, `vpermq`, `vpblendd`, `vpcmpgtq`, `vblendvps`, `vcvtdq2pd`, `vpackssdw`, `vpextrd`
+(230 mnémoniques au total).
+
+### Ce qui est maintenant traduit
+
+- **Vectoriel (VEX : AVX, AVX2, FMA)** : exactement le sous-ensemble vectoriel de l'interpréteur (une
+  instruction qu'il refuse doit arrêter le programme, traduite ou non). Les registres `ymm` invités vivent
+  dans les `ymm` hôtes de même numéro pendant le code traduit (chargés et rangés par les trampolines) ; MXCSR
+  vaut la valeur par défaut, avec laquelle l'interpréteur calcule ; sous Windows, `xmm6`–`xmm15` de l'hôte
+  sont sauvegardés (registres préservés de l'ABI). Les déplacements alignés (`vmovaps`, `vmovapd`,
+  `vmovdqa`) vérifient l'alignement et laissent l'interpréteur lever le `#GP` précis. Seulement si l'hôte
+  a AVX, AVX2 et FMA et si le système sauvegarde les `ymm` (CPUID, XGETBV).
+- **BMI1, BMI2, `popcnt`, `lzcnt`** (`andn`, `mulx`, `shlx`, `shrx`, `sarx`, `rorx`, `tzcnt`...) : seulement
+  si l'hôte a l'extension correspondante (sans BMI1, `tzcnt` s'exécuterait comme `bsf`, avec un autre
+  résultat).
+- **Division** (`div`, `idiv` 16, 32 et 64 bits) : les cas qui provoquent `#DE` sont laissés à
+  l'interpréteur, qui lève la faute précise : diviseur nul, quotient non signé trop grand, et pour `idiv` un
+  dividende qui n'est pas l'extension de signe de RAX ou un diviseur −1 (avec un dividende étendu, seuls cas
+  de dépassement). Les drapeaux, indéfinis après une division sur le processeur, sont conservés comme le
+  fait l'interpréteur (`pushfq`/`popfq` autour de la division).
+- **Retours et branchements indirects** (`ret`, `jmp`/`call` par registre ou mémoire) : une table de 1 024
+  cibles (adresse invitée → entrée du bloc traduit) est consultée par le code traduit ; si la cible est
+  connue, saut direct (l'entrée du bloc décompte son budget), sinon sortie vers la boucle de l'interpréteur,
+  qui complète la table.
+
+Couverture du test différentiel à travers le code traduit : **385 formes sur 397** (contre 187 sur 371 en
+v0.6) ; les 12 restantes sont les 8 formes qui utilisent `ah`, `bh`, `ch` ou `dh` et `pause`, `mfence`,
+`lfence`, `sfence`, laissées à l'interpréteur (comme `syscall`, `hlt`, `int3`, `ud2`, `jrcxz`, les divisions
+8 bits et les chaînes, absents du test différentiel). Campagne longue : 1 964 843 exécutions en code
+traduit, aucune divergence.
+
+### Défaut trouvé par les nouveaux programmes
+
+Avec chaque bloc traduit à sa première exécution et de petits quanta, `vector-pie` affichait
+`-2\xEF7992` au lieu de `-207992`, alors que la mémoire et les registres finaux étaient identiques. Une
+comparaison pas à pas (interpréteur seul contre code traduit, après chaque quantum) a isolé le bloc
+`sub r8d, edi ; or r8b, 0x30 ; mov byte ptr [rsp + rax - 1], r8b ; ...` : `r8` était choisi comme registre
+de travail pour traduire l'adresse alors que l'instruction range `r8b`. Cause : la numérotation des
+registres utilisait `ZydisRegisterGetId`, qui pour les registres 8 bits donne leur rang parmi
+`AL…BH, SPL…DIL, R8B…` (R8B → 12), pas le numéro matériel. Le défaut existait en v0.6 ; aucun programme
+ne l'avait déclenché. Corrigé (registre 64 bits englobant), et un test de non-régression
+(`X86JitTest.ByteRegistersKeepTheirHardwareNumber`) échoue avec l'ancien code et réussit avec le nouveau.
+
+### Validation
+
+| Vérification | Résultat |
+|---|---|
+| `X86JitTest` : 16 programmes × statique/PIE × {1 cœur, seuil 2 ; 4 cœurs, quantum 997, seuil 1}, code traduit contre interpréteur seul | identiques (sortie, fin, instructions, quanta, registres, mémoire) |
+| `x86run --jit-verify --cores 4 --quantum 997` avec seuil 1 et 2, sur les 32 binaires | 64 × IDENTIQUES |
+| Divisions traduites contre interpréteur, y compris toutes les fautes `#DE` et les chemins lents (`X86JitTest.TranslatedDivisions…`) | identiques ; contre-épreuve : sans restauration des drapeaux après `div`, le test échoue |
+| Comparaison pas à pas (après chaque quantum de 997, 500, 101 et 37 instructions) sur `vector-pie` | identique après correction |
+| Exécutions parallèles répétées (`threads`, `tls`, `syscalls`, `parallel`, `heap` ; 2 à 8 cœurs) | 240, aucun écart |
+
+### Mesures (médianes de 5, Release, secondes)
+
+| Programme | Interpréteur seul | Code traduit v0.6 | Code traduit v0.7 | Natif |
+|---|---|---|---|---|
+| `benchmark` | 0,490 | 0,0318 | **0,0169** (×29) | 0,0074 |
+| `calls` | 0,243 | 0,243 (aucun gain) | **0,0574** (×4,2) | 0,0081 |
+| `vector` | 0,211 | — (instructions absentes) | **0,0100** (×21) | 0,0015 |
+| `parallel`, 4 cœurs | 0,106 | 0,0055 | 0,0047 | — |
+| `threads`, 4 cœurs | 0,021 | 0,018 | 0,019 | — |
+
+Les mesures v0.6 sont celles d'une compilation de la v0.6 (commit `3fc5c21`) sur les mêmes binaires. Sans
+traduction du vectoriel (`PS5V_JIT_NO_VECTOR=1`, diagnostic), `vector` prend 0,187 s et `benchmark`
+0,034 s.
+
+Instructions hôte par instruction invitée (callgrind, tout le processus) : `benchmark` 3,1 (8,0 en v0.6),
+`calls` 8,6, `vector` 9,8. Dans `calls`, 89 % de ces instructions sont dans le code traduit lui-même :
+l'écart restant au natif (×7) vient surtout des accès mémoire (registres de travail sauvegardés, contrôle
+de TLB, drapeaux autour du contrôle) sur chaque `push`, `pop`, `call` et `ret`. Dans `vector`, la traduction
+pèse 13 % du temps (≈ 12 µs par bloc ; 106 blocs pour un programme de 10 ms).
+
+### Cache de code partagé entre les cœurs : mesuré, non retenu
+
+| Programme | Cœurs | Temps | Blocs traduits (tous cœurs) | Temps de traduction (somme des cœurs) |
+|---|---|---|---|---|
+| `parallel` | 1 / 2 / 4 | 8,3 / 5,2 / 5,7 ms | 12 / 23 / 39 | 0,1 / 0,3 / 0,4 ms |
+| `threads` | 1 / 2 / 4 | 6,1 / 20,6 / 22,6 ms | 28 / 57 / 95 | 0,4 / 0,9 / 1,4 ms |
+| `calls`, `vector`, `heap`, `tls` (un seul thread actif) | 1 / 2 / 4 | inchangé | inchangé | inchangé (aucune duplication) |
+
+Un cache partagé économiserait au plus la traduction dupliquée : 0,3 à 1 ms de temps processeur par
+exécution, répartis sur des cœurs qui travaillent en parallèle, soit ≈ 4 à 6 % du temps des cœurs sur des
+programmes de 5 à 20 ms, et rien sur les programmes à un thread. En face, le code traduit adresse le
+contexte de **son** cœur (TLB, budget, RSP invité, registres sauvegardés) par adressage relatif à RIP ; le
+partager demanderait de dédier un registre hôte à ce contexte (un de moins pour les registres invités, un
+surcoût sur chaque accès mémoire) et de synchroniser traduction et chaînage entre cœurs. **La mesure ne le
+justifie pas** ; à réévaluer avec des programmes beaucoup plus grands (milliers de blocs exécutés par
+plusieurs threads).
+
 ## Limites connues
 
-- Pas de traduction des instructions vectorielles (SSE/AVX), de la division ni des chaînes.
-- Les retours (`ret`) et sauts indirects repassent par la boucle de l'interpréteur (pas encore de cache de
-  cibles indirectes dans le code traduit).
-- Un cache de code par cœur : un même bloc est traduit une fois par cœur qui l'exécute.
+- Pas de traduction des instructions de chaîne, de x87 ni de SSE non VEX (également absentes de
+  l'interpréteur) ; `syscall`, `pause`, les barrières, `jrcxz`, les registres `ah`–`dh` et les divisions
+  8 bits restent interprétés.
+- Chaque accès mémoire traduit coûte une quinzaine d'instructions hôte (contrôle de TLB) plus la sauvegarde
+  de registres de travail : c'est l'essentiel de l'écart au natif sur du code riche en appels.
+- Un cache de code par cœur (mesuré ci-dessus) ; traduction ≈ 12 µs par bloc.
 - Le contrôle d'interruption (arrêt de tous les cœurs) n'a lieu qu'à la sortie du code traduit, donc au plus
   un quantum (20 000 instructions par défaut) plus tard.
+- Validé sous Linux seulement ; sous Windows (sauvegarde de `xmm6`–`xmm15`, mappage double), compilé
+  uniquement.

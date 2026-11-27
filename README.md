@@ -2,14 +2,14 @@
 
 Projet expérimental dont l'objectif **à long terme** est l'émulation de la PlayStation 5 sous Windows 10/11.
 
-> **État réel (v0.6.0)** : aucun logiciel PS5 ne peut être exécuté. Cette version fournit l'infrastructure
+> **État réel (v0.7.0)** : aucun logiciel PS5 ne peut être exécuté. Cette version fournit l'infrastructure
 > d'émulation — mémoire virtuelle 64 bits, processeur pédagogique, interruptions, ordonnanceur, rendu
 > Vulkan, manettes, diagnostic, tests — validée sur une **machine expérimentale** inventée pour le projet
 > (processeur **PVX-1**), un **chargeur ELF64**, un **désassembleur x86-64** et un **interpréteur x86-64
 > d'un sous-ensemble d'instructions** qui exécute les programmes x86-64 de test du projet, y compris
 > multi-threads sur plusieurs cœurs, avec une couche système minimale (ABI de test inventée pour le projet,
-> pas celle de la PS5) et une **recompilation dynamique expérimentale** des blocs fréquents (×15 à ×46 sur
-> les programmes de calcul, mesuré). PVX-1 n'est **pas** le processeur de la PS5.
+> pas celle de la PS5) et une **recompilation dynamique expérimentale** des blocs fréquents, y compris le
+> code vectoriel AVX2/FMA, les divisions et les retours (×4 à ×46 sur les programmes de test, mesuré). PVX-1 n'est **pas** le processeur de la PS5.
 > L'inventaire honnête des fonctionnalités est dans l'application (page « Fonctionnalités »),
 > dans `ps5v-cli features` et dans [docs/limitations.md](docs/limitations.md).
 
@@ -32,9 +32,9 @@ Projet expérimental dont l'objectif **à long terme** est l'émulation de la Pl
 | Manettes via SDL3 (Xbox, DualSense…), clavier comme manette | Expérimental | aucune manette physique testée |
 | **Chargeur ELF64 x86-64** (non chiffré, statique ou PIE ; refus explicite des fichiers chiffrés/signés) | Implémenté | tests unitaires + CLI |
 | **Désassembleur x86-64** (Zydis 4.1.1), page « Analyse x86-64 » | Implémenté | 1 870 instructions comparées à `llvm-objdump` |
-| **Interpréteur x86-64** (222 mnémoniques : entiers, BMI, AVX/AVX2/FMA, atomiques ; instruction hors sous-ensemble → erreur explicite) | Implémenté | programmes de test : sorties exactes ; 371 formes comparées au processeur réel |
+| **Interpréteur x86-64** (230 mnémoniques : entiers, BMI, AVX/AVX2/FMA, atomiques ; instruction hors sous-ensemble → erreur explicite) | Implémenté | programmes de test : sorties exactes ; 397 formes comparées au processeur réel |
 | **Couche système x86-64** (mémoire dynamique, horloge, TLS, threads, futex) et **threads sur 1 à 8 cœurs** | Implémenté | sorties exactes sur toutes les configurations ; interblocage détecté |
-| **Recompilation dynamique des blocs x86-64** (code hôte ré-encodé, TLB logicielle, blocs chaînés, W^X) | Expérimental | identique à l'interpréteur (programmes complets, mémoire comprise) ; test différentiel ; ×15 sur `benchmark` |
+| **Recompilation dynamique des blocs x86-64** (code hôte ré-encodé, vectoriel AVX2/FMA, division, cibles indirectes, TLB logicielle, blocs chaînés, W^X) | Expérimental | identique à l'interpréteur (programmes complets, mémoire comprise) ; 385 formes comparées au processeur réel ; ×29 sur `benchmark`, ×21 sur `vector` |
 | Exécution native des programmes de test (référence et mesures, sans isolation) | Expérimental | Linux ; chemin Windows compilé, non exécuté |
 | Logiciel PS5 : environnement système, GPU RDNA 2, audio, SSD | **Absent** | — |
 

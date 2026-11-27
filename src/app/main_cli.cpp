@@ -87,6 +87,7 @@ void printUsage() {
         "      --profile        mesures de l'ordonnancement (tours, pauses, attentes, appels par type)\n"
         "      --no-jit         interpreteur seul (la recompilation dynamique des blocs est active par defaut\n"
         "                       quand l'hote est un x86-64)\n"
+        "      --jit-threshold N  un bloc est traduit a sa N-ieme execution (defaut 2)\n"
         "      --jit-verify     execute deux fois en mode sequentiel (interpreteur seul, puis code traduit) et\n"
         "                       compare tout : sortie, fin, instructions par coeur et par thread, registres,\n"
         "                       empreinte de toute la memoire invitee\n"
@@ -480,6 +481,11 @@ int cmdX86Run(const Args& args) {
     sys.parallel = !args.flag("--sequential");
     sys.lockstep = args.flag("--lockstep");
     sys.jit.enabled = !args.flag("--no-jit");
+    if (auto v = args.option("--jit-threshold")) {
+        auto n = parseNumber(*v);
+        if (!n || *n < 1 || *n > 1000000) return std::cerr << "x86run : --jit-threshold invalide (1..1000000)\n", kExitUsage;
+        sys.jit.threshold = static_cast<unsigned>(*n);
+    }
     if (sys.jit.enabled && !x86::jit::unavailableReason().empty()) {
         std::cerr << "x86run : recompilation dynamique indisponible : " << x86::jit::unavailableReason()
                   << " (interpreteur seul)\n";
@@ -798,7 +804,7 @@ int main(int argc, char** argv) {
     }
     const std::string_view cmd = argv[1];
     const Args args = parseArgs(argc, argv, 2, {"--max-cycles", "--hz", "--ram", "--trace", "--cycles", "--cores", "--quantum", "-o",
-                                                       "--base", "--max", "--timeout"});
+                                                       "--base", "--max", "--timeout", "--jit-threshold"});
     int code = kExitUsage;
     if (cmd == "run") code = cmdRun(args);
     else if (cmd == "asm") code = cmdAsm(args);

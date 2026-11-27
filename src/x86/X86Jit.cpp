@@ -28,6 +28,11 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #endif
+#if defined(_MSC_VER)
+#include <intrin.h>
+#elif defined(__x86_64__)
+#include <cpuid.h>
+#endif
 
 namespace ps5v::x86::jit {
 
@@ -72,6 +77,7 @@ constexpr std::size_t kPage = 4096;
 constexpr std::size_t kDataSize = 64 * 1024;
 constexpr std::size_t kCodeSize = 8 * 1024 * 1024;
 constexpr std::size_t kTlbEntries = 256;  // must stay 256 (index = one byte of the page number)
+constexpr std::size_t kTargetEntries = 1024;  // indirect branch targets (index = low bits of the address)
 
 struct TlbEntry {
     uint64_t tag = ~0ULL;  // guest page number (never matches when invalid)
@@ -89,10 +95,17 @@ struct Context {
     uint64_t state = 0;  // CpuState* while translated code runs
     uint64_t target = 0;
     uint64_t flags = 0;
-    uint64_t budget = 0;  // instructions left; each block entry charges its length
+    uint64_t budget = 0;
+    uint32_t hostMxcsr = 0;
+    uint32_t guestMxcsr = 0x1F80;  // what the interpreter computes with: round to nearest, exceptions masked
+    alignas(16) std::array<uint8_t, 160> hostXmm{};  // Windows: xmm6..xmm15 are callee-saved  // instructions left; each block entry charges its length
     std::array<uint64_t, 6> spill{};
     alignas(64) std::array<TlbEntry, kTlbEntries> read{};
     alignas(64) std::array<TlbEntry, kTlbEntries> write{};
+    // Indirect branches (ret, jmp / call through a register or memory): guest
+    // target -> translated block entry, looked up by the translated code.
+    alignas(64) std::array<TlbEntry, kTargetEntries> targets{};  // tag = guest address, delta = host entry
+    uint64_t targetJump = 0;
 };
 static_assert(sizeof(Context) <= kDataSize);
 
@@ -216,13 +229,18 @@ bool isHigh8(ZydisRegister r) {
     return r == ZYDIS_REGISTER_AH || r == ZYDIS_REGISTER_CH || r == ZYDIS_REGISTER_DH || r == ZYDIS_REGISTER_BH;
 }
 
-// General register index (0..15) or -1.
+// General register index (0..15, hardware numbering) or -1. Not
+// ZydisRegisterGetId: for byte registers it gives the position among
+// AL..BH, SPL..DIL, R8B.. (R8B -> 12), not the register number.
 int gprIndex(ZydisRegister r) {
     switch (ZydisRegisterGetClass(r)) {
         case ZYDIS_REGCLASS_GPR8:
         case ZYDIS_REGCLASS_GPR16:
         case ZYDIS_REGCLASS_GPR32:
-        case ZYDIS_REGCLASS_GPR64: return isHigh8(r) ? -1 : ZydisRegisterGetId(r);
+        case ZYDIS_REGCLASS_GPR64:
+            if (isHigh8(r)) return -1;
+            return static_cast<int>(ZydisRegisterGetLargestEnclosing(ZYDIS_MACHINE_MODE_LONG_64, r)) -
+                   static_cast<int>(ZYDIS_REGISTER_RAX);
         default: return -1;
     }
 }
@@ -230,6 +248,79 @@ int gprIndex(ZydisRegister r) {
 unsigned widthBytes(ZydisRegister r) { return ZydisRegisterGetWidth(ZYDIS_MACHINE_MODE_LONG_64, r) / 8; }
 
 constexpr uint64_t kStatus = flags::Status;
+
+// Instruction set extensions of the host. An instruction is executed
+// natively only if the host has its extension (without BMI1, tzcnt would run
+// as bsf, with another result).
+struct HostFeatures {
+    bool avx2fma = false;  // AVX, AVX2, FMA, and the OS saves the ymm registers (XGETBV)
+    bool bmi1 = false, bmi2 = false, popcnt = false, lzcnt = false;
+};
+std::array<uint32_t, 4> cpuid(uint32_t leaf, uint32_t sub = 0) {
+    std::array<uint32_t, 4> r{};
+#if defined(_MSC_VER)
+    int v[4];
+    __cpuidex(v, static_cast<int>(leaf), static_cast<int>(sub));
+    for (int i = 0; i < 4; ++i) r[static_cast<std::size_t>(i)] = static_cast<uint32_t>(v[i]);
+#else
+    __cpuid_count(leaf, sub, r[0], r[1], r[2], r[3]);
+#endif
+    return r;
+}
+HostFeatures hostFeatures() {
+    HostFeatures f;
+    if (cpuid(0)[0] < 7) return f;
+    const auto l1 = cpuid(1), l7 = cpuid(7), e1 = cpuid(0x80000001);
+    const uint32_t ecx = l1[2], ebx7 = l7[1];
+    f.popcnt = (ecx >> 23) & 1;
+    f.lzcnt = (e1[2] >> 5) & 1;  // ABM
+    f.bmi1 = (ebx7 >> 3) & 1;
+    f.bmi2 = (ebx7 >> 8) & 1;
+    const bool fma = (ecx >> 12) & 1, osxsave = (ecx >> 27) & 1, avx = (ecx >> 28) & 1;
+    if (fma && osxsave && avx) {
+#if defined(_MSC_VER)
+        const uint64_t xcr0 = _xgetbv(0);
+#else
+        uint32_t lo = 0, hi = 0;
+        __asm__ volatile("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0));
+        const uint64_t xcr0 = (uint64_t{hi} << 32) | lo;
+#endif
+        f.avx2fma = (xcr0 & 6) == 6 && ((ebx7 >> 5) & 1);  // SSE and AVX state enabled; AVX2
+    }
+    return f;
+}
+
+// Bit manipulation instructions of the interpreter, with the extension each needs.
+bool bitManipulationOk(ZydisMnemonic m, const HostFeatures& f) {
+    switch (m) {
+        case ZYDIS_MNEMONIC_ANDN: case ZYDIS_MNEMONIC_TZCNT: return f.bmi1;
+        case ZYDIS_MNEMONIC_MULX: case ZYDIS_MNEMONIC_SHLX: case ZYDIS_MNEMONIC_SHRX: case ZYDIS_MNEMONIC_SARX:
+        case ZYDIS_MNEMONIC_RORX: return f.bmi2;
+        case ZYDIS_MNEMONIC_POPCNT: return f.popcnt;
+        case ZYDIS_MNEMONIC_LZCNT: return f.lzcnt;
+        default: return false;
+    }
+}
+
+// VEX instructions translated: exactly the vector subset of the interpreter
+// (an instruction it refuses must stop the program, translated or not).
+bool interpreterVectorMnemonic(ZydisMnemonic m) {
+    static const std::vector<bool> table = [] {
+        std::vector<bool> t(ZYDIS_MNEMONIC_MAX_VALUE + 1, false);
+        const std::vector<std::string> names = X86Interpreter::supportedMnemonics();
+        for (int i = 0; i <= ZYDIS_MNEMONIC_MAX_VALUE; ++i) {
+            const char* n = ZydisMnemonicGetString(static_cast<ZydisMnemonic>(i));
+            if (n && n[0] == 'v' && std::find(names.begin(), names.end(), n) != names.end()) t[static_cast<std::size_t>(i)] = true;
+        }
+        return t;
+    }();
+    return m >= 0 && m <= ZYDIS_MNEMONIC_MAX_VALUE && table[static_cast<std::size_t>(m)];
+}
+
+// Aligned vector moves fault (#GP) on a misaligned address: checked like atomics.
+bool alignedVectorMove(ZydisMnemonic m) {
+    return m == ZYDIS_MNEMONIC_VMOVAPS || m == ZYDIS_MNEMONIC_VMOVAPD || m == ZYDIS_MNEMONIC_VMOVDQA;
+}
 
 // ---------------------------------------------------------------------------
 // Emitter
@@ -324,7 +415,7 @@ private:
 // ---------------------------------------------------------------------------
 // Instruction classes
 // ---------------------------------------------------------------------------
-enum class Kind : uint8_t { Generic, Lea, Nop, Push, Pop, Call, Ret, Jmp, Jcc, Leave };
+enum class Kind : uint8_t { Generic, Lea, Nop, Push, Pop, Call, Ret, Jmp, Jcc, Leave, Div };
 
 bool isGenericMnemonic(ZydisMnemonic m) {
     switch (m) {
@@ -398,7 +489,7 @@ bool memoryOk(const ZydisDecodedOperand& m) {
 }
 
 // Decides whether (and how) the instruction is translated.
-bool classify(Decoded& x) {
+bool classify(Decoded& x, const HostFeatures& host) {
     const ZydisDecodedInstruction& d = x.d;
     if (d.machine_mode != ZYDIS_MACHINE_MODE_LONG_64 || d.address_width != 64) return false;
     if (d.attributes & (ZYDIS_ATTRIB_HAS_REP | ZYDIS_ATTRIB_HAS_REPE | ZYDIS_ATTRIB_HAS_REPNE)) return false;
@@ -437,11 +528,24 @@ bool classify(Decoded& x) {
             return o0.type == ZYDIS_OPERAND_TYPE_MEMORY && o0.size == 64 && memoryOk(o0);
         default: break;
     }
+    if (m == ZYDIS_MNEMONIC_DIV || m == ZYDIS_MNEMONIC_IDIV) {  // 16, 32, 64 bits (8 bits uses AH)
+        x.kind = Kind::Div;
+        if (d.operand_width < 16) return false;
+        if (o0.type == ZYDIS_OPERAND_TYPE_MEMORY) return memoryOk(o0);
+        return o0.type == ZYDIS_OPERAND_TYPE_REGISTER && gprIndex(o0.reg.value) >= 0 &&
+               gprIndex(o0.reg.value) != static_cast<int>(kRsp);
+    }
     if (conditionCode(m) >= 0) {
         x.kind = Kind::Jcc;
         return o0.type == ZYDIS_OPERAND_TYPE_IMMEDIATE && o0.imm.is_relative;
     }
-    if (!isGenericMnemonic(m)) return false;
+    if (bitManipulationOk(m, host)) {
+        // BMI1 / BMI2 / popcnt / lzcnt: general registers only, like the others.
+    } else if (d.attributes & ZYDIS_ATTRIB_HAS_VEX) {
+        if (!host.avx2fma || d.encoding != ZYDIS_INSTRUCTION_ENCODING_VEX || !interpreterVectorMnemonic(m)) return false;
+    } else if (!isGenericMnemonic(m)) {
+        return false;
+    }
     x.kind = Kind::Generic;
     for (unsigned i = d.operand_count_visible; i < d.operand_count; ++i) {
         const ZydisDecodedOperand& o = x.ops[i];
@@ -474,6 +578,8 @@ struct Engine::Impl {
     uint64_t exitAddress = 0;
     std::vector<std::unique_ptr<Block>> blocks;
     std::unordered_map<uint64_t, Block*> byAddress;  // guest address -> translated block
+    HostFeatures host;                               // extensions translated (host.avx2fma: ymm registers carried)
+    bool vector = false;
     std::vector<Exit> exits;                         // exit ids are indices (stored by the code)
     uint64_t generation = ~0ULL;
     Stats stats;
@@ -489,6 +595,9 @@ struct Engine::Impl {
         }
         ctx = new (region) Context();
         code = region + kDataSize;
+        host = hostFeatures();
+        if (std::getenv("PS5V_JIT_NO_VECTOR")) host.avx2fma = false;  // diagnostic: vector code interpreted
+        vector = host.avx2fma;
         if (!buildTrampolines()) {
             release();
             ctx = nullptr;
@@ -551,6 +660,21 @@ struct Engine::Impl {
         a.storeRip(ctxField(&ctx->target), kGpr64[arg1]);
         a.ins(ZYDIS_MNEMONIC_PUSH, {M(ZYDIS_REGISTER_RIP, static_cast<int64_t>(ctxField(&ctx->flags)), 8)});
         a.ins(ZYDIS_MNEMONIC_POPFQ, {});
+        constexpr auto kYmm = static_cast<int64_t>(offsetof(CpuState, ymm));
+        if (vector) {
+#if defined(_WIN32)
+            for (unsigned i = 0; i < 10; ++i) {
+                a.ins(ZYDIS_MNEMONIC_VMOVDQU, {M(ZYDIS_REGISTER_RIP, static_cast<int64_t>(ctxField(&ctx->hostXmm[16 * i])), 16),
+                                               R(static_cast<ZydisRegister>(ZYDIS_REGISTER_XMM6 + i))});
+            }
+#endif
+            a.ins(ZYDIS_MNEMONIC_VSTMXCSR, {M(ZYDIS_REGISTER_RIP, static_cast<int64_t>(ctxField(&ctx->hostMxcsr)), 4)});
+            a.ins(ZYDIS_MNEMONIC_VLDMXCSR, {M(ZYDIS_REGISTER_RIP, static_cast<int64_t>(ctxField(&ctx->guestMxcsr)), 4)});
+            for (unsigned i = 0; i < 16; ++i) {
+                a.ins(ZYDIS_MNEMONIC_VMOVDQU, {R(static_cast<ZydisRegister>(ZYDIS_REGISTER_YMM0 + i)),
+                                               M(kGpr64[arg0], kYmm + static_cast<int64_t>(32 * i), 32)});
+            }
+        }
         for (unsigned i = 0; i < 16; ++i) {
             if (i == kRsp || i == arg0) continue;
             a.ins(ZYDIS_MNEMONIC_MOV, {R(kGpr64[i]), M(kGpr64[arg0], static_cast<int64_t>(i * 8), 8)});
@@ -564,6 +688,20 @@ struct Engine::Impl {
         a.ins(ZYDIS_MNEMONIC_POP, {M(ZYDIS_REGISTER_RIP, static_cast<int64_t>(ctxField(&ctx->flags)), 8)});
         a.storeRip(ctxField(&ctx->spill[0]), ZYDIS_REGISTER_RAX);
         a.loadRip(ZYDIS_REGISTER_RAX, ctxField(&ctx->state));
+        if (vector) {
+            for (unsigned i = 0; i < 16; ++i) {
+                a.ins(ZYDIS_MNEMONIC_VMOVDQU, {M(ZYDIS_REGISTER_RAX, kYmm + static_cast<int64_t>(32 * i), 32),
+                                               R(static_cast<ZydisRegister>(ZYDIS_REGISTER_YMM0 + i))});
+            }
+            a.ins(ZYDIS_MNEMONIC_VLDMXCSR, {M(ZYDIS_REGISTER_RIP, static_cast<int64_t>(ctxField(&ctx->hostMxcsr)), 4)});
+            a.ins(ZYDIS_MNEMONIC_VZEROUPPER, {});
+#if defined(_WIN32)
+            for (unsigned i = 0; i < 10; ++i) {
+                a.ins(ZYDIS_MNEMONIC_VMOVDQU, {R(static_cast<ZydisRegister>(ZYDIS_REGISTER_XMM6 + i)),
+                                               M(ZYDIS_REGISTER_RIP, static_cast<int64_t>(ctxField(&ctx->hostXmm[16 * i])), 16)});
+            }
+#endif
+        }
         for (unsigned i = 1; i < 16; ++i) {
             if (i == kRsp) continue;
             a.ins(ZYDIS_MNEMONIC_MOV, {M(ZYDIS_REGISTER_RAX, static_cast<int64_t>(i * 8), 8), R(kGpr64[i])});
@@ -599,6 +737,7 @@ struct Engine::Impl {
     }
 
     void flush() {
+        for (auto& t : ctx->targets) t = TlbEntry{};
         byAddress.clear();
         exits.clear();
         blocks.clear();
@@ -621,7 +760,7 @@ constexpr ZydisRegister kScratchOrder[] = {ZYDIS_REGISTER_R11, ZYDIS_REGISTER_R1
 
 struct MissStub {
     std::vector<std::size_t> branches;  // rel32 fields to bind to the stub
-    ZydisRegister address;              // holds the guest address at the branch
+    ZydisRegister address;              // holds the guest address at the branch (NONE: not a TLB miss)
     std::vector<std::pair<ZydisRegister, unsigned>> restore;  // register, spill slot
     uint32_t exitId;
 };
@@ -655,7 +794,7 @@ public:
         a_.jmpAbsolute(e_.exitAddress);
         for (const MissStub& s : stubs_) {
             for (std::size_t f : s.branches) a_.bind(f);
-            a_.storeRip(field(&ctx_.missAddress), s.address);
+            if (s.address != ZYDIS_REGISTER_NONE) a_.storeRip(field(&ctx_.missAddress), s.address);
             a_.ins(ZYDIS_MNEMONIC_POPFQ, {});
             for (auto [r, slot] : s.restore) a_.loadRip(r, field(&ctx_.spill[slot]));
             a_.storeRipImm(field(&ctx_.exitId), static_cast<int32_t>(s.exitId));
@@ -703,6 +842,77 @@ private:
     void exitDynamic(uint32_t completed) {
         a_.storeRipImm(field(&ctx_.exitId), static_cast<int32_t>(newExit(0, completed, true, false)));
         a_.jmpAbsolute(e_.exitAddress);
+    }
+    // Target in ctx.nextRip: jump straight to its translated block if the
+    // target table knows it (its entry charges the budget), else leave.
+    void dynamicJump(uint32_t completed) {
+        used_ = 1U << kRsp;
+        spilled_.clear();
+        const ZydisRegister s1 = scratch(), s2 = scratch(), s3 = scratch();
+        const auto spilled = spilled_;
+        const ZydisRegister s2d = gpr(static_cast<unsigned>(gprIndex(s2)), 4);
+        a_.loadRip(s1, field(&ctx_.nextRip));
+        a_.ins(ZYDIS_MNEMONIC_PUSHFQ, {});
+        a_.ins(ZYDIS_MNEMONIC_MOV, {R(s2d), R(gpr(static_cast<unsigned>(gprIndex(s1)), 4))});
+        a_.ins(ZYDIS_MNEMONIC_AND, {R(s2d), I(static_cast<int64_t>(kTargetEntries - 1))});
+        a_.ins(ZYDIS_MNEMONIC_SHL, {R(s2d), I(4)});
+        a_.ins(ZYDIS_MNEMONIC_LEA, {R(s3), M(ZYDIS_REGISTER_RIP, static_cast<int64_t>(field(ctx_.targets.data())), 8)});
+        a_.ins(ZYDIS_MNEMONIC_ADD, {R(s2), R(s3)});
+        a_.ins(ZYDIS_MNEMONIC_CMP, {R(s1), M(s2, 0, 8)});
+        const std::size_t miss = a_.jcc32(0x5);
+        a_.ins(ZYDIS_MNEMONIC_MOV, {R(s1), M(s2, 8, 8)});
+        a_.storeRip(field(&ctx_.targetJump), s1);
+        a_.ins(ZYDIS_MNEMONIC_POPFQ, {});
+        restoreScratch();
+        a_.ins(ZYDIS_MNEMONIC_JMP, {M(ZYDIS_REGISTER_RIP, static_cast<int64_t>(field(&ctx_.targetJump)), 8)});
+        a_.bind(miss);
+        a_.ins(ZYDIS_MNEMONIC_POPFQ, {});
+        for (auto [r, slot] : spilled) a_.loadRip(r, field(&ctx_.spill[slot]));
+        exitDynamic(completed);
+    }
+
+    // div / idiv: the cases that fault (#DE) are left to the interpreter, which
+    // raises the precise fault: zero divisor, unsigned quotient overflow, and
+    // for idiv a dividend that is not the sign extension of RAX or a divisor
+    // of -1 (with a sign-extended dividend, the only overflows). The flags are
+    // kept around the division, as in the interpreter (they are undefined on
+    // the processor).
+    void division(const Decoded& x, uint32_t index) {
+        const unsigned n = x.d.operand_width / 8;
+        const bool sign = x.d.mnemonic == ZYDIS_MNEMONIC_IDIV;
+        const ZydisDecodedOperand& o = x.ops[0];
+        ZydisRegister divisor = o.reg.value;
+        if (o.type == ZYDIS_OPERAND_TYPE_MEMORY) {
+            const bool rsp = (usedRegisters(x) & (1U << kRsp)) != 0;
+            const ZydisRegister sr = rsp ? scratch() : ZYDIS_REGISTER_NONE;
+            if (rsp) a_.loadRip(sr, field(&ctx_.rsp));
+            const ZydisRegister s1 = scratch(), s2 = scratch(), s3 = scratch();
+            effectiveAddress(x, o, s1, sr, s2);
+            translate(s1, s2, s3, n, false, false, true, x.address, index);
+            divisor = gpr(static_cast<unsigned>(gprIndex(s2)), n);
+            a_.ins(ZYDIS_MNEMONIC_MOV, {R(divisor), M(s1, 0, n)});
+        }
+        const ZydisRegister t = sign ? gpr(static_cast<unsigned>(gprIndex(scratch())), n) : ZYDIS_REGISTER_NONE;
+        const ZydisRegister rax = gpr(0, n), rdx = gpr(2, n);
+        a_.ins(ZYDIS_MNEMONIC_PUSHFQ, {});
+        MissStub slow{{}, ZYDIS_REGISTER_NONE, spilled_, newExit(x.address, index, false, false)};
+        a_.ins(ZYDIS_MNEMONIC_TEST, {R(divisor), R(divisor)});
+        slow.branches.push_back(a_.jcc32(0x4));  // jz
+        if (!sign) {
+            a_.ins(ZYDIS_MNEMONIC_CMP, {R(rdx), R(divisor)});
+            slow.branches.push_back(a_.jcc32(0x3));  // jae: quotient does not fit
+        } else {
+            a_.ins(ZYDIS_MNEMONIC_MOV, {R(t), R(rax)});
+            a_.ins(ZYDIS_MNEMONIC_SAR, {R(t), I(static_cast<int64_t>(n * 8 - 1))});
+            a_.ins(ZYDIS_MNEMONIC_CMP, {R(t), R(rdx)});
+            slow.branches.push_back(a_.jcc32(0x5));  // jne: not a sign-extended dividend
+            a_.ins(ZYDIS_MNEMONIC_CMP, {R(divisor), I(-1)});
+            slow.branches.push_back(a_.jcc32(0x4));  // je
+        }
+        a_.ins(sign ? ZYDIS_MNEMONIC_IDIV : ZYDIS_MNEMONIC_DIV, {R(divisor)});
+        a_.ins(ZYDIS_MNEMONIC_POPFQ, {});
+        stubs_.push_back(std::move(slow));
+        restoreScratch();
     }
 
     ZydisRegister scratch() {
@@ -758,7 +968,8 @@ private:
 
     // Guest address in `s1` -> host address in `s1` through the TLB; leaves
     // the translated code at instruction `index` on a miss.
-    void translate(ZydisRegister s1, ZydisRegister s2, ZydisRegister s3, unsigned size, bool write, bool locked,
+    // `aligned`: a misaligned address also leaves (split lock, aligned vector move).
+    void translate(ZydisRegister s1, ZydisRegister s2, ZydisRegister s3, unsigned size, bool write, bool aligned,
                    bool flagsLive, uint64_t rip, uint32_t index) {
         a_.ins(ZYDIS_MNEMONIC_PUSHFQ, {});
         const ZydisRegister s2d = gpr(static_cast<unsigned>(gprIndex(s2)), 4);
@@ -773,7 +984,7 @@ private:
         a_.ins(ZYDIS_MNEMONIC_SHR, {R(s3), I(12)});
         a_.ins(ZYDIS_MNEMONIC_CMP, {R(s3), M(s2, 0, 8)});
         MissStub stub{{a_.jcc32(0x5)}, s1, spilled_, newExit(rip, index, false, true)};
-        if (locked && size > 1) {
+        if (aligned && size > 1) {
             a_.ins(ZYDIS_MNEMONIC_TEST, {R(gpr(static_cast<unsigned>(gprIndex(s1)), 1)), I(static_cast<int64_t>(size - 1))});
             stub.branches.push_back(a_.jcc32(0x5));
         }
@@ -847,6 +1058,7 @@ private:
         switch (x.kind) {
             case Kind::Nop: return;
             case Kind::Generic: generic(x, index, live); return;
+            case Kind::Div: division(x, index); return;
             case Kind::Lea: lea(x); return;
             case Kind::Push: {
                 const ZydisDecodedOperand& o = x.ops[0];
@@ -877,7 +1089,7 @@ private:
                 const int64_t extra = x.d.operand_count_visible > 0 ? static_cast<int64_t>(x.ops[0].imm.value.u) : 0;
                 pop(x, index, ZYDIS_REGISTER_NONE, extra, live);
                 restoreScratch();
-                exitDynamic(index + 1);
+                dynamicJump(index + 1);
                 return;
             }
             case Kind::Jmp:
@@ -885,7 +1097,7 @@ private:
                     exitTo(next + x.ops[0].imm.value.u, index + 1);
                 } else {
                     dynamicTarget(x, index, live);
-                    exitDynamic(index + 1);
+                    dynamicJump(index + 1);
                 }
                 return;
             case Kind::Call: {
@@ -901,7 +1113,7 @@ private:
                 if (relative) {
                     exitTo(next + x.ops[0].imm.value.u, index + 1);
                 } else {
-                    exitDynamic(index + 1);
+                    dynamicJump(index + 1);
                 }
                 return;
             }
@@ -959,8 +1171,9 @@ private:
             const ZydisRegister s2 = scratch(), s3 = scratch();
             effectiveAddress(x, *m, s1, sr, s2);
             const bool write = (m->actions & ZYDIS_OPERAND_ACTION_MASK_WRITE) != 0;
-            const bool locked = (x.d.attributes & ZYDIS_ATTRIB_HAS_LOCK) != 0 || x.d.mnemonic == ZYDIS_MNEMONIC_XCHG;
-            translate(s1, s2, s3, m->size / 8, write, locked, flagsLive, x.address, index);
+            const bool aligned = (x.d.attributes & ZYDIS_ATTRIB_HAS_LOCK) != 0 || x.d.mnemonic == ZYDIS_MNEMONIC_XCHG ||
+                                 alignedVectorMove(x.d.mnemonic);
+            translate(s1, s2, s3, m->size / 8, write, aligned, flagsLive, x.address, index);
         }
         ZydisEncoderRequest r{};
         if (!ZYAN_SUCCESS(ZydisEncoderDecodedInstructionToEncoderRequest(&x.d, x.ops.data(), x.d.operand_count_visible, &r))) {
@@ -1010,7 +1223,7 @@ const Block* Engine::translate(uint64_t address, unsigned maxInstructions, bool&
         while (got < x.bytes.size() && e.mem.peek(a + got, std::span<uint8_t>(x.bytes.data() + got, 1))) ++got;
         if (!ZYAN_SUCCESS(ZydisDecoderDecodeFull(&e.decoder, x.bytes.data(), got, &x.d, x.ops.data()))) break;
         x.address = a;
-        if (!classify(x)) break;
+        if (!classify(x, e.host)) break;
         a += x.d.length;
         insns.push_back(x);
         if (endsBlock(insns.back().kind)) {
@@ -1033,6 +1246,8 @@ const Block* Engine::translate(uint64_t address, unsigned maxInstructions, bool&
             switch (insns[i].d.mnemonic) {
                 case ZYDIS_MNEMONIC_SHL: case ZYDIS_MNEMONIC_SHR: case ZYDIS_MNEMONIC_SAR: case ZYDIS_MNEMONIC_ROL:
                 case ZYDIS_MNEMONIC_ROR: case ZYDIS_MNEMONIC_SHLD: case ZYDIS_MNEMONIC_SHRD: written = 0; break;
+                // Undefined after a division: the interpreter keeps them, and so does the translation.
+                case ZYDIS_MNEMONIC_DIV: case ZYDIS_MNEMONIC_IDIV: written = 0; break;
                 default: break;
             }
             live = (live & ~written) | (f->tested & kStatus);
@@ -1057,6 +1272,7 @@ const Block* Engine::translate(uint64_t address, unsigned maxInstructions, bool&
     }
     block->code = static_cast<const uint8_t*>(p);
     e.byAddress[address] = block.get();
+    e.ctx->targets[address & (kTargetEntries - 1)] = TlbEntry{address, e.at(block->code)};
     e.stats.codeBytes += t.assembler().bytes.size();
     ++e.stats.blocks;
     e.stats.instructions += block->count;
@@ -1085,6 +1301,11 @@ ExitInfo Engine::execute(const Block& block, CpuState& state, uint64_t budget) {
     e.stats.executed += executed;
     if (x.miss) ++e.stats.misses;
     if (x.linkable && !x.linked) e.link(x);
+    if (x.dynamic) {  // target table entry taken by another address meanwhile
+        if (const auto it = e.byAddress.find(state.rip); it != e.byAddress.end()) {
+            c.targets[state.rip & (kTargetEntries - 1)] = TlbEntry{state.rip, e.at(it->second->code)};
+        }
+    }
     return ExitInfo{executed, x.block, x.completed, x.miss};
 }
 

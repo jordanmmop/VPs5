@@ -175,6 +175,25 @@ CASES += [
     ("vpcmpeqq ymm0, ymm1, ymm2", ALL, "Int"), ("vpcmpeqq ymm0, ymm0, ymmword ptr [rsi]", ALL, "Int"),
     ("vpcmpeqq xmm3, xmm1, xmm1", ALL, "Int"),
 ]
+# --- v0.7: instructions required by tests/x86/src/vector.c
+CASES += [
+    ("vpmuludq ymm0, ymm1, ymm2", ALL, "Int"), ("vpmuludq xmm0, xmm1, xmm2", ALL, "Int"),
+    ("vpmuludq ymm0, ymm1, ymmword ptr [rsi]", ALL, "Int"),
+    ("vpermq ymm0, ymm1, 0x1b", ALL, "Int"), ("vpermq ymm2, ymm2, 0xd8", ALL, "Int"),
+    ("vpermq ymm0, ymmword ptr [rsi], 0x4e", ALL, "Int"),
+    ("vpblendd ymm0, ymm1, ymm2, 0xa5", ALL, "Int"), ("vpblendd xmm0, xmm1, xmm2, 0x3", ALL, "Int"),
+    ("vpblendd ymm0, ymm1, ymmword ptr [rsi], 0x3c", ALL, "Int"),
+    ("vpcmpgtq ymm0, ymm1, ymm2", ALL, "Int"), ("vpcmpgtq xmm0, xmm1, xmm2", ALL, "Int"),
+    ("vpcmpgtq ymm0, ymm1, ymmword ptr [rsi]", ALL, "Int"), ("vpcmpgtq ymm3, ymm1, ymm1", ALL, "Int"),
+    ("vblendvps ymm0, ymm1, ymm2, ymm3", ALL, "Float"), ("vblendvps xmm0, xmm1, xmm2, xmm3", ALL, "Float"),
+    ("vblendvps ymm0, ymm1, ymmword ptr [rsi], ymm2", ALL, "Float"),
+    ("vcvtdq2pd ymm0, xmm1", ALL, "Int"), ("vcvtdq2pd xmm0, xmm1", ALL, "Int"),
+    ("vcvtdq2pd ymm0, xmmword ptr [rsi]", ALL, "Int"), ("vcvtdq2pd xmm2, qword ptr [rsi + 8]", ALL, "Int"),
+    ("vpackssdw ymm0, ymm1, ymm2", ALL, "Int"), ("vpackssdw xmm0, xmm1, xmm2", ALL, "Int"),
+    ("vpackssdw ymm0, ymm1, ymmword ptr [rsi]", ALL, "Int"),
+    ("vpextrd eax, xmm1, 2", ALL, "Int"), ("vpextrd ebx, xmm2, 0", ALL, "Int"),
+    ("vpextrd dword ptr [rsi + 4], xmm1, 3", ALL, "Int"),
+]
 CONDITIONS = ["o", "no", "b", "ae", "e", "ne", "be", "a", "s", "ns", "p", "np", "l", "ge", "le", "g"]
 CASES += [(f"set{c} al", ALL, "Int") for c in CONDITIONS]
 CASES += [(f"cmov{c} rax, rbx", ALL, "Int") for c in CONDITIONS]

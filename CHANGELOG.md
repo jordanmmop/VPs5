@@ -2,6 +2,46 @@
 
 Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable).
 
+## [0.7.0] — 2026-11-27 — code traduit élargi : vectoriel, division, retours
+
+### Ajouté
+- **Code traduit vectoriel** (VEX : AVX, AVX2, FMA) : registres `ymm` invités dans les `ymm` hôtes pendant
+  le code traduit, MXCSR par défaut (comme l'interpréteur), `xmm6`–`xmm15` hôtes sauvegardés sous Windows,
+  alignement vérifié pour `vmovaps`/`vmovapd`/`vmovdqa` ; seulement si l'hôte a AVX, AVX2, FMA (CPUID,
+  XGETBV). **BMI1, BMI2, `popcnt`, `lzcnt`** traduits si l'hôte a l'extension.
+- **Division traduite** (`div`, `idiv` 16/32/64 bits) : diviseur nul, quotient trop grand, dividende non
+  étendu et diviseur −1 laissés à l'interpréteur (`#DE` précis) ; drapeaux conservés comme dans
+  l'interpréteur.
+- **Table de cibles indirectes** dans le code traduit : `ret`, `jmp`/`call` par registre ou mémoire sautent
+  directement au bloc traduit de la cible quand il existe (`calls` : 2,3 M sorties vers l'interpréteur →
+  1 155).
+- **Programmes de test `vector` et `calls`** (statiques et PIE, 11 à 19 M instructions), sorties attendues
+  calculées indépendamment par `scripts/x86-test-outputs.py` ; 8 instructions ajoutées à l'interpréteur pour
+  `vector.c` (`vpmuludq`, `vpermq`, `vpblendd`, `vpcmpgtq`, `vblendvps`, `vcvtdq2pd`, `vpackssdw`, `vpextrd` ;
+  230 mnémoniques), 26 cas différentiels.
+- `ps5v-cli x86run --jit-threshold N`. Tests : divisions traduites y compris toutes les fautes, registres
+  8 bits, nouveaux programmes dans toutes les comparaisons. 200 tests au total.
+
+### Corrigé
+- Code traduit : les registres `r8b`–`r15b`, `spl`, `bpl`, `sil`, `dil` n'étaient pas reconnus comme utilisés
+  (`ZydisRegisterGetId` ne donne pas le numéro matériel des registres 8 bits) et pouvaient servir de registres
+  de travail : octet faux écrit en mémoire (trouvé par `vector-pie`, isolé par comparaison pas à pas ; présent
+  depuis la v0.6). Test de non-régression vérifié par contre-épreuve.
+- `X86SystemTest.ThreadsAreSpreadOverTheCores` dépendait de l'ordonnanceur hôte sous charge : vérifié
+  désormais en mode synchronisé, où la répartition est garantie.
+
+### Mesuré (Release, Xeon 2,3 GHz, 4 threads, médianes de 5)
+- `benchmark` 0,490 s (interpréteur) → 0,0318 s (v0.6) → **0,0169 s** ; natif 0,0074 s.
+- `calls` 0,243 s → 0,243 s (v0.6, aucun gain) → **0,0574 s** ; natif 0,0081 s.
+- `vector` 0,211 s → **0,0100 s** ; natif 0,0015 s.
+- Instructions hôte par instruction invitée : `benchmark` 3,1, `calls` 8,6, `vector` 9,8.
+- Cache de code partagé entre les cœurs : mesuré (traduction dupliquée ≤ 1 ms de temps processeur par
+  exécution, rien sur les programmes à un thread), **non retenu**.
+
+### Non vérifié
+- Exécution sous Windows (compilation croisée MinGW uniquement), dont la sauvegarde des `xmm6`–`xmm15` et le
+  mappage double.
+
 ## [0.6.0] — 2026-11-26 — performances de l'exécution x86-64, mesurées d'abord
 
 ### Ajouté

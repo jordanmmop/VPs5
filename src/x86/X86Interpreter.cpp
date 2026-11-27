@@ -231,6 +231,9 @@ constexpr ZydisMnemonic kSupported[] = {
     ZYDIS_MNEMONIC_VCVTDQ2PS, ZYDIS_MNEMONIC_VCVTTPS2DQ,
     // v0.5, added when compiled test programs needed them (see docs/x86-system.md)
     ZYDIS_MNEMONIC_VPUNPCKLQDQ, ZYDIS_MNEMONIC_VPCMPEQD, ZYDIS_MNEMONIC_VPCMPEQQ,
+    // v0.7, required by tests/x86/src/vector.c (each validated by the differential test)
+    ZYDIS_MNEMONIC_VPMULUDQ, ZYDIS_MNEMONIC_VPERMQ, ZYDIS_MNEMONIC_VPBLENDD, ZYDIS_MNEMONIC_VPCMPGTQ,
+    ZYDIS_MNEMONIC_VBLENDVPS, ZYDIS_MNEMONIC_VCVTDQ2PD, ZYDIS_MNEMONIC_VPACKSSDW, ZYDIS_MNEMONIC_VPEXTRD,
 };
 
 bool isSupported(ZydisMnemonic m) { return std::find(std::begin(kSupported), std::end(kSupported), m) != std::end(kSupported); }
@@ -1247,6 +1250,60 @@ struct X86Interpreter::Engine {
                 return;
             case ZYDIS_MNEMONIC_VPCMPEQQ:
                 lanes<uint64_t>(in, [](uint64_t a, uint64_t b) { return a == b ? ~0ULL : 0ULL; });
+                return;
+            case ZYDIS_MNEMONIC_VPMULUDQ:  // low unsigned dword of each quadword, 64-bit products
+                lanes<uint64_t>(in, [](uint64_t a, uint64_t b) { return (a & 0xFFFFFFFFULL) * (b & 0xFFFFFFFFULL); });
+                return;
+            case ZYDIS_MNEMONIC_VPCMPGTQ:
+                lanes<uint64_t>(in, [](uint64_t a, uint64_t b) {
+                    return static_cast<int64_t>(a) > static_cast<int64_t>(b) ? ~0ULL : 0ULL;
+                });
+                return;
+            case ZYDIS_MNEMONIC_VPERMQ: {  // ymm only: quadword i <- quadword imm[2i+1:2i]
+                const VectorRegister a = readVec(in.op[1], 32);
+                const uint64_t imm = in.op[2].imm;
+                VectorRegister r;
+                for (unsigned i = 0; i < 4; ++i) setLane<uint64_t>(r, i, lane<uint64_t>(a, static_cast<unsigned>((imm >> (2 * i)) & 3)));
+                writeVecReg(d.reg, r, 32);
+                return;
+            }
+            case ZYDIS_MNEMONIC_VPBLENDD: {  // dword i from src2 when bit i of imm is set
+                const VectorRegister a = readVec(in.op[1], n), b = readVec(in.op[2], n);
+                const uint64_t imm = in.op[3].imm;
+                VectorRegister r;
+                for (unsigned i = 0; i < n / 4; ++i) setLane<uint32_t>(r, i, lane<uint32_t>((imm >> i) & 1 ? b : a, i));
+                writeVecReg(d.reg, r, n);
+                return;
+            }
+            case ZYDIS_MNEMONIC_VBLENDVPS: {  // dword i from src2 when the sign bit of mask dword i is set
+                const VectorRegister a = readVec(in.op[1], n), b = readVec(in.op[2], n), m = readVec(in.op[3], n);
+                VectorRegister r;
+                for (unsigned i = 0; i < n / 4; ++i) setLane<uint32_t>(r, i, lane<uint32_t>(lane<uint32_t>(m, i) >> 31 ? b : a, i));
+                writeVecReg(d.reg, r, n);
+                return;
+            }
+            case ZYDIS_MNEMONIC_VCVTDQ2PD: {  // n/8 signed dwords (low half of the source) -> doubles
+                const VectorRegister a = readVec(in.op[1], n / 2);
+                VectorRegister r;
+                for (unsigned i = 0; i < n / 8; ++i) setLane<double>(r, i, static_cast<double>(lane<int32_t>(a, i)));
+                writeVecReg(d.reg, r, n);
+                return;
+            }
+            case ZYDIS_MNEMONIC_VPACKSSDW: {  // per 128-bit lane: 4 dwords of src1 then of src2, signed saturation
+                const VectorRegister a = readVec(in.op[1], n), b = readVec(in.op[2], n);
+                auto sat = [](int32_t v) { return static_cast<int16_t>(std::clamp<int32_t>(v, INT16_MIN, INT16_MAX)); };
+                VectorRegister r;
+                for (unsigned l = 0; l < n / 16; ++l) {
+                    for (unsigned i = 0; i < 4; ++i) {
+                        setLane<int16_t>(r, l * 8 + i, sat(lane<int32_t>(a, l * 4 + i)));
+                        setLane<int16_t>(r, l * 8 + 4 + i, sat(lane<int32_t>(b, l * 4 + i)));
+                    }
+                }
+                writeVecReg(d.reg, r, n);
+                return;
+            }
+            case ZYDIS_MNEMONIC_VPEXTRD:  // r32 / m32 <- dword imm[1:0] of the xmm source
+                set(d, lane<uint32_t>(s.ymm[in.op[1].reg], static_cast<unsigned>(in.op[2].imm & 3)));
                 return;
             case ZYDIS_MNEMONIC_VUCOMISS: case ZYDIS_MNEMONIC_VCOMISS: compareScalar<float>(in); return;
             case ZYDIS_MNEMONIC_VUCOMISD: case ZYDIS_MNEMONIC_VCOMISD: compareScalar<double>(in); return;

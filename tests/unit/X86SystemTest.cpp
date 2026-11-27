@@ -106,9 +106,10 @@ TEST(X86SystemTest, SequentialModeIsDeterministic) {
 }
 
 TEST(X86SystemTest, ThreadsAreSpreadOverTheCores) {
-    // Interpreter alone: with translated code the program lasts ~5 ms and the
-    // share of each core then depends on the host scheduler (loaded test machine).
-    const SystemRunResult r = runOk("parallel-static", 4, true, 20000, false, false);
+    // Lock-step rounds: every core gets a thread at each round by construction.
+    // (With free-running cores, the share of each core depends on the host
+    // scheduler, and the check failed on a loaded test machine.)
+    const SystemRunResult r = runOk("parallel-static", 4, true, 20000, true, false);
     ASSERT_EQ(r.coreInstructions.size(), 4U);
     for (uint64_t n : r.coreInstructions) EXPECT_GT(n, r.instructions / 8) << "every core did a real share";
     EXPECT_TRUE(r.parallel);
@@ -269,11 +270,13 @@ TEST(X86JitTest, TranslatedCodeGivesExactlyTheInterpreterResults) {
     };
     const Case cases[] = {{"hello", 0},    {"fibonacci", 0}, {"relocations", 0}, {"fault", 0},   {"simd", 0},
                           {"heap", 0},     {"tls", 0},       {"threads", 0},     {"syscalls", 0}, {"deadlock", 0},
-                          {"threadfault", 0}, {"spin", 1'234'567}, {"benchmark", 0}, {"parallel", 0}};
+                          {"threadfault", 0}, {"spin", 1'234'567}, {"benchmark", 0}, {"parallel", 0},
+                          {"vector", 0},   {"calls", 0}};
     // Programs whose blocks run often enough to be translated (simd: vector
     // code, left to the interpreter; the others run most blocks only once).
     const std::set<std::string> translatedAtThreshold2 = {"fibonacci", "heap", "tls",       "threads",
-                                                          "syscalls",  "spin", "benchmark", "parallel"};
+                                                          "syscalls",  "spin", "benchmark", "parallel",
+                                                          "vector",    "calls"};
     for (const Case& c : cases) {
         for (const char* kind : {"static", "pie"}) {
             const std::string name = std::string(c.program) + "-" + kind;

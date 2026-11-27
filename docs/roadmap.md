@@ -64,21 +64,34 @@ calcul, ralentissement de ×2,6 pour une charge dominée par la synchronisation.
 
 Détails, mesures et décision : [x86-performance.md](x86-performance.md).
 
-## Étape 0.7 — prochaine étape proposée : élargir le code traduit, toujours mesuré
+## Étape 0.7 — élargir le code traduit, toujours mesuré (faite)
 
-Le code traduit couvre l'entier et les atomiques ; tout le reste repasse par l'interpréteur. Sur les
-programmes de test :
+| Objectif | Statut | Vérification |
+|---|---|---|
+| Traduire le vectoriel (VEX : AVX, AVX2, FMA), la division et les retours, chaque forme validée contre le vrai processeur | fait | 385 formes sur 397 exécutées en code traduit dans le test différentiel (1,96 M exécutions en campagne longue, aucune divergence) ; fautes `#DE` laissées à l'interpréteur et testées ; table de cibles indirectes |
+| Programmes de test plus longs pour mesurer ces ajouts | fait | `vector` (11 M instructions) et `calls` (18,8 M), sorties calculées indépendamment en Python ; 8 instructions ajoutées à l'interpréteur ; un défaut du code traduit trouvé et corrigé (registres 8 bits), avec test de non-régression |
+| Cache de code partagé entre les cœurs, si la mesure le justifie | **mesuré, non retenu** | traduction dupliquée ≤ 1 ms de temps processeur par exécution, aucune sur les programmes à un thread ; le partage coûterait un registre hôte sur chaque accès mémoire |
 
-1. **Traduire le vectoriel** (SSE/AVX/AVX2/FMA en VEX), la division (avec `#DE` précis) et les retours
-   (cache de cibles indirectes dans le code traduit), chaque forme ajoutée validée par le test différentiel
-   contre le processeur hôte, comme aujourd'hui.
-2. **Programme vectoriel et programme à appels de fonctions** plus longs que `simd` et `fibonacci`, pour
-   mesurer ces ajouts sur autre chose qu'une boucle.
-3. **Cache de code partagé entre les cœurs** (aujourd'hui un par cœur) si la mesure du coût de traduction en
-   multi-cœur le justifie.
-4. *Critères* : `--jit-verify` identique sur tous les programmes, aucune régression, gains mesurés publiés
-   et retraits documentés quand la mesure est défavorable.
+Mesures : `vector` ×21, `calls` ×4,2, `benchmark` ×29 par rapport à l'interpréteur seul ; le code traduit
+reste 2,3 à 7 fois plus lent que le natif. Détails : [x86-performance.md](x86-performance.md).
 
+## Étape 0.8 — prochaine étape proposée : premier processeur de commandes GPU expérimental
+
+Le processeur invité est désormais assez rapide pour produire du travail graphique. Toujours sans logiciel
+PS5 et avec une convention inventée pour le projet :
+
+1. **Tampon de commandes** écrit par les programmes de test x86-64 dans leur mémoire et soumis par un
+   nouvel appel de l'ABI de test : paquets d'effacement, de copie et de dessin de triangles colorés
+   (format propre au projet, inspiré seulement des principes publics des GPU : tampon circulaire, paquets,
+   barrières).
+2. **Processeur de commandes** qui décode ces paquets avec refus explicite de tout paquet inconnu, et les
+   exécute par **Vulkan** et par un **rendu logiciel de référence**.
+3. *Critères* : images Vulkan et logicielles identiques pixel à pixel (ou écarts bornés et documentés),
+   captures automatisées, aucune régression ; mesures du débit de commandes.
+
+## Étapes suivantes (ordre indicatif)
+- Code traduit : accès mémoire moins coûteux (registres de travail sans sauvegarde quand ils sont morts,
+  contrôle de TLB allégé pour la pile), traduction plus rapide ; mesuré comme en 0.6 et 0.7.
 ## Étapes suivantes (ordre indicatif)
 - ~~Couche HLE minimale (sortie console, temps, mémoire, threads)~~ et ~~multi-thread invité,
   synchronisation, ordonnancement~~ : faits en 0.5 pour les programmes de test (jusqu'à 8 cœurs invités).

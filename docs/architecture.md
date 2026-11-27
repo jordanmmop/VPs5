@@ -1,4 +1,4 @@
-# Architecture de PS5 Virtual (v0.6.0)
+# Architecture de PS5 Virtual (v0.7.0)
 
 ## 1. Analyse de l'environnement (étape 1)
 
@@ -82,7 +82,9 @@ parallèle par défaut laisse les cœurs tourner librement (synchronisation trai
 un verrou noyau, arrêt de tous les cœurs seulement pour la carte mémoire), et `x86/X86Jit` ré-encode les
 blocs fréquents en code hôte : registres invités dans les registres hôtes de même numéro, TLB logicielle
 par cœur intégrée au code, blocs chaînés, budget d'instructions décompté à chaque entrée de bloc, code écrit
-par une seconde vue de la mémoire (W^X). L'interpréteur reste l'exécutant de référence : il exécute tout ce
+par une seconde vue de la mémoire (W^X) ; en v0.7 aussi le vectoriel VEX (registres `ymm` invités dans les
+`ymm` hôtes), les divisions et une table de cibles indirectes pour les retours. L'interpréteur reste
+l'exécutant de référence : il exécute tout ce
 qui n'est pas traduit, chaque défaut de TLB et chaque faute ([x86-performance.md](x86-performance.md)).
 
 ### Temps et événements (`emulator/scheduler`, `system/Machine`)

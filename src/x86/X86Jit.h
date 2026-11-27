@@ -1,24 +1,28 @@
 #pragma once
 
-// Experimental dynamic recompiler for the x86-64 interpreter (v0.6).
+// Experimental dynamic recompiler for the x86-64 interpreter (v0.6, extended in v0.7).
 //
 // Guest and host are both x86-64, so a basic block is translated by
 // re-encoding its instructions for the host (Zydis encoder):
 //  * Guest general registers live in the host registers of the same number
 //    while translated code runs (identity mapping), except RSP: the host
 //    keeps its own stack and the guest RSP lives in the JIT context. Guest
-//    status flags live in the host RFLAGS.
+//    status flags live in the host RFLAGS, guest ymm registers in the host
+//    ymm registers (v0.7, when the host has AVX2 and FMA).
 //  * Every guest memory access goes through a per-core software TLB built
 //    into the translated code (guest page -> host page, read and write
 //    tables). A miss, an access crossing a page or a misaligned atomic leaves
 //    the translated code at that instruction: the interpreter executes it
 //    (precise faults, MMIO, page crossings) and the TLB is then filled.
-//  * Only a whitelisted integer subset is translated (moves, arithmetic and
-//    logic, multiplications, shifts, setcc / cmovcc, atomics with lock,
-//    push / pop / call / ret / jmp / jcc). A block is translated up to its
-//    first other instruction; the interpreter runs the rest of the block.
-//    Division, system calls, string and vector instructions always run in
-//    the interpreter.
+//  * Translated (whitelist): moves, arithmetic and logic, multiplications,
+//    shifts, setcc / cmovcc, atomics with lock, push / pop / call / ret / jmp /
+//    jcc; v0.7: the VEX vector subset of the interpreter (AVX, AVX2, FMA),
+//    BMI1 / BMI2 / popcnt / lzcnt when the host has them, div / idiv (the
+//    cases that fault are left to the interpreter), and a table of indirect
+//    branch targets for ret / jmp / call through a register or memory. A
+//    block is translated up to its first other instruction; the interpreter
+//    runs the rest of the block. System calls, string instructions, AH..DH
+//    and memory barriers always run in the interpreter.
 //  * Blocks are chained: an exit to a constant address that has a translated
 //    block is patched into a direct jump. Every block starts by charging its
 //    length to the instruction budget and leaves if the budget does not cover

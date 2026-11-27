@@ -10,7 +10,9 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <span>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "loader/ElfLoader.h"
@@ -47,6 +49,16 @@ const Expected kPrograms[] = {
     {"simd", "16320\n", 0},
     {"benchmark",
      "nombres premiers <= 1000000 : 78498\nhachage xorshift : 6441201370623168\nproduit scalaire : 1572488\n", 0},
+    // v0.7: outputs computed independently by scripts/x86-test-outputs.py (exact arithmetic in Python).
+    {"vector",
+     "produits de matrices : -4466\nproduit scalaire x4 : -207992\nxorshift 8 voies : 7147026958225068453\n"
+     "quotients tronques : 374589401\n",
+     0},
+    {"calls",
+     "fib(24) : 46368\nsomme des pgcd : 336784\npuissances modulaires : 1514509775246\ndivisions signees : 38374\n"
+     "tri par pointeur de fonction : -8738970729915540135\nmachine a pile : 691816020003\n"
+     "appels par table : 4945061276\n",
+     0},
 };
 
 // A tiny guest: code page (RX unless writable) at 0x10000, data page at 0x20000.
@@ -643,5 +655,113 @@ TEST(X86DifferentialTest, EveryCaseDecodesToTheExpectedInstruction) {
         const bool synonym = (expected[0] == 'c' || expected[0] == 's' || expected[0] == 'j') &&
                              got.substr(0, 1) == expected.substr(0, 1);
         EXPECT_TRUE(got == expected || synonym) << c.text << " decode en " << got;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Dynamic recompilation: regression test (v0.7). Byte registers r8b..r15b,
+// sil, dil, bpl must count as used by the instruction, so that they are
+// never taken as scratch registers of the memory translation (Zydis numbers
+// byte registers differently from the hardware: R8B is its 12th).
+// ---------------------------------------------------------------------------
+TEST(X86JitTest, ByteRegistersKeepTheirHardwareNumber) {
+    if (const std::string why = jit::unavailableReason(); !why.empty()) GTEST_SKIP() << why;
+    const std::vector<uint8_t> code = {
+        0x44, 0x88, 0x1e,              // mov byte ptr [rsi], r11b
+        0x44, 0x88, 0x56, 0x01,        // mov byte ptr [rsi + 1], r10b
+        0x44, 0x88, 0x4e, 0x02,        // mov byte ptr [rsi + 2], r9b
+        0x44, 0x88, 0x46, 0x03,        // mov byte ptr [rsi + 3], r8b
+        0x44, 0x88, 0x7e, 0x04,        // mov byte ptr [rsi + 4], r15b
+        0x40, 0x88, 0x7e, 0x05,        // mov byte ptr [rsi + 5], dil
+        0x40, 0x88, 0x6e, 0x06,        // mov byte ptr [rsi + 6], bpl
+        0x44, 0x00, 0x66, 0x07,        // add byte ptr [rsi + 7], r12b
+        0x44, 0x8a, 0x6e, 0x08,        // mov r13b, byte ptr [rsi + 8]
+        0x44, 0x02, 0x76, 0x09,        // add r14b, byte ptr [rsi + 9]
+        0x66, 0x44, 0x89, 0x5e, 0x0a,  // mov word ptr [rsi + 10], r11w
+        0xff, 0xc9,                    // dec ecx
+        0x75, 0xd0,                    // jne start (4 passes: the first one fills the TLB)
+        0xf4,                          // hlt
+    };
+    struct Outcome {
+        StopReason reason;
+        std::array<uint64_t, 16> gpr;
+        std::array<uint8_t, 16> data;
+        uint64_t translated;
+    };
+    auto run = [&code](bool translated) {
+        TinyGuest g(code);
+        if (translated) {
+            EXPECT_TRUE(g.cpu.setJit(JitOptions{true, 1, 64}));
+        }
+        CpuState& st = g.cpu.state();
+        for (unsigned i = 0; i < 16; ++i) st.gpr[i] = (0x0101010101010101ULL * (i + 3)) ^ 0x0123456789ABCDEFULL;
+        st.gpr[reg::RSI] = kData;
+        st.gpr[reg::RSP] = 0x30800;
+        st.gpr[reg::RCX] = 4;
+        Outcome o{g.cpu.run(1000).reason, st.gpr, {}, g.cpu.jitStats().executed};
+        g.memory.peek(kData, o.data);
+        return o;
+    };
+    const Outcome a = run(false), b = run(true);
+    EXPECT_EQ(a.reason, b.reason);
+    EXPECT_EQ(a.gpr, b.gpr);
+    EXPECT_EQ(a.data, b.data);
+    EXPECT_GT(b.translated, 20U) << "the stores must run in translated code";
+}
+
+// Translated divisions (v0.7): the cases that fault are left to the
+// interpreter (precise #DE, same message, same state) and the flags are kept,
+// as in the interpreter. Each case runs with the interpreter alone, then with
+// every block translated at its first execution; everything must match.
+TEST(X86JitTest, TranslatedDivisionsMatchTheInterpreterIncludingFaults) {
+    if (const std::string why = jit::unavailableReason(); !why.empty()) GTEST_SKIP() << why;
+    struct Case {
+        const char* what;
+        std::vector<uint8_t> code;
+        uint64_t rax, rdx, rbx;
+    };
+    const uint64_t kMin = 0x8000000000000000ULL;
+    // Each code ends with hlt (f4); "loop" versions divide 3 times (dec ecx ; jnz).
+    const std::vector<uint8_t> divRbx = {0x48, 0xf7, 0xf3, 0xf4}, idivRbx = {0x48, 0xf7, 0xfb, 0xf4};
+    const Case cases[] = {
+        {"div rbx", divRbx, 1000003, 0, 7},
+        {"div rbx, diviseur nul", divRbx, 5, 0, 0},
+        {"div rbx, quotient trop grand", divRbx, 5, 9, 3},
+        {"idiv rbx", idivRbx, static_cast<uint64_t>(-1000003), ~0ULL, 7},
+        {"idiv rbx, INT64_MIN / -1", idivRbx, kMin, ~0ULL, ~0ULL},
+        {"idiv rbx, dividende non etendu (valide)", idivRbx, 5, 1, 3},
+        {"idiv rbx, dividende non etendu (depassement)", idivRbx, 5, 0x7000000000000000ULL, 2},
+        {"div ebx", {0xf7, 0xf3, 0xf4}, 0xFFFFFFFF12345678ULL, 0x00000000000000FFULL, 0x1000},
+        {"idiv bx", {0x66, 0xf7, 0xfb, 0xf4}, 0xFFFFFFFFFFFF8001ULL, 0xFFFFFFFFFFFFFFFFULL, 0x7},
+        {"div qword ptr [rsi] (x3)", {0x48, 0xf7, 0x36, 0xff, 0xc9, 0x75, 0xf9, 0xf4}, 99999999999ULL, 0, 0},
+        {"div qword ptr [rsi], diviseur nul en memoire (x3)", {0x48, 0xf7, 0x36, 0xff, 0xc9, 0x75, 0xf9, 0xf4}, 5, 0, 0},
+    };
+    for (const Case& c : cases) {
+        auto run = [&c](bool translated) {
+            TinyGuest g(c.code);
+            if (translated) {
+                EXPECT_TRUE(g.cpu.setJit(JitOptions{true, 1, 64}));
+            }
+            CpuState& st = g.cpu.state();
+            st.gpr[reg::RAX] = c.rax;
+            st.gpr[reg::RDX] = c.rdx;
+            st.gpr[reg::RBX] = c.rbx;
+            st.gpr[reg::RCX] = 3;
+            st.gpr[reg::RSI] = kData;
+            st.rflags = 0x202 | flags::CF | flags::ZF | flags::OF;  // must survive the division
+            const uint64_t divisor = std::string(c.what).find("nul") != std::string::npos ? 0 : 7;
+            g.memory.poke(kData, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&divisor), 8));
+            const StopInfo stop = g.cpu.run(100);
+            return std::tuple{stop.reason, stop.message, stop.address, st.gpr, st.rflags, g.cpu.jitStats().executed};
+        };
+        const auto a = run(false), b = run(true);
+        EXPECT_EQ(std::get<0>(a), std::get<0>(b)) << c.what;
+        EXPECT_EQ(std::get<1>(a), std::get<1>(b)) << c.what;
+        EXPECT_EQ(std::get<2>(a), std::get<2>(b)) << c.what;
+        EXPECT_EQ(std::get<3>(a), std::get<3>(b)) << c.what;
+        EXPECT_EQ(std::get<4>(a), std::get<4>(b)) << c.what;
+        if (std::get<1>(a).find("#DE") == std::string::npos && std::string(c.what).find("non etendu") == std::string::npos) {
+            EXPECT_GT(std::get<5>(b), 0U) << c.what << " : la division doit passer par le code traduit";
+        }
     }
 }

@@ -1,7 +1,9 @@
 # Interpréteur x86-64 et exécution native comparée (v0.4.0)
 
 > Suite (v0.5) : couche système, threads multi-cœurs, instructions atomiques et 8 instructions de plus
-> (222 mnémoniques au total) — voir [x86-system.md](x86-system.md).
+> (222 mnémoniques) — voir [x86-system.md](x86-system.md). v0.6 / v0.7 : recompilation dynamique et
+> 8 instructions vectorielles de plus exigées par le programme `vector` (230 mnémoniques au total) — voir
+> [x86-performance.md](x86-performance.md).
 
 **Critère de réussite de l'étape 0.4 : atteint.** Les 8 programmes de test x86-64 (4 programmes, chacun en
 version à adresses fixes et en version PIE) s'exécutent dans l'interpréteur et affichent exactement leur
