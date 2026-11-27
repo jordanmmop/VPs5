@@ -11,6 +11,8 @@
 #include <vector>
 
 #include "emulator/system/QuantumRunner.h"
+#include "gpu/CommandProcessor.h"
+#include "gpu/VulkanGpu.h"
 #include "loader/ElfLoader.h"
 #include "x86/NativeRunner.h"
 #include "x86/X86System.h"
@@ -271,12 +273,12 @@ TEST(X86JitTest, TranslatedCodeGivesExactlyTheInterpreterResults) {
     const Case cases[] = {{"hello", 0},    {"fibonacci", 0}, {"relocations", 0}, {"fault", 0},   {"simd", 0},
                           {"heap", 0},     {"tls", 0},       {"threads", 0},     {"syscalls", 0}, {"deadlock", 0},
                           {"threadfault", 0}, {"spin", 1'234'567}, {"benchmark", 0}, {"parallel", 0},
-                          {"vector", 0},   {"calls", 0}};
+                          {"vector", 0},   {"calls", 0},     {"gpu", 0}};
     // Programs whose blocks run often enough to be translated (simd: vector
     // code, left to the interpreter; the others run most blocks only once).
     const std::set<std::string> translatedAtThreshold2 = {"fibonacci", "heap", "tls",       "threads",
                                                           "syscalls",  "spin", "benchmark", "parallel",
-                                                          "vector",    "calls"};
+                                                          "vector",    "calls",  "gpu"};
     for (const Case& c : cases) {
         for (const char* kind : {"static", "pie"}) {
             const std::string name = std::string(c.program) + "-" + kind;
@@ -291,9 +293,13 @@ TEST(X86JitTest, TranslatedCodeGivesExactlyTheInterpreterResults) {
                 cfg.hashMemory = true;
                 if (c.maxInstructions) cfg.maxInstructions = c.maxInstructions;
                 cfg.jit.enabled = false;
+                auto gpuA = gpu::CommandProcessor::create(gpu::Mode::Reference).value();
+                cfg.gpu = gpuA.get();
                 auto ra = runSystem(image, cfg);
                 cfg.jit.enabled = true;
                 cfg.jit.threshold = cores == 1 ? 2 : 1;
+                auto gpuB = gpu::CommandProcessor::create(gpu::Mode::Reference).value();
+                cfg.gpu = gpuB.get();
                 auto rb = runSystem(image, cfg);
                 ASSERT_TRUE(ra && rb) << name;
                 const SystemRunResult& a = ra.value();
@@ -349,4 +355,81 @@ TEST(X86JitTest, ParallelProgramsGiveTheExactOutputWithTranslatedCode) {
             EXPECT_GT(r.value().jit.executed, 0U) << name;
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Graphics commands (v0.8): the gpu program writes PVG commands, submits them
+// (call 16, also from two threads at once) and prints hashes of the pixels it
+// reads back. Expected output computed independently by
+// scripts/x86-test-outputs.py gpu (its own rasterizer, written from the format).
+// ---------------------------------------------------------------------------
+namespace {
+const char* const kGpuOutput =
+    "soumission 1 : 0\nscene (256x256, 200 triangles) : 7161785752816052715\nsoumission 2 : 0\n"
+    "maillage (320x180, 288 triangles) : 16020357195700388380\nsoumission 3 (degrade 128x128) : 0\nthreads : 0\n"
+    "surface 3 (thread 1) : 1565031644843447798\nsurface 4 (thread 2) : 10692167902724564921\n"
+    "paquet inconnu : -22\nadresse invalide : -14\nsurface deja creee : -22\n";
+}  // namespace
+
+TEST(X86GpuTest, CommandsGiveTheExpectedImagesInEveryMode) {
+    for (const char* kind : {"static", "pie"}) {
+        for (const Mode& m : kModes) {
+            for (bool jit : {false, true}) {
+                auto processor = gpu::CommandProcessor::create(gpu::Mode::Reference).value();
+                SystemConfig cfg;
+                cfg.cores = 4;
+                cfg.parallel = m.parallel;
+                cfg.lockstep = m.lockstep;
+                cfg.quantum = 997;
+                cfg.jit.enabled = jit;
+                cfg.gpu = processor.get();
+                auto r = runSystem(load(std::string("gpu-") + kind), cfg);
+                ASSERT_TRUE(r);
+                EXPECT_EQ(r.value().stop.reason, StopReason::Exited) << r.value().stop.message;
+                EXPECT_EQ(r.value().output, kGpuOutput) << kind << " " << m.name << " jit " << jit;
+                const gpu::GpuReport g = processor->report();
+                EXPECT_EQ(g.submissions, 8U);
+                EXPECT_EQ(g.rejected, 3U);
+                EXPECT_EQ(g.triangles, 610U);
+                ASSERT_EQ(g.errors.size(), 3U);
+                EXPECT_NE(g.errors[0].find("opcode 0x42 inconnu"), std::string::npos);
+                EXPECT_NE(g.errors[2].find("surface 0 deja creee"), std::string::npos);
+                EXPECT_EQ(r.value().profile.callsByNumber[sys::GpuSubmit], 8U);
+            }
+        }
+    }
+}
+
+// The same commands on Vulkan: every surface compared to the reference after
+// every submission, pixel by pixel.
+TEST(X86GpuTest, VulkanImagesAreIdenticalToTheReference) {
+    if (auto v = gpu::VulkanGpu::create(); !v) GTEST_SKIP() << v.error();
+    for (const char* kind : {"static", "pie"}) {
+        auto processor = gpu::CommandProcessor::create(gpu::Mode::Compare).value();
+        SystemConfig cfg;
+        cfg.cores = 2;
+        cfg.gpu = processor.get();
+        auto r = runSystem(load(std::string("gpu-") + kind), cfg);
+        ASSERT_TRUE(r);
+        EXPECT_EQ(r.value().output, kGpuOutput) << kind;
+        const gpu::GpuReport g = processor->report();
+        EXPECT_EQ(g.comparisons, 8U);
+        EXPECT_GT(g.comparedPixels, 1000000U);
+        EXPECT_EQ(g.differingPixelsExact, 0U) << kind;
+        EXPECT_LE(g.maxDifference, 1U) << kind << " (couleurs interpolees)";
+        ASSERT_EQ(g.surfaces.size(), 5U);
+        for (const auto& c : g.surfaces) {
+            if (!c.smooth) {
+                EXPECT_EQ(c.differing, 0U) << kind << " surface " << c.id;
+            }
+        }
+    }
+}
+
+TEST(X86GpuTest, WithoutCommandProcessorTheCallIsRefused) {
+    SystemConfig cfg;
+    cfg.cores = 1;
+    auto r = runSystem(load("gpu-static"), cfg);
+    ASSERT_TRUE(r);
+    EXPECT_EQ(r.value().output.rfind("soumission 1 : -38\n", 0), 0U) << r.value().output;
 }

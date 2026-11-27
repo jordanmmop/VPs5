@@ -32,6 +32,7 @@ est un code d'erreur, avec la numérotation Linux par commodité : −3 thread i
 | 12 | `futex_wake(adresse, n)` → nombre | différé | réveille au plus `n` threads, dans l'ordre d'attente |
 | 13 | `yield()` | différé | fin de quantum, le thread repasse en fin de file |
 | 14, 15 | `thread_id()`, `core_count()` | immédiat | |
+| 16 | `gpu_submit(adresse, octets)` (ABI v3, v0.8) | immédiat, soumissions sérialisées | tampon de commandes graphiques ; voir [gpu-commands.md](gpu-commands.md) |
 
 **Stockage local aux threads.** Si l'ELF a un segment `PT_TLS` (variables `__thread`), la couche système
 prépare pour chaque thread un bloc TLS, comme le ferait un chargeur de programmes. Elle copie `.tdata`, met

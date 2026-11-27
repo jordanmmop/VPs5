@@ -20,6 +20,10 @@
 //   11 futex_wait(address, expected)       sleeps while the 32-bit word == expected
 //   12 futex_wake(address, count) -> number of threads woken
 //   13 yield()           14 thread_id()      15 core_count()
+// Test ABI v3 (v0.8):
+//   16 gpu_submit(address, bytes)          executes a buffer of graphics commands
+//                                          (format of src/gpu/GpuCommands.h) and returns
+//                                          0 or an error code; -38 without a command processor
 //
 // Execution model: M guest threads on N guest cores, each core an
 // X86Interpreter on a shared GuestMemory.
@@ -49,14 +53,19 @@
 #include "x86/X86Interpreter.h"
 #include "x86/X86Program.h"
 
+namespace ps5v::gpu {
+class CommandProcessor;
+}
+
 namespace ps5v::x86 {
 
 namespace sys {
 inline constexpr uint64_t Exit = 0, PutChar = 1, Puts = 2, Map = 3, Unmap = 4, Protect = 5, Clock = 6, SetFsBase = 7,
                           ThreadCreate = 8, ThreadExit = 9, ThreadJoin = 10, FutexWait = 11, FutexWake = 12,
-                          Yield = 13, ThreadId = 14, CoreCount = 15;
+                          Yield = 13, ThreadId = 14, CoreCount = 15, GpuSubmit = 16;
+inline constexpr uint64_t kCallCount = 17;
 inline constexpr int64_t ErrNoThread = -3, ErrAgain = -11, ErrNoMemory = -12, ErrFault = -14, ErrInvalid = -22,
-                         ErrDeadlock = -35;
+                         ErrDeadlock = -35, ErrNoSys = -38;
 }  // namespace sys
 
 // Guest address areas (inside the 47-bit user space).
@@ -84,6 +93,7 @@ struct SystemConfig {
     // docs/x86-performance.md; ignored (interpreter alone) where the host cannot run it.
     JitOptions jit{true};
     bool hashMemory = false;               // SystemRunResult::memoryHash (translation checks)
+    gpu::CommandProcessor* gpu = nullptr;  // graphics commands (call 16); not owned
     std::function<void(std::string_view)> onOutput;              // live console output
     std::function<std::string(unsigned core)> workerThreadSetup;  // host thread tuning (cores 1..n-1)
 };
@@ -110,7 +120,7 @@ struct SystemProfile {
     double coreWaitSeconds = 0;     // lock-step: barrier waits; free-running: idle + stopped-by-others time
     uint64_t worldStops = 0;        // free-running: all cores stopped for a memory-map change / thread creation
     double worldStopSeconds = 0;    // time to stop every core and perform those operations
-    std::array<uint64_t, 16> callsByNumber{};
+    std::array<uint64_t, sys::kCallCount> callsByNumber{};
 };
 
 struct SystemRunResult {

@@ -25,6 +25,9 @@ if(PS5V_WITH_VULKAN)
             GIT_TAG        v1.4.335
             GIT_SHALLOW    TRUE)
         FetchContent_MakeAvailable(vulkan_headers)
+        # Third-party headers: no project warnings on them (their macros use C casts).
+        get_target_property(_vkinc Vulkan-Headers INTERFACE_INCLUDE_DIRECTORIES)
+        set_target_properties(Vulkan-Headers PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_vkinc}")
         set(PS5V_HAS_VULKAN ON)
     else()
         message(WARNING "Vulkan headers introuvables : le rendu Vulkan est desactive.")

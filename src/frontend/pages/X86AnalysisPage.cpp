@@ -11,6 +11,9 @@
 #include <QMetaObject>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QImage>
+#include <QPixmap>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QSplitter>
@@ -27,6 +30,7 @@
 #include "x86/NativeRunner.h"
 #include "x86/X86Disassembler.h"
 #include "x86/X86Program.h"
+#include "gpu/CommandProcessor.h"
 #include "x86/X86System.h"
 
 namespace ps5v::ui {
@@ -100,17 +104,34 @@ X86AnalysisPage::X86AnalysisPage(QWidget* parent) : QWidget(parent) {
                          ? QStringLiteral("Traduit les blocs d'instructions fréquents en code hôte (v0.6) ; décochée : "
                                           "interpréteur seul. Mesures : docs/x86-performance.md.")
                          : QString::fromStdString(jitWhy));
+    gpuMode_ = new QComboBox(left);
+    gpuMode_->addItem(QStringLiteral("GPU : référence logicielle"), static_cast<int>(gpu::Mode::Reference));
+    gpuMode_->addItem(QStringLiteral("GPU : Vulkan"), static_cast<int>(gpu::Mode::Vulkan));
+    gpuMode_->addItem(QStringLiteral("GPU : comparer les deux"), static_cast<int>(gpu::Mode::Compare));
+    gpuMode_->setToolTip(QStringLiteral("Commandes graphiques expérimentales des programmes de test (appel 16, format "
+                                        "inventé pour le projet) : exécutées par le rendu logiciel de référence, par "
+                                        "Vulkan, ou par les deux avec comparaison pixel à pixel."));
     runBar->addWidget(cores_);
     runBar->addWidget(jit_);
+    runBar->addWidget(gpuMode_);
     runBar->addWidget(run_);
     runBar->addWidget(compare_);
     runOutput_ = new QPlainTextEdit(left);
     runOutput_->setReadOnly(true);
     runOutput_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     runOutput_->setPlaceholderText(QStringLiteral("Sortie du programme et mesures"));
+    auto* scroll = new QScrollArea(left);
+    scroll->setWidgetResizable(true);
+    scroll->setMinimumHeight(150);
+    surfaces_ = new QWidget(scroll);
+    surfacesLayout_ = new QHBoxLayout(surfaces_);
+    surfacesLayout_->setContentsMargins(4, 4, 4, 4);
+    scroll->setWidget(surfaces_);
+    scroll->setVisible(false);
     leftLayout->addWidget(summary_, 3);
     leftLayout->addLayout(runBar);
     leftLayout->addWidget(runOutput_, 2);
+    leftLayout->addWidget(scroll, 2);
     listing_ = new QPlainTextEdit(split);
     listing_->setReadOnly(true);
     listing_->setLineWrapMode(QPlainTextEdit::NoWrap);
@@ -159,13 +180,21 @@ void X86AnalysisPage::execute(bool compareWithNative) {
     const std::string path = current_.toStdString();
     const unsigned cores = static_cast<unsigned>(cores_->value());
     const bool jit = jit_->isChecked();
-    worker_ = std::thread([this, path, compareWithNative, cores, jit] {
+    const auto gpuMode = static_cast<gpu::Mode>(gpuMode_->currentData().toInt());
+    worker_ = std::thread([this, path, compareWithNative, cores, jit, gpuMode] {
         std::string text;
+        QList<QPair<QString, QImage>> images;
         auto parsed = loader::readElfFile(path);
         x86::SystemConfig cfg;
         cfg.cores = cores;
         cfg.parallel = cores > 1;
         cfg.jit.enabled = jit;
+        auto processor = gpu::CommandProcessor::create(gpuMode);
+        if (processor) {
+            cfg.gpu = processor.value().get();
+        } else {
+            text += processor.error() + " (appel graphique refuse : -38)\n";
+        }
         if (!parsed) {
             text = "Fichier refuse : " + parsed.error();
         } else if (auto run = x86::runSystem(parsed.value(), cfg); !run) {
@@ -209,12 +238,46 @@ void X86AnalysisPage::execute(bool compareWithNative) {
                 }
             }
             text += "--- sortie du programme (emulation) ---\n" + r.output;
+            if (processor) {
+                const gpu::GpuReport g = processor.value()->report();
+                if (g.submissions) {
+                    text += std::format("--- commandes graphiques ({}{}) ---\n  {} soumission(s), {} triangle(s), {} refusee(s)\n",
+                                        gpu::toString(g.mode), g.device.empty() ? "" : ", " + g.device, g.submissions,
+                                        g.triangles, g.rejected);
+                    for (const std::string& e : g.errors) text += "  refus : " + e + "\n";
+                    if (g.mode == gpu::Mode::Compare) {
+                        text += std::format("  comparaison pixel a pixel : {} pixels, {} different(s) (dont {} hors "
+                                            "couleurs interpolees), ecart max {}\n",
+                                            g.comparedPixels, g.differingPixels, g.differingPixelsExact, g.maxDifference);
+                    }
+                    for (const gpu::SurfaceImages& im : processor.value()->images()) {
+                        const std::vector<uint8_t>& px = im.reference.empty() ? im.vulkan : im.reference;
+                        QImage img(px.data(), static_cast<int>(im.width), static_cast<int>(im.height),
+                                   static_cast<qsizetype>(im.width) * 4, QImage::Format_RGBA8888);
+                        images.append({QStringLiteral("surface %1 (%2x%3)").arg(im.id).arg(im.width).arg(im.height),
+                                       img.copy()});
+                    }
+                }
+            }
         }
         QMetaObject::invokeMethod(
             this,
-            [this, text = QString::fromStdString(text)] {
+            [this, text = QString::fromStdString(text), images] {
                 if (worker_.joinable()) worker_.join();
                 runOutput_->setPlainText(text);
+                while (QLayoutItem* item = surfacesLayout_->takeAt(0)) {
+                    delete item->widget();
+                    delete item;
+                }
+                for (const auto& [label, image] : images) {
+                    auto* l = new QLabel(surfaces_);
+                    const QImage shown = image.height() > 256 ? image.scaledToHeight(256, Qt::FastTransformation) : image;
+                    l->setPixmap(QPixmap::fromImage(shown));
+                    l->setToolTip(label);
+                    surfacesLayout_->addWidget(l);
+                }
+                surfacesLayout_->addStretch(1);
+                surfaces_->parentWidget()->parentWidget()->setVisible(!images.isEmpty());
                 run_->setEnabled(true);
                 compare_->setEnabled(x86::nativeExecutionUnavailableReason().empty());
             },

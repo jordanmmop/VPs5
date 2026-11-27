@@ -25,6 +25,7 @@ class QSpinBox;
 class QCheckBox;
 class QTextBrowser;
 class QVBoxLayout;
+class QHBoxLayout;
 
 namespace ps5v::ui {
 
@@ -199,7 +200,10 @@ private:
     QPushButton* compare_;
     QSpinBox* cores_;
     QCheckBox* jit_;  // dynamic recompilation of basic blocks (v0.6)
+    QComboBox* gpuMode_;  // graphics commands: reference, Vulkan, compare (v0.8)
     QPlainTextEdit* runOutput_;
+    QWidget* surfaces_;   // surfaces drawn by the program's graphics commands
+    QHBoxLayout* surfacesLayout_;
     QString current_;
     std::thread worker_;
 };

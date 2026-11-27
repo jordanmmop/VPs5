@@ -4,6 +4,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstring>
 #include <deque>
 #include <format>
 #include <map>
@@ -13,6 +14,7 @@
 #include <thread>
 
 #include "emulator/system/QuantumRunner.h"
+#include "gpu/CommandProcessor.h"
 
 namespace ps5v::x86 {
 
@@ -106,7 +108,7 @@ struct alignas(64) Core {
     Pending pending;
     // Profile (summed at the end of the run).
     uint64_t syscalls = 0;
-    std::array<uint64_t, 16> calls{};
+    std::array<uint64_t, sys::kCallCount> calls{};
     uint64_t quanta = 0, paused = 0, switches = 0, runNanos = 0, idleNanos = 0;
 };
 
@@ -134,6 +136,8 @@ private:
     void runCore(unsigned index);
     void onSyscall(unsigned index, X86Interpreter& cpu);
     void emit(X86Interpreter& cpu, std::string_view text);
+    // Guest memory <-> host buffer with the guest's rights (read: R, write: W); RAM only.
+    bool copyGuest(uint64_t address, uint8_t* data, std::size_t size, bool toGuest);
 
     // --- kernel (kernel_ held, or every core stopped) ---------------------------------
     Outcome kernelCall(Thread& t, const Pending& p, bool worldStopped);
@@ -284,6 +288,27 @@ void Process::runCore(unsigned index) {
         std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
 }
 
+bool Process::copyGuest(uint64_t address, uint8_t* data, std::size_t size, bool toGuest) {
+    std::size_t done = 0;
+    while (done < size) {
+        const uint64_t a = address + done;
+        if (a < address || a >= emu::GuestMemory::kAddressSpaceSize) return false;
+        const std::size_t n = static_cast<std::size_t>(
+            std::min<uint64_t>(size - done, emu::GuestMemory::kPageSize - (a & (emu::GuestMemory::kPageSize - 1))));
+        const uint8_t need = toGuest ? emu::perm::Write : emu::perm::Read;
+        if ((memory_.permissionsAt(a) & need) != need) return false;
+        uint8_t* host = memory_.hostPointer(a, n);
+        if (!host) return false;  // unmapped or MMIO
+        if (toGuest) {
+            std::memcpy(host, data + done, n);
+        } else {
+            std::memcpy(data + done, host, n);
+        }
+        done += n;
+    }
+    return true;
+}
+
 void Process::emit(X86Interpreter& cpu, std::string_view text) {
     std::lock_guard lock(outputMutex_);
     if (output_.size() + text.size() > kMaxOutput) {
@@ -337,6 +362,21 @@ void Process::onSyscall(unsigned index, X86Interpreter& cpu) {
             return;
         case sys::ThreadId: st.gpr[reg::RAX] = c.thread->id; return;
         case sys::CoreCount: st.gpr[reg::RAX] = cores_.size(); return;
+        case sys::GpuSubmit: {
+            // Executed at once on the calling core (the processor serialises the
+            // submissions); the guest reads and writes memory with its own rights.
+            if (!cfg_.gpu) {
+                st.gpr[reg::RAX] = static_cast<uint64_t>(sys::ErrNoSys);
+                return;
+            }
+            const gpu::GuestAccess access{
+                [this](uint64_t address, std::span<uint8_t> out) { return copyGuest(address, out.data(), out.size(), false); },
+                [this](uint64_t address, std::span<const uint8_t> in) {
+                    return copyGuest(address, const_cast<uint8_t*>(in.data()), in.size(), true);
+                }};
+            st.gpr[reg::RAX] = static_cast<uint64_t>(cfg_.gpu->submit(access, a0, st.gpr[reg::RSI]));
+            return;
+        }
         // Calls that change shared state: handled by the coordinator between two quanta.
         case sys::Exit: case sys::Map: case sys::Unmap: case sys::Protect: case sys::ThreadCreate:
         case sys::ThreadExit: case sys::ThreadJoin: case sys::FutexWait: case sys::FutexWake: case sys::Yield:
@@ -344,7 +384,7 @@ void Process::onSyscall(unsigned index, X86Interpreter& cpu) {
             cpu.requestPause();
             return;
         default:
-            cpu.fail(std::format("appel systeme {} inconnu (ABI de test du projet : 0 a 15, voir docs/x86-system.md)", n));
+            cpu.fail(std::format("appel systeme {} inconnu (ABI de test du projet : 0 a 16, voir docs/x86-system.md)", n));
     }
 }
 

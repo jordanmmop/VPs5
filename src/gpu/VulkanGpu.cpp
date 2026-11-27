@@ -1,0 +1,658 @@
+#include "gpu/VulkanGpu.h"
+
+#include <array>
+#include <cstring>
+#include <format>
+#include <stdexcept>
+
+#if PS5V_HAS_VULKAN
+#define VK_NO_PROTOTYPES
+#include <vulkan/vulkan.h>
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
+#include "gpu/shaders/generated/triangle.vert.h"
+#include "gpu/shaders/generated/triangle_flat.frag.h"
+#include "gpu/shaders/generated/triangle_smooth.frag.h"
+#endif
+
+namespace ps5v::gpu {
+
+#if !PS5V_HAS_VULKAN
+
+struct VulkanGpu::Impl {};
+VulkanGpu::VulkanGpu() = default;
+VulkanGpu::~VulkanGpu() = default;
+Result<std::unique_ptr<VulkanGpu>> VulkanGpu::create() {
+    return Result<std::unique_ptr<VulkanGpu>>::fail("PS5 Virtual a ete compile sans Vulkan (PS5V_WITH_VULKAN=OFF)");
+}
+std::string VulkanGpu::deviceName() const { return {}; }
+void VulkanGpu::createSurface(unsigned, uint32_t, uint32_t) {}
+void VulkanGpu::clear(unsigned, const Rect&, uint32_t) {}
+void VulkanGpu::copy(unsigned, const Rect&, unsigned, uint32_t, uint32_t) {}
+void VulkanGpu::upload(unsigned, const Rect&, std::span<const uint8_t>) {}
+void VulkanGpu::download(unsigned, const Rect&, std::span<uint8_t>) {}
+void VulkanGpu::draw(unsigned, std::span<const Vertex>, Shading) {}
+void VulkanGpu::finish() {}
+std::vector<uint8_t> VulkanGpu::image(unsigned) { return {}; }
+
+#else
+
+namespace {
+
+// Device-level functions used here (loaded through vkGetDeviceProcAddr).
+#define PS5V_VK_DEVICE_FUNCTIONS(X)                                                                               \
+    X(DestroyDevice) X(GetDeviceQueue) X(CreateCommandPool) X(DestroyCommandPool) X(AllocateCommandBuffers)      \
+    X(BeginCommandBuffer) X(EndCommandBuffer) X(ResetCommandBuffer) X(QueueSubmit) X(QueueWaitIdle)              \
+    X(DeviceWaitIdle) X(CreateFence) X(DestroyFence) X(WaitForFences) X(ResetFences) X(CreateImage)             \
+    X(DestroyImage) X(GetImageMemoryRequirements) X(AllocateMemory) X(FreeMemory) X(BindImageMemory)            \
+    X(CreateImageView) X(DestroyImageView) X(CreateRenderPass) X(DestroyRenderPass) X(CreateFramebuffer)       \
+    X(DestroyFramebuffer) X(CreateShaderModule) X(DestroyShaderModule) X(CreatePipelineLayout)                  \
+    X(DestroyPipelineLayout) X(CreateGraphicsPipelines) X(DestroyPipeline) X(CreateBuffer) X(DestroyBuffer)      \
+    X(GetBufferMemoryRequirements) X(BindBufferMemory) X(MapMemory) X(UnmapMemory) X(CmdPipelineBarrier)        \
+    X(CmdBeginRenderPass) X(CmdEndRenderPass) X(CmdBindPipeline) X(CmdBindVertexBuffers) X(CmdSetViewport)      \
+    X(CmdSetScissor) X(CmdDraw) X(CmdClearAttachments) X(CmdClearColorImage) X(CmdCopyImage)                   \
+    X(CmdCopyBufferToImage) X(CmdCopyImageToBuffer)
+
+struct Library {
+    void* handle = nullptr;
+    Library() {
+#if defined(_WIN32)
+        handle = reinterpret_cast<void*>(LoadLibraryA("vulkan-1.dll"));
+#else
+        handle = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
+        if (!handle) handle = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
+#endif
+    }
+    ~Library() {
+        if (!handle) return;
+#if defined(_WIN32)
+        FreeLibrary(static_cast<HMODULE>(handle));
+#else
+        dlclose(handle);
+#endif
+    }
+    Library(const Library&) = delete;
+    Library& operator=(const Library&) = delete;
+    [[nodiscard]] PFN_vkGetInstanceProcAddr entry() const {
+#if defined(_WIN32)
+        return reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+            reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(handle), "vkGetInstanceProcAddr")));
+#else
+        return reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(handle, "vkGetInstanceProcAddr"));
+#endif
+    }
+};
+
+void check(VkResult r, const char* what) {
+    if (r != VK_SUCCESS) throw std::runtime_error(std::format("{} : VkResult {}", what, static_cast<int>(r)));
+}
+
+constexpr VkFormat kFormat = VK_FORMAT_R8G8B8A8_UNORM;
+
+// Zero-initialised Vulkan structure with its type.
+template <typename T>
+T vk(VkStructureType type) {
+    T v{};
+    v.sType = type;
+    return v;
+}
+
+}  // namespace
+
+struct VulkanGpu::Impl {
+    Library lib;
+    PFN_vkGetInstanceProcAddr getInstanceProcAddr = nullptr;
+    PFN_vkDestroyInstance destroyInstance = nullptr;
+    PFN_vkGetPhysicalDeviceMemoryProperties getMemoryProperties = nullptr;
+#define PS5V_DECLARE(name) PFN_vk##name name = nullptr;
+    PS5V_VK_DEVICE_FUNCTIONS(PS5V_DECLARE)
+#undef PS5V_DECLARE
+
+    VkInstance instance = VK_NULL_HANDLE;
+    VkPhysicalDevice physical = VK_NULL_HANDLE;
+    VkDevice device = VK_NULL_HANDLE;
+    VkQueue queue = VK_NULL_HANDLE;
+    uint32_t queueFamily = 0;
+    VkPhysicalDeviceMemoryProperties memory{};
+    std::string name;
+    VkCommandPool pool = VK_NULL_HANDLE;
+    VkCommandBuffer cmd = VK_NULL_HANDLE;
+    VkFence fence = VK_NULL_HANDLE;
+    VkRenderPass renderPass = VK_NULL_HANDLE;
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    std::array<VkPipeline, 2> pipelines{};  // flat, smooth
+    bool recording = false;
+
+    struct Surface {
+        uint32_t width = 0, height = 0;
+        VkImage image = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        VkImageView view = VK_NULL_HANDLE;
+        VkFramebuffer framebuffer = VK_NULL_HANDLE;
+    };
+    std::array<Surface, kMaxSurfaces> surfaces{};
+
+    // Host-visible buffer for vertices, uploads and downloads of one batch.
+    VkBuffer arena = VK_NULL_HANDLE;
+    VkDeviceMemory arenaMemory = VK_NULL_HANDLE;
+    uint8_t* arenaData = nullptr;
+    VkDeviceSize arenaSize = 0, arenaUsed = 0;
+
+    ~Impl() {
+        if (device) {
+            DeviceWaitIdle(device);
+            for (Surface& s : surfaces) destroySurface(s);
+            destroyArena();
+            for (VkPipeline p : pipelines) {
+                if (p) DestroyPipeline(device, p, nullptr);
+            }
+            if (layout) DestroyPipelineLayout(device, layout, nullptr);
+            if (renderPass) DestroyRenderPass(device, renderPass, nullptr);
+            if (fence) DestroyFence(device, fence, nullptr);
+            if (pool) DestroyCommandPool(device, pool, nullptr);
+            DestroyDevice(device, nullptr);
+        }
+        if (instance && destroyInstance) destroyInstance(instance, nullptr);
+    }
+
+    void destroySurface(Surface& s) {
+        if (s.framebuffer) DestroyFramebuffer(device, s.framebuffer, nullptr);
+        if (s.view) DestroyImageView(device, s.view, nullptr);
+        if (s.image) DestroyImage(device, s.image, nullptr);
+        if (s.memory) FreeMemory(device, s.memory, nullptr);
+        s = Surface{};
+    }
+    void destroyArena() {
+        if (arena) DestroyBuffer(device, arena, nullptr);
+        if (arenaMemory) FreeMemory(device, arenaMemory, nullptr);
+        arena = VK_NULL_HANDLE;
+        arenaMemory = VK_NULL_HANDLE;
+        arenaData = nullptr;
+        arenaSize = arenaUsed = 0;
+    }
+
+    uint32_t memoryType(uint32_t bits, VkMemoryPropertyFlags want) const {
+        for (uint32_t i = 0; i < memory.memoryTypeCount; ++i) {
+            if ((bits & (1U << i)) && (memory.memoryTypes[i].propertyFlags & want) == want) return i;
+        }
+        throw std::runtime_error("aucun type de memoire Vulkan adapte");
+    }
+
+    // --- initialisation ---------------------------------------------------------------------------
+    std::string init() {
+        if (!lib.handle) return "chargeur Vulkan introuvable (libvulkan / vulkan-1.dll)";
+        getInstanceProcAddr = lib.entry();
+        if (!getInstanceProcAddr) return "vkGetInstanceProcAddr introuvable";
+        auto createInstance =
+            reinterpret_cast<PFN_vkCreateInstance>(getInstanceProcAddr(VK_NULL_HANDLE, "vkCreateInstance"));
+        if (!createInstance) return "vkCreateInstance introuvable";
+        auto app = vk<VkApplicationInfo>(VK_STRUCTURE_TYPE_APPLICATION_INFO);
+        app.pApplicationName = "PS5 Virtual - commandes graphiques";
+        app.apiVersion = VK_API_VERSION_1_0;
+        auto ici = vk<VkInstanceCreateInfo>(VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO);
+        ici.pApplicationInfo = &app;
+        if (createInstance(&ici, nullptr, &instance) != VK_SUCCESS) return "creation de l'instance Vulkan impossible";
+        auto load = [this](const char* n) { return getInstanceProcAddr(instance, n); };
+        destroyInstance = reinterpret_cast<PFN_vkDestroyInstance>(load("vkDestroyInstance"));
+        auto enumerate = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(load("vkEnumeratePhysicalDevices"));
+        auto properties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(load("vkGetPhysicalDeviceProperties"));
+        auto queues = reinterpret_cast<PFN_vkGetPhysicalDeviceQueueFamilyProperties>(
+            load("vkGetPhysicalDeviceQueueFamilyProperties"));
+        getMemoryProperties =
+            reinterpret_cast<PFN_vkGetPhysicalDeviceMemoryProperties>(load("vkGetPhysicalDeviceMemoryProperties"));
+        auto createDevice = reinterpret_cast<PFN_vkCreateDevice>(load("vkCreateDevice"));
+        auto getDeviceProcAddr = reinterpret_cast<PFN_vkGetDeviceProcAddr>(load("vkGetDeviceProcAddr"));
+        if (!destroyInstance || !enumerate || !properties || !queues || !getMemoryProperties || !createDevice ||
+            !getDeviceProcAddr) {
+            return "fonctions d'instance Vulkan manquantes";
+        }
+        uint32_t count = 0;
+        enumerate(instance, &count, nullptr);
+        std::vector<VkPhysicalDevice> devices(count);
+        enumerate(instance, &count, devices.data());
+        if (devices.empty()) return "aucun peripherique Vulkan";
+        // Hardware GPUs first (discrete, integrated, virtual), then CPU implementations.
+        auto rank = [](VkPhysicalDeviceType t) {
+            switch (t) {
+                case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: return 0;
+                case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: return 1;
+                case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU: return 2;
+                case VK_PHYSICAL_DEVICE_TYPE_CPU: return 3;
+                default: return 4;
+            }
+        };
+        int best = -1, bestRank = 99;
+        const char* forced = std::getenv("PS5V_GPU_DEVICE");
+        for (std::size_t i = 0; i < devices.size(); ++i) {
+            VkPhysicalDeviceProperties p{};
+            properties(devices[i], &p);
+            // Needed for exact coordinates: viewport of 4096 at -2048, 1/16 pixel precision.
+            if (p.limits.maxViewportDimensions[0] < 4096 || p.limits.maxViewportDimensions[1] < 4096 ||
+                p.limits.viewportBoundsRange[0] > -2048.0F || p.limits.subPixelPrecisionBits < 4 ||
+                p.limits.maxImageDimension2D < kMaxDimension) {
+                continue;
+            }
+            uint32_t qn = 0;
+            queues(devices[i], &qn, nullptr);
+            std::vector<VkQueueFamilyProperties> qf(qn);
+            queues(devices[i], &qn, qf.data());
+            int family = -1;
+            for (uint32_t q = 0; q < qn; ++q) {
+                if (qf[q].queueFlags & VK_QUEUE_GRAPHICS_BIT) {
+                    family = static_cast<int>(q);
+                    break;
+                }
+            }
+            if (family < 0) continue;
+            const int r = forced ? (std::atoi(forced) == static_cast<int>(i) ? -1 : 50) : rank(p.deviceType);
+            if (r < bestRank) {
+                bestRank = r;
+                best = static_cast<int>(i);
+                queueFamily = static_cast<uint32_t>(family);
+                name = std::format("{} (peripherique {}, pilote {})", p.deviceName, i,
+                                   std::format("{}.{}.{}", VK_API_VERSION_MAJOR(p.driverVersion),
+                                               VK_API_VERSION_MINOR(p.driverVersion), VK_API_VERSION_PATCH(p.driverVersion)));
+            }
+        }
+        if (best < 0) return "aucun peripherique Vulkan graphique avec les limites requises";
+        physical = devices[static_cast<std::size_t>(best)];
+        getMemoryProperties(physical, &memory);
+        const float priority = 1.0F;
+        auto qci = vk<VkDeviceQueueCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO);
+        qci.queueFamilyIndex = queueFamily;
+        qci.queueCount = 1;
+        qci.pQueuePriorities = &priority;
+        auto dci = vk<VkDeviceCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO);
+        dci.queueCreateInfoCount = 1;
+        dci.pQueueCreateInfos = &qci;
+        if (createDevice(physical, &dci, nullptr, &device) != VK_SUCCESS) return "creation du peripherique Vulkan impossible";
+#define PS5V_LOAD(fn)                                                                               \
+    fn = reinterpret_cast<PFN_vk##fn>(getDeviceProcAddr(device, "vk" #fn));                        \
+    if (!fn) return "fonction Vulkan vk" #fn " introuvable";
+        PS5V_VK_DEVICE_FUNCTIONS(PS5V_LOAD)
+#undef PS5V_LOAD
+        try {
+            createObjects();
+        } catch (const std::exception& e) {
+            return e.what();
+        }
+        return {};
+    }
+
+    VkShaderModule shader(const uint32_t* code, std::size_t bytes) {
+        auto ci = vk<VkShaderModuleCreateInfo>(VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO);
+        ci.codeSize = bytes;
+        ci.pCode = code;
+        VkShaderModule m = VK_NULL_HANDLE;
+        check(CreateShaderModule(device, &ci, nullptr, &m), "vkCreateShaderModule");
+        return m;
+    }
+
+    void createObjects() {
+        GetDeviceQueue(device, queueFamily, 0, &queue);
+        auto pci = vk<VkCommandPoolCreateInfo>(VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO);
+        pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+        pci.queueFamilyIndex = queueFamily;
+        check(CreateCommandPool(device, &pci, nullptr, &pool), "vkCreateCommandPool");
+        auto ai = vk<VkCommandBufferAllocateInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO);
+        ai.commandPool = pool;
+        ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        ai.commandBufferCount = 1;
+        check(AllocateCommandBuffers(device, &ai, &cmd), "vkAllocateCommandBuffers");
+        auto fci = vk<VkFenceCreateInfo>(VK_STRUCTURE_TYPE_FENCE_CREATE_INFO);
+        check(CreateFence(device, &fci, nullptr, &fence), "vkCreateFence");
+
+        // One colour attachment kept in GENERAL layout (also used by copies and clears).
+        VkAttachmentDescription att{};
+        att.format = kFormat;
+        att.samples = VK_SAMPLE_COUNT_1_BIT;
+        att.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        att.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        att.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        att.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        att.initialLayout = VK_IMAGE_LAYOUT_GENERAL;
+        att.finalLayout = VK_IMAGE_LAYOUT_GENERAL;
+        VkAttachmentReference ref{0, VK_IMAGE_LAYOUT_GENERAL};
+        VkSubpassDescription sub{};
+        sub.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        sub.colorAttachmentCount = 1;
+        sub.pColorAttachments = &ref;
+        std::array<VkSubpassDependency, 2> deps{};
+        deps[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+        deps[0].dstSubpass = 0;
+        deps[0].srcStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        deps[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        deps[0].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        deps[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        deps[1].srcSubpass = 0;
+        deps[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+        deps[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        deps[1].dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        deps[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        deps[1].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT |
+                                VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        auto rpi = vk<VkRenderPassCreateInfo>(VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO);
+        rpi.attachmentCount = 1;
+        rpi.pAttachments = &att;
+        rpi.subpassCount = 1;
+        rpi.pSubpasses = &sub;
+        rpi.dependencyCount = static_cast<uint32_t>(deps.size());
+        rpi.pDependencies = deps.data();
+        check(CreateRenderPass(device, &rpi, nullptr, &renderPass), "vkCreateRenderPass");
+
+        auto pli = vk<VkPipelineLayoutCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
+        check(CreatePipelineLayout(device, &pli, nullptr, &layout), "vkCreatePipelineLayout");
+
+        const VkShaderModule vs = shader(kTriangleVertSpv, sizeof(kTriangleVertSpv));
+        const std::array<VkShaderModule, 2> fs = {shader(kTriangleFlatFragSpv, sizeof(kTriangleFlatFragSpv)),
+                                                  shader(kTriangleSmoothFragSpv, sizeof(kTriangleSmoothFragSpv))};
+        VkVertexInputBindingDescription binding{0, 12, VK_VERTEX_INPUT_RATE_VERTEX};
+        const std::array<VkVertexInputAttributeDescription, 2> attrs = {
+            VkVertexInputAttributeDescription{0, 0, VK_FORMAT_R32G32_SFLOAT, 0},
+            VkVertexInputAttributeDescription{1, 0, VK_FORMAT_R8G8B8A8_UNORM, 8}};
+        auto vi = vk<VkPipelineVertexInputStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO);
+        vi.vertexBindingDescriptionCount = 1;
+        vi.pVertexBindingDescriptions = &binding;
+        vi.vertexAttributeDescriptionCount = static_cast<uint32_t>(attrs.size());
+        vi.pVertexAttributeDescriptions = attrs.data();
+        auto ia = vk<VkPipelineInputAssemblyStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO);
+        ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        auto vp = vk<VkPipelineViewportStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO);
+        vp.viewportCount = 1;
+        vp.scissorCount = 1;
+        auto rs = vk<VkPipelineRasterizationStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO);
+        rs.polygonMode = VK_POLYGON_MODE_FILL;
+        rs.cullMode = VK_CULL_MODE_NONE;
+        rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        rs.lineWidth = 1.0F;
+        auto ms = vk<VkPipelineMultisampleStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO);
+        ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+        VkPipelineColorBlendAttachmentState blend{};
+        blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
+                               VK_COLOR_COMPONENT_A_BIT;
+        auto cb = vk<VkPipelineColorBlendStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO);
+        cb.attachmentCount = 1;
+        cb.pAttachments = &blend;
+        const std::array<VkDynamicState, 2> dyn = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+        auto ds = vk<VkPipelineDynamicStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO);
+        ds.dynamicStateCount = static_cast<uint32_t>(dyn.size());
+        ds.pDynamicStates = dyn.data();
+        for (std::size_t i = 0; i < 2; ++i) {
+            std::array<VkPipelineShaderStageCreateInfo, 2> stages{};
+            stages[0] = vk<VkPipelineShaderStageCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO);
+            stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+            stages[0].module = vs;
+            stages[0].pName = "main";
+            stages[1] = vk<VkPipelineShaderStageCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO);
+            stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+            stages[1].module = fs[i];
+            stages[1].pName = "main";
+            auto gp = vk<VkGraphicsPipelineCreateInfo>(VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO);
+            gp.stageCount = static_cast<uint32_t>(stages.size());
+            gp.pStages = stages.data();
+            gp.pVertexInputState = &vi;
+            gp.pInputAssemblyState = &ia;
+            gp.pViewportState = &vp;
+            gp.pRasterizationState = &rs;
+            gp.pMultisampleState = &ms;
+            gp.pColorBlendState = &cb;
+            gp.pDynamicState = &ds;
+            gp.layout = layout;
+            gp.renderPass = renderPass;
+            check(CreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &gp, nullptr, &pipelines[i]), "vkCreateGraphicsPipelines");
+        }
+        DestroyShaderModule(device, vs, nullptr);
+        for (VkShaderModule m : fs) DestroyShaderModule(device, m, nullptr);
+        growArena(4 << 20);
+    }
+
+    void growArena(VkDeviceSize need) {
+        destroyArena();
+        VkDeviceSize size = 4 << 20;
+        while (size < need) size *= 2;
+        auto bi = vk<VkBufferCreateInfo>(VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
+        bi.size = size;
+        bi.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+        check(CreateBuffer(device, &bi, nullptr, &arena), "vkCreateBuffer");
+        VkMemoryRequirements req{};
+        GetBufferMemoryRequirements(device, arena, &req);
+        auto mai = vk<VkMemoryAllocateInfo>(VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
+        mai.allocationSize = req.size;
+        mai.memoryTypeIndex =
+            memoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        check(AllocateMemory(device, &mai, nullptr, &arenaMemory), "vkAllocateMemory (tampon)");
+        check(BindBufferMemory(device, arena, arenaMemory, 0), "vkBindBufferMemory");
+        void* p = nullptr;
+        check(MapMemory(device, arenaMemory, 0, size, 0, &p), "vkMapMemory");
+        arenaData = static_cast<uint8_t*>(p);
+        arenaSize = size;
+        arenaUsed = 0;
+    }
+
+    // Space in the arena for this batch (the batch is executed first when it is full).
+    VkDeviceSize reserve(VkDeviceSize bytes) {
+        const VkDeviceSize aligned = (bytes + 15) & ~VkDeviceSize{15};
+        if (arenaUsed + aligned > arenaSize) {
+            flush();
+            if (aligned > arenaSize) growArena(aligned);
+        }
+        const VkDeviceSize at = arenaUsed;
+        arenaUsed += aligned;
+        return at;
+    }
+
+    // --- recording --------------------------------------------------------------------------------
+    void begin() {
+        if (recording) return;
+        auto bi = vk<VkCommandBufferBeginInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
+        bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        check(BeginCommandBuffer(cmd, &bi), "vkBeginCommandBuffer");
+        recording = true;
+    }
+    // Every command sees the effects of the previous ones (simple and safe; not tuned).
+    void barrier() {
+        begin();
+        auto mb = vk<VkMemoryBarrier>(VK_STRUCTURE_TYPE_MEMORY_BARRIER);
+        mb.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+        mb.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+        CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0,
+                           nullptr, 0, nullptr);
+    }
+    void flush() {
+        if (!recording) return;
+        auto mb = vk<VkMemoryBarrier>(VK_STRUCTURE_TYPE_MEMORY_BARRIER);
+        mb.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+        mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+        CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &mb, 0, nullptr, 0,
+                           nullptr);
+        check(EndCommandBuffer(cmd), "vkEndCommandBuffer");
+        recording = false;
+        auto si = vk<VkSubmitInfo>(VK_STRUCTURE_TYPE_SUBMIT_INFO);
+        si.commandBufferCount = 1;
+        si.pCommandBuffers = &cmd;
+        check(QueueSubmit(queue, 1, &si, fence), "vkQueueSubmit");
+        check(WaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
+        check(ResetFences(device, 1, &fence), "vkResetFences");
+        check(ResetCommandBuffer(cmd, 0), "vkResetCommandBuffer");
+        arenaUsed = 0;
+    }
+
+    void beginPass(const Surface& s) {
+        auto rb = vk<VkRenderPassBeginInfo>(VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO);
+        rb.renderPass = renderPass;
+        rb.framebuffer = s.framebuffer;
+        rb.renderArea = {{0, 0}, {s.width, s.height}};
+        CmdBeginRenderPass(cmd, &rb, VK_SUBPASS_CONTENTS_INLINE);
+    }
+
+    static VkImageSubresourceLayers layers() { return {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}; }
+};
+
+VulkanGpu::VulkanGpu() : impl_(std::make_unique<Impl>()) {}
+VulkanGpu::~VulkanGpu() = default;
+
+Result<std::unique_ptr<VulkanGpu>> VulkanGpu::create() {
+    std::unique_ptr<VulkanGpu> g(new VulkanGpu());
+    if (std::string why = g->impl_->init(); !why.empty()) return Result<std::unique_ptr<VulkanGpu>>::fail(why);
+    return Result<std::unique_ptr<VulkanGpu>>::ok(std::move(g));
+}
+
+std::string VulkanGpu::deviceName() const { return impl_->name; }
+
+void VulkanGpu::createSurface(unsigned id, uint32_t width, uint32_t height) {
+    Impl& v = *impl_;
+    v.flush();  // the previous image (if any) may still be in use by the batch
+    Impl::Surface& s = v.surfaces[id];
+    v.destroySurface(s);
+    s.width = width;
+    s.height = height;
+    auto ii = vk<VkImageCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO);
+    ii.imageType = VK_IMAGE_TYPE_2D;
+    ii.format = kFormat;
+    ii.extent = {width, height, 1};
+    ii.mipLevels = 1;
+    ii.arrayLayers = 1;
+    ii.samples = VK_SAMPLE_COUNT_1_BIT;
+    ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ii.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    check(v.CreateImage(v.device, &ii, nullptr, &s.image), "vkCreateImage");
+    VkMemoryRequirements req{};
+    v.GetImageMemoryRequirements(v.device, s.image, &req);
+    auto mai = vk<VkMemoryAllocateInfo>(VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
+    mai.allocationSize = req.size;
+    mai.memoryTypeIndex = v.memoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    check(v.AllocateMemory(v.device, &mai, nullptr, &s.memory), "vkAllocateMemory (surface)");
+    check(v.BindImageMemory(v.device, s.image, s.memory, 0), "vkBindImageMemory");
+    auto vi = vk<VkImageViewCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO);
+    vi.image = s.image;
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vi.format = kFormat;
+    vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    check(v.CreateImageView(v.device, &vi, nullptr, &s.view), "vkCreateImageView");
+    auto fi = vk<VkFramebufferCreateInfo>(VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO);
+    fi.renderPass = v.renderPass;
+    fi.attachmentCount = 1;
+    fi.pAttachments = &s.view;
+    fi.width = width;
+    fi.height = height;
+    fi.layers = 1;
+    check(v.CreateFramebuffer(v.device, &fi, nullptr, &s.framebuffer), "vkCreateFramebuffer");
+    // GENERAL layout for its whole life, filled with 0 like the reference.
+    v.barrier();
+    auto ib = vk<VkImageMemoryBarrier>(VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER);
+    ib.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    ib.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    ib.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+    ib.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    ib.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    ib.image = s.image;
+    ib.subresourceRange = vi.subresourceRange;
+    v.CmdPipelineBarrier(v.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr,
+                         1, &ib);
+    const VkClearColorValue zero{};
+    v.CmdClearColorImage(v.cmd, s.image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &vi.subresourceRange);
+}
+
+void VulkanGpu::clear(unsigned id, const Rect& r, uint32_t rgba) {
+    Impl& v = *impl_;
+    const Impl::Surface& s = v.surfaces[id];
+    v.barrier();
+    v.beginPass(s);
+    VkClearAttachment ca{};
+    ca.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    ca.colorAttachment = 0;
+    for (int k = 0; k < 4; ++k) ca.clearValue.color.float32[k] = static_cast<float>((rgba >> (8 * k)) & 0xFF) / 255.0F;
+    VkClearRect cr{};
+    cr.rect = {{static_cast<int32_t>(r.x), static_cast<int32_t>(r.y)}, {r.w, r.h}};
+    cr.layerCount = 1;
+    v.CmdClearAttachments(v.cmd, 1, &ca, 1, &cr);
+    v.CmdEndRenderPass(v.cmd);
+}
+
+void VulkanGpu::copy(unsigned src, const Rect& r, unsigned dst, uint32_t dx, uint32_t dy) {
+    Impl& v = *impl_;
+    v.barrier();
+    VkImageCopy c{};
+    c.srcSubresource = Impl::layers();
+    c.srcOffset = {static_cast<int32_t>(r.x), static_cast<int32_t>(r.y), 0};
+    c.dstSubresource = Impl::layers();
+    c.dstOffset = {static_cast<int32_t>(dx), static_cast<int32_t>(dy), 0};
+    c.extent = {r.w, r.h, 1};
+    v.CmdCopyImage(v.cmd, v.surfaces[src].image, VK_IMAGE_LAYOUT_GENERAL, v.surfaces[dst].image, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
+}
+
+void VulkanGpu::upload(unsigned id, const Rect& r, std::span<const uint8_t> pixels) {
+    Impl& v = *impl_;
+    const VkDeviceSize at = v.reserve(pixels.size());
+    std::memcpy(v.arenaData + at, pixels.data(), pixels.size());
+    v.barrier();
+    VkBufferImageCopy c{};
+    c.bufferOffset = at;
+    c.imageSubresource = Impl::layers();
+    c.imageOffset = {static_cast<int32_t>(r.x), static_cast<int32_t>(r.y), 0};
+    c.imageExtent = {r.w, r.h, 1};
+    v.CmdCopyBufferToImage(v.cmd, v.arena, v.surfaces[id].image, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
+}
+
+void VulkanGpu::download(unsigned id, const Rect& r, std::span<uint8_t> out) {
+    Impl& v = *impl_;
+    const VkDeviceSize at = v.reserve(out.size());
+    v.barrier();
+    VkBufferImageCopy c{};
+    c.bufferOffset = at;
+    c.imageSubresource = Impl::layers();
+    c.imageOffset = {static_cast<int32_t>(r.x), static_cast<int32_t>(r.y), 0};
+    c.imageExtent = {r.w, r.h, 1};
+    v.CmdCopyImageToBuffer(v.cmd, v.surfaces[id].image, VK_IMAGE_LAYOUT_GENERAL, v.arena, 1, &c);
+    const uint8_t* data = v.arenaData;  // flush() keeps the mapping; only the batch offset is reset
+    v.flush();
+    std::memcpy(out.data(), data + at, out.size());
+}
+
+void VulkanGpu::draw(unsigned id, std::span<const Vertex> vertices, Shading shading) {
+    Impl& v = *impl_;
+    struct HostVertex {
+        float x, y;
+        uint32_t rgba;
+    };
+    static_assert(sizeof(HostVertex) == 12);
+    const VkDeviceSize bytes = vertices.size() * sizeof(HostVertex);
+    const VkDeviceSize at = v.reserve(bytes);
+    auto* out = reinterpret_cast<HostVertex*>(v.arenaData + at);
+    for (std::size_t i = 0; i < vertices.size(); ++i) {
+        // 28.4 fixed point -> float: exact (at most 16 significant bits).
+        out[i] = {static_cast<float>(vertices[i].x) / 16.0F, static_cast<float>(vertices[i].y) / 16.0F, vertices[i].rgba};
+    }
+    const Impl::Surface& s = v.surfaces[id];
+    v.barrier();
+    v.beginPass(s);
+    v.CmdBindPipeline(v.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v.pipelines[shading == Shading::Smooth ? 1 : 0]);
+    const VkViewport viewport{-2048.0F, -2048.0F, 4096.0F, 4096.0F, 0.0F, 1.0F};
+    v.CmdSetViewport(v.cmd, 0, 1, &viewport);
+    const VkRect2D scissor{{0, 0}, {s.width, s.height}};
+    v.CmdSetScissor(v.cmd, 0, 1, &scissor);
+    v.CmdBindVertexBuffers(v.cmd, 0, 1, &v.arena, &at);
+    v.CmdDraw(v.cmd, static_cast<uint32_t>(vertices.size()), 1, 0, 0);
+    v.CmdEndRenderPass(v.cmd);
+}
+
+void VulkanGpu::finish() { impl_->flush(); }
+
+std::vector<uint8_t> VulkanGpu::image(unsigned id) {
+    const Impl::Surface& s = impl_->surfaces[id];
+    std::vector<uint8_t> out(std::size_t{s.width} * s.height * 4);
+    download(id, Rect{0, 0, s.width, s.height}, out);
+    return out;
+}
+
+#endif  // PS5V_HAS_VULKAN
+
+}  // namespace ps5v::gpu

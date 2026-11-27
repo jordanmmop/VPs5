@@ -2,14 +2,16 @@
 
 Projet expérimental dont l'objectif **à long terme** est l'émulation de la PlayStation 5 sous Windows 10/11.
 
-> **État réel (v0.7.0)** : aucun logiciel PS5 ne peut être exécuté. Cette version fournit l'infrastructure
+> **État réel (v0.8.0)** : aucun logiciel PS5 ne peut être exécuté. Cette version fournit l'infrastructure
 > d'émulation — mémoire virtuelle 64 bits, processeur pédagogique, interruptions, ordonnanceur, rendu
 > Vulkan, manettes, diagnostic, tests — validée sur une **machine expérimentale** inventée pour le projet
 > (processeur **PVX-1**), un **chargeur ELF64**, un **désassembleur x86-64** et un **interpréteur x86-64
 > d'un sous-ensemble d'instructions** qui exécute les programmes x86-64 de test du projet, y compris
 > multi-threads sur plusieurs cœurs, avec une couche système minimale (ABI de test inventée pour le projet,
 > pas celle de la PS5) et une **recompilation dynamique expérimentale** des blocs fréquents, y compris le
-> code vectoriel AVX2/FMA, les divisions et les retours (×4 à ×46 sur les programmes de test, mesuré). PVX-1 n'est **pas** le processeur de la PS5.
+> code vectoriel AVX2/FMA, les divisions et les retours (×4 à ×46 sur les programmes de test, mesuré), et un
+> **processeur de commandes graphiques expérimental** (format inventé pour le projet) exécuté par un rendu
+> logiciel de référence et par Vulkan, images comparées pixel à pixel. PVX-1 n'est **pas** le processeur de la PS5.
 > L'inventaire honnête des fonctionnalités est dans l'application (page « Fonctionnalités »),
 > dans `ps5v-cli features` et dans [docs/limitations.md](docs/limitations.md).
 
@@ -34,6 +36,7 @@ Projet expérimental dont l'objectif **à long terme** est l'émulation de la Pl
 | **Désassembleur x86-64** (Zydis 4.1.1), page « Analyse x86-64 » | Implémenté | 1 870 instructions comparées à `llvm-objdump` |
 | **Interpréteur x86-64** (230 mnémoniques : entiers, BMI, AVX/AVX2/FMA, atomiques ; instruction hors sous-ensemble → erreur explicite) | Implémenté | programmes de test : sorties exactes ; 397 formes comparées au processeur réel |
 | **Couche système x86-64** (mémoire dynamique, horloge, TLS, threads, futex) et **threads sur 1 à 8 cœurs** | Implémenté | sorties exactes sur toutes les configurations ; interblocage détecté |
+| **Processeur de commandes graphiques** (format PVG inventé : surfaces, effacer, copier, téléverser, relire, triangles ; référence logicielle exacte et Vulkan sans fenêtre) | Expérimental | images Vulkan et référence identiques pixel à pixel en aplat (52,8 M pixels, llvmpipe), écart ≤ 1 en interpolé ; sortie recalculée en Python |
 | **Recompilation dynamique des blocs x86-64** (code hôte ré-encodé, vectoriel AVX2/FMA, division, cibles indirectes, TLB logicielle, blocs chaînés, W^X) | Expérimental | identique à l'interpréteur (programmes complets, mémoire comprise) ; 385 formes comparées au processeur réel ; ×29 sur `benchmark`, ×21 sur `vector` |
 | Exécution native des programmes de test (référence et mesures, sans isolation) | Expérimental | Linux ; chemin Windows compilé, non exécuté |
 | Logiciel PS5 : environnement système, GPU RDNA 2, audio, SSD | **Absent** | — |
@@ -144,6 +147,14 @@ La recompilation dynamique des blocs est active par défaut sur un hôte x86-64 
 build\windows-vs2022\bin\Release\ps5v-cli.exe x86run tests\x86\bin\benchmark-static.elf --jit-verify
 ```
 
+Commandes graphiques (détails, validation et mesures : [docs/gpu-commands.md](docs/gpu-commands.md)) : le
+programme `gpu` dessine dans des surfaces ; `--gpu compare` les fait exécuter aussi par Vulkan et compare
+les images pixel à pixel, `--gpu-dump` les enregistre en PNG :
+
+```powershell
+build\windows-vs2022\bin\Release\ps5v-cli.exe x86run tests\x86\bin\gpu-static.elf --gpu compare --gpu-dump images
+```
+
 Programmes multi-threads sur plusieurs cœurs (détails et mesures : [docs/x86-system.md](docs/x86-system.md)) :
 
 ```powershell
@@ -223,6 +234,7 @@ scripts/            analyse d'environnement, compilation Windows, shaders, progr
 - [docs/x86-interpreter.md](docs/x86-interpreter.md) — interpréteur x86-64, test différentiel, exécution native, mesures
 - [docs/x86-system.md](docs/x86-system.md) — couche système, threads multi-cœurs, atomiques, mesures d'accélération
 - [docs/x86-performance.md](docs/x86-performance.md) — profils, synchronisation, recompilation dynamique : mesures et décision
+- [docs/gpu-commands.md](docs/gpu-commands.md) — processeur de commandes graphiques : format, règles, Vulkan, comparaisons, mesures
 - [docs/roadmap.md](docs/roadmap.md) — étapes, critères de validation, prochaine étape
 - [docs/limitations.md](docs/limitations.md) — limites actuelles et blocages
 - [docs/pvx1-isa.md](docs/pvx1-isa.md) — spécification du processeur pédagogique et de la machine

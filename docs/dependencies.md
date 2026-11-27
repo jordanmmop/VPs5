@@ -15,7 +15,7 @@ Politique : utiliser le paquet installé si CMake le trouve, sinon télécharger
 Pourquoi ces choix :
 
 - **Pas de lien avec le Vulkan SDK** : `vulkan-1.dll` est fourni par le pilote GPU. Le moteur Qt le charge
-  dynamiquement et `graphics/VulkanProbe` l'ouvre avec `LoadLibrary`/`dlopen`. Un poste sans Vulkan démarre
+  dynamiquement, et `graphics/VulkanProbe` comme `gpu/VulkanGpu` (v0.8) l'ouvrent avec `LoadLibrary`/`dlopen`. Un poste sans Vulkan démarre
   donc quand même (repli logiciel).
 - **SDL3 en statique** : pas de DLL supplémentaire à distribuer. Seul le sous-système manette est utilisé
   (audio, rendu, GPU, caméra désactivés à la compilation).

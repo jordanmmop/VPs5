@@ -1,0 +1,99 @@
+#pragma once
+
+// Reference renderer of the PVG commands (GpuCommands.h), on the CPU, with
+// exact integer arithmetic: it defines what the commands mean. The Vulkan
+// backend is compared to it pixel by pixel.
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <initializer_list>
+#include <utility>
+#include <vector>
+
+#include "gpu/GpuCommands.h"
+
+namespace ps5v::gpu {
+
+class SoftwareGpu final : public Backend {
+public:
+    [[nodiscard]] std::string name() const override { return "reference logicielle"; }
+    void createSurface(unsigned id, uint32_t width, uint32_t height) override;
+    void clear(unsigned id, const Rect& r, uint32_t rgba) override;
+    void copy(unsigned src, const Rect& r, unsigned dst, uint32_t dx, uint32_t dy) override;
+    void upload(unsigned id, const Rect& r, std::span<const uint8_t> pixels) override;
+    void download(unsigned id, const Rect& r, std::span<uint8_t> out) override;
+    void draw(unsigned id, std::span<const Vertex> vertices, Shading shading) override;
+    void finish() override {}
+    [[nodiscard]] std::vector<uint8_t> image(unsigned id) override;
+
+    // Coverage of one triangle on a width x height grid: calls
+    // covered(x, y, wa, wb, wc, area) for every pixel whose centre is inside
+    // (top-left rule on the edges), with the barycentric weights of a, b, c
+    // (wa + wb + wc == area > 0). Exposed for the tests of the fill rule.
+    template <typename F>
+    static void rasterize(const Vertex& a, const Vertex& b, const Vertex& c, uint32_t width, uint32_t height,
+                          F&& covered);
+
+private:
+    struct Surface {
+        uint32_t width = 0, height = 0;
+        std::vector<uint8_t> pixels;
+    };
+    std::array<Surface, kMaxSurfaces> surfaces_;
+};
+
+template <typename F>
+void SoftwareGpu::rasterize(const Vertex& a, const Vertex& b0, const Vertex& c0, uint32_t width, uint32_t height,
+                            F&& covered) {
+    // Edge function of p -> q at point (x, y), all in 1/16 pixel:
+    // E = (qx - px) * (y - py) - (qy - py) * (x - px).
+    auto edge = [](int64_t px, int64_t py, int64_t qx, int64_t qy, int64_t x, int64_t y) {
+        return (qx - px) * (y - py) - (qy - py) * (x - px);
+    };
+    const Vertex* b = &b0;
+    const Vertex* c = &c0;
+    int64_t area = edge(a.x, a.y, b->x, b->y, c->x, c->y);
+    if (area == 0) return;  // degenerate: no pixel
+    bool swapped = false;
+    if (area < 0) {  // same orientation for every triangle: interior on the positive side
+        std::swap(b, c);
+        area = -area;
+        swapped = true;
+    }
+    // A centre exactly on an edge is covered for a top edge (horizontal,
+    // interior below: dx > 0) or a left edge (interior on its right: dy < 0).
+    auto bias = [](int64_t px, int64_t py, int64_t qx, int64_t qy) {
+        const int64_t dx = qx - px, dy = qy - py;
+        return (dy < 0 || (dy == 0 && dx > 0)) ? 0 : 1;
+    };
+    const int64_t biasBC = bias(b->x, b->y, c->x, c->y), biasCA = bias(c->x, c->y, a.x, a.y),
+                  biasAB = bias(a.x, a.y, b->x, b->y);
+    const int64_t minX = std::min({int64_t{a.x}, int64_t{b->x}, int64_t{c->x}});
+    const int64_t maxX = std::max({int64_t{a.x}, int64_t{b->x}, int64_t{c->x}});
+    const int64_t minY = std::min({int64_t{a.y}, int64_t{b->y}, int64_t{c->y}});
+    const int64_t maxY = std::max({int64_t{a.y}, int64_t{b->y}, int64_t{c->y}});
+    // Pixel x has its centre at 16 * x + 8.
+    auto firstPixel = [](int64_t v) { return v - 8 >= 0 ? (v - 8 + 15) / 16 : -((8 - v) / 16); };
+    auto lastPixel = [](int64_t v) { return v - 8 >= 0 ? (v - 8) / 16 : -((8 - v + 15) / 16); };
+    const int64_t x0 = std::max<int64_t>(0, firstPixel(minX)), x1 = std::min<int64_t>(int64_t{width} - 1, lastPixel(maxX));
+    const int64_t y0 = std::max<int64_t>(0, firstPixel(minY)), y1 = std::min<int64_t>(int64_t{height} - 1, lastPixel(maxY));
+    for (int64_t y = y0; y <= y1; ++y) {
+        const int64_t cy = 16 * y + 8;
+        for (int64_t x = x0; x <= x1; ++x) {
+            const int64_t cx = 16 * x + 8;
+            const int64_t wa = edge(b->x, b->y, c->x, c->y, cx, cy);  // opposite to a
+            const int64_t wb = edge(c->x, c->y, a.x, a.y, cx, cy);    // opposite to b
+            const int64_t wc = edge(a.x, a.y, b->x, b->y, cx, cy);    // opposite to c
+            if (wa - biasBC < 0 || wb - biasCA < 0 || wc - biasAB < 0) continue;
+            // Weights of the vertices as given (b and c swapped back).
+            if (swapped) {
+                covered(static_cast<uint32_t>(x), static_cast<uint32_t>(y), wa, wc, wb, area);
+            } else {
+                covered(static_cast<uint32_t>(x), static_cast<uint32_t>(y), wa, wb, wc, area);
+            }
+        }
+    }
+}
+
+}  // namespace ps5v::gpu

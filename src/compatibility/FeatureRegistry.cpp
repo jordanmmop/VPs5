@@ -112,6 +112,14 @@ constexpr std::array kFeatures = {
             "mesuré.",
             "identique à l'interpréteur sur 16 programmes × 2 × 2 configurations (sortie, instructions, registres, "
             "mémoire) ; 385 formes comparées au processeur hôte ; contre-épreuves détectées ; Linux seulement"},
+    Feature{"Rendu", "Processeur de commandes graphiques (v0.8)", S::Experimental,
+            "Les programmes de test x86-64 écrivent des commandes (créer une surface, effacer, copier, téléverser, "
+            "relire, dessiner des triangles en aplat ou interpolés) dans un tampon et le soumettent (appel 16). Format "
+            "PVG inventé pour le projet, refus explicite de tout paquet hors format. Exécution par un rendu logiciel "
+            "de référence exact (centres de pixels, règle haut-gauche) et par Vulkan sans fenêtre ; mode compare : "
+            "images comparées pixel à pixel après chaque soumission ; export PNG. Ce n'est pas le GPU de la PS5.",
+            "llvmpipe : 52,8 M pixels de 400 scènes aléatoires identiques en aplat, écart max 1 en interpolé ; "
+            "programme gpu recalculé indépendamment en Python ; GPU réels non testés"},
     Feature{"x86-64", "Exécution native comparée", S::Experimental,
             "Les programmes de test s'exécutent aussi directement sur le processeur hôte (syscall remplacé par un "
             "piège) pour servir de référence et mesurer l'écart de vitesse ; appels mémoire et horloge de l'ABI v2 "
@@ -141,8 +149,8 @@ constexpr std::array kFeatures = {
             "tests FileProbe*, ElfLoaderTest.RefusesEncryptedOrNonElfFiles"},
     Feature{"PS5", "Noyau / système d'exploitation invité", S::Absent, "Aucun appel système PS5 émulé.", "-"},
     Feature{"PS5", "GPU AMD RDNA 2", S::Absent,
-            "Aucun processeur de commandes ni recompilation de shaders. Le rendu Vulkan actuel n'affiche que "
-            "le framebuffer de la machine expérimentale.",
+            "Aucun élément du GPU de la PS5 (format de commandes, registres, shaders). Le processeur de commandes "
+            "expérimental de la v0.8 exécute un format inventé pour le projet, sans shader programmable.",
             "-"},
     Feature{"PS5", "Audio, stockage SSD, réseau", S::Absent, "Non commencés.", "-"},
     Feature{"PS5", "Jeux commerciaux PS5", S::Absent,

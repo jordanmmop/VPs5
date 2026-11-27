@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <cstring>
 #include <format>
 #include <fstream>
 #include <iterator>
@@ -38,6 +39,8 @@
 #include "x86/X86Disassembler.h"
 #include "x86/X86Program.h"
 #include "x86/NativeRunner.h"
+#include "gpu/CommandProcessor.h"
+#include "gpu/Png.h"
 #include "x86/X86System.h"
 
 #if defined(_WIN32)
@@ -88,6 +91,9 @@ void printUsage() {
         "      --no-jit         interpreteur seul (la recompilation dynamique des blocs est active par defaut\n"
         "                       quand l'hote est un x86-64)\n"
         "      --jit-threshold N  un bloc est traduit a sa N-ieme execution (defaut 2)\n"
+        "      --gpu MODE       commandes graphiques (appel 16) : reference (rendu logiciel, defaut), vulkan,\n"
+        "                       compare (les deux, images comparees pixel a pixel apres chaque soumission)\n"
+        "      --gpu-dump DIR   enregistre les surfaces en PNG a la fin (et les ecarts en mode compare)\n"
         "      --jit-verify     execute deux fois en mode sequentiel (interpreteur seul, puis code traduit) et\n"
         "                       compare tout : sortie, fin, instructions par coeur et par thread, registres,\n"
         "                       empreinte de toute la memoire invitee\n"
@@ -505,8 +511,12 @@ int cmdX86Run(const Args& args) {
         v.hashMemory = true;
         v.onOutput = {};
         v.jit.enabled = false;
+        auto gpuA = gpu::CommandProcessor::create(gpu::Mode::Reference).value();  // graphics commands: one per run
+        v.gpu = gpuA.get();
         auto ra = x86::runSystem(parsed.value(), v);
         v.jit.enabled = true;
+        auto gpuB = gpu::CommandProcessor::create(gpu::Mode::Reference).value();
+        v.gpu = gpuB.get();
         auto rb = x86::runSystem(parsed.value(), v);
         if (!ra || !rb) return std::cerr << "x86run : chargement refuse\n", kExitLoad;
         const x86::SystemRunResult& a = ra.value();
@@ -553,6 +563,23 @@ int cmdX86Run(const Args& args) {
         std::cout << "  resultat       DIFFERENTS : " << list << '\n';
         return kExitMismatch;
     }
+    // Graphics commands: CPU reference by default, Vulkan or both on request.
+    std::unique_ptr<gpu::CommandProcessor> gpuProcessor;
+    {
+        const std::string mode = args.option("--gpu").value_or("reference");
+        gpu::Mode m = gpu::Mode::Reference;
+        if (mode == "vulkan") {
+            m = gpu::Mode::Vulkan;
+        } else if (mode == "compare") {
+            m = gpu::Mode::Compare;
+        } else if (mode != "reference") {
+            return std::cerr << "x86run : --gpu invalide (reference, vulkan ou compare)\n", kExitUsage;
+        }
+        auto created = gpu::CommandProcessor::create(m);
+        if (!created) return std::cerr << "x86run : " << created.error() << '\n', kExitLoad;
+        gpuProcessor = std::move(created).value();
+        sys.gpu = gpuProcessor.get();
+    }
     auto run = x86::runSystem(parsed.value(), sys);
     if (!run) return std::cerr << "x86run : chargement refuse : " << run.error() << '\n', kExitLoad;
     const x86::SystemRunResult& r = run.value();
@@ -592,18 +619,75 @@ int cmdX86Run(const Args& args) {
             p.rounds, p.quanta, p.pausedQuanta, p.idleCoreQuanta, p.threadSwitches, p.immediateCalls, p.deferredCalls,
             p.roundSeconds, p.coordinatorSeconds, p.coreBusySeconds, p.coreWaitSeconds, p.worldStops,
             p.worldStopSeconds);
-        static constexpr const char* kNames[16] = {"exit", "putchar", "puts", "map", "unmap", "protect", "clock",
+        static constexpr const char* kNames[x86::sys::kCallCount] = {"exit", "putchar", "puts", "map", "unmap", "protect", "clock",
                                                    "set_fs_base", "thread_create", "thread_exit", "thread_join",
-                                                   "futex_wait", "futex_wake", "yield", "thread_id", "core_count"};
+                                                   "futex_wait", "futex_wake", "yield", "thread_id", "core_count",
+                                                   "gpu_submit"};
         std::string calls;
         for (std::size_t i = 0; i < p.callsByNumber.size(); ++i) {
             if (p.callsByNumber[i]) calls += std::format(" {}={}", kNames[i], p.callsByNumber[i]);
         }
         std::cerr << "[profil] appels par type :" << calls << '\n';
     }
+    bool gpuMismatch = false;
+    if (const gpu::GpuReport g = gpuProcessor->report(); g.submissions) {
+        std::cerr << std::format("[gpu] mode {}{} : {} soumission(s), {} paquet(s), {} triangle(s), {} refusee(s)\n",
+                                 gpu::toString(g.mode), g.device.empty() ? "" : " (Vulkan : " + g.device + ")",
+                                 g.submissions, g.packets, g.triangles, g.rejected);
+        std::cerr << std::format("[gpu] temps : reference {:.4f} s, Vulkan {:.4f} s ; {} octets televerses, {} relus\n",
+                                 g.referenceSeconds, g.vulkanSeconds, g.uploadedBytes, g.downloadedBytes);
+        for (const std::string& e : g.errors) std::cerr << "[gpu] commande refusee : " << e << '\n';
+        if (g.mode == gpu::Mode::Compare) {
+            std::cerr << std::format("[gpu] comparaison pixel a pixel (Vulkan / reference) : {} comparaison(s), {} pixels, "
+                                     "{} different(s) dont {} hors couleurs interpolees, ecart max {}\n",
+                                     g.comparisons, g.comparedPixels, g.differingPixels, g.differingPixelsExact,
+                                     g.maxDifference);
+            for (const auto& c : g.surfaces) {
+                std::cerr << std::format("[gpu]   surface {} ({}x{}{}) : {}\n", c.id, c.width, c.height,
+                                         c.smooth ? ", couleurs interpolees" : "",
+                                         c.differing == 0 ? std::string("IDENTIQUE")
+                                                          : std::format("{} pixel(s) different(s), ecart max {}", c.differing,
+                                                                        c.maxDifference));
+            }
+            gpuMismatch = g.differingPixelsExact > 0;
+        }
+        if (auto dir = args.option("--gpu-dump")) {
+            std::error_code ec;
+            std::filesystem::create_directories(*dir, ec);
+            for (const gpu::SurfaceImages& im : gpuProcessor->images()) {
+                auto save = [&](const std::vector<uint8_t>& px, const std::string& suffix) {
+                    if (px.empty()) return;
+                    const auto path = std::filesystem::path(*dir) / std::format("surface{}{}.png", im.id, suffix);
+                    if (const std::string err = gpu::writePng(path, im.width, im.height, px); !err.empty()) {
+                        std::cerr << "[gpu] " << err << '\n';
+                    } else {
+                        std::cerr << "[gpu] image : " << path.string() << '\n';
+                    }
+                };
+                const bool both = !im.reference.empty() && !im.vulkan.empty();
+                save(im.reference, both ? "-reference" : "");
+                save(im.vulkan, both ? "-vulkan" : "");
+                if (both) {  // differences in red on a dimmed reference
+                    std::vector<uint8_t> diff(im.reference.size());
+                    for (std::size_t i = 0; i + 3 < diff.size(); i += 4) {
+                        const bool d = std::memcmp(&im.reference[i], &im.vulkan[i], 4) != 0;
+                        diff[i] = d ? 255 : static_cast<uint8_t>(im.reference[i] / 4);
+                        diff[i + 1] = d ? 0 : static_cast<uint8_t>(im.reference[i + 1] / 4);
+                        diff[i + 2] = d ? 0 : static_cast<uint8_t>(im.reference[i + 2] / 4);
+                        diff[i + 3] = 255;
+                    }
+                    save(diff, "-ecarts");
+                }
+            }
+        }
+    }
     switch (r.stop.reason) {
         case x86::StopReason::Exited:
             std::cerr << std::format("[x86] code de sortie : {}\n", r.stop.exitCode);
+            if (gpuMismatch) {
+                std::cerr << "[gpu] images DIFFERENTES hors couleurs interpolees\n";
+                return kExitMismatch;
+            }
             return static_cast<int>(r.stop.exitCode & 0xFF);
         case x86::StopReason::InstructionLimit:
             std::cerr << std::format("[x86] arret a 0x{:X} : budget de {} instructions epuise\n", r.stop.address,
@@ -804,7 +888,8 @@ int main(int argc, char** argv) {
     }
     const std::string_view cmd = argv[1];
     const Args args = parseArgs(argc, argv, 2, {"--max-cycles", "--hz", "--ram", "--trace", "--cycles", "--cores", "--quantum", "-o",
-                                                       "--base", "--max", "--timeout", "--jit-threshold"});
+                                                       "--base", "--max", "--timeout", "--jit-threshold",
+                                                       "--gpu", "--gpu-dump"});
     int code = kExitUsage;
     if (cmd == "run") code = cmdRun(args);
     else if (cmd == "asm") code = cmdAsm(args);

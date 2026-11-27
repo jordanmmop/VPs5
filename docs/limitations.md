@@ -1,4 +1,4 @@
-# Limitations actuelles (v0.7.0)
+# Limitations actuelles (v0.8.0)
 
 ## Ce que PS5 Virtual ne fait pas
 - **Aucun logiciel PS5 ne peut être exécuté.** Il n'y a ni chargeur d'exécutables PS5, ni système
@@ -11,8 +11,12 @@
   atomiques, BMI, vectorielles VEX (AVX/AVX2/FMA), les divisions et les retours ; elle n'a été validée que
   sur les programmes et les formes d'instructions du projet, et seulement sous Linux. Voir
   [x86-performance.md](x86-performance.md).
-- La couche système (ABI de test v2 : mémoire, horloge, TLS, threads, futex) est une convention inventée pour
-  le projet, sans signaux, fichiers ni réseau.
+- La couche système (ABI de test v3 : mémoire, horloge, TLS, threads, futex, commandes graphiques) est une
+  convention inventée pour le projet, sans signaux, fichiers ni réseau.
+- Le **processeur de commandes graphiques** (v0.8) exécute un format inventé pour le projet : surfaces RGBA8,
+  effacements, copies, transferts et triangles en aplat ou interpolés ; ni shaders, ni textures, ni mélange,
+  ni profondeur ; soumission synchrone. Images Vulkan comparées à la référence sur llvmpipe seulement. Voir
+  [gpu-commands.md](gpu-commands.md).
 - Le chargeur ELF64 accepte uniquement des exécutables x86-64 non chiffrés, liés statiquement ou PIE sans
   bibliothèque dynamique. Voir [elf-x86.md](elf-x86.md).
 - L'**exécution native** (référence et mesures) n'est **pas isolée** : réservée aux programmes de test.
@@ -26,7 +30,8 @@
 | Vérification | Résultat |
 |---|---|
 | Compilation Linux GCC 13.3 (Debug et Release, `-Wall -Wextra -Wconversion…`, 0 avertissement) | faite |
-| 200 tests CTest (unitaires, intégration, homebrew, CLI) sous Linux, Debug et Release | **tous réussis** |
+| 211 tests CTest (unitaires, intégration, homebrew, CLI) sous Linux, Debug et Release | **tous réussis** |
+| Commandes graphiques : Vulkan (llvmpipe) contre référence logicielle, 400 scènes aléatoires (52,8 M pixels) et programme `gpu` | **identiques** en aplat ; écart ≤ 1 en interpolé ; GPU réels non testés |
 | Recompilation dynamique contre interpréteur seul : 16 programmes × statique/PIE × 2 configurations (sortie, instructions, registres, empreinte mémoire) ; 385 formes traduites comparées au processeur hôte (1,96 M exécutions en campagne longue) ; `--jit-verify` sur les 32 binaires ; contre-épreuves (défauts injectés détectés) | **identiques** (Linux) ; repli sans mappage double également testé |
 | Threads x86-64 multi-cœurs : sorties exactes sur 1 à 8 cœurs, parallèle et séquentiel ; 300 exécutions parallèles ; contre-épreuve d'atomicité | **réussis** |
 | Interpréteur x86-64 : 8 programmes de test + benchmark, sorties exactes ; 333 formes d'instructions comparées au processeur hôte (6,66 M exécutions en campagne longue) | **identiques** |

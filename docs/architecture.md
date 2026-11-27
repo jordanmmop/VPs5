@@ -1,4 +1,4 @@
-# Architecture de PS5 Virtual (v0.7.0)
+# Architecture de PS5 Virtual (v0.8.0)
 
 ## 1. Analyse de l'environnement (étape 1)
 
@@ -86,6 +86,14 @@ par une seconde vue de la mémoire (W^X) ; en v0.7 aussi le vectoriel VEX (regis
 `ymm` hôtes), les divisions et une table de cibles indirectes pour les retours. L'interpréteur reste
 l'exécutant de référence : il exécute tout ce
 qui n'est pas traduit, chaque défaut de TLB et chaque faute ([x86-performance.md](x86-performance.md)).
+
+### Commandes graphiques (`gpu`, v0.8)
+`gpu/CommandProcessor` lit un tampon de commandes PVG (format inventé pour le projet,
+[gpu-commands.md](gpu-commands.md)) dans la mémoire invitée, valide chaque paquet (refus explicite) et
+l'exécute sur `gpu/SoftwareGpu` (référence logicielle exacte, en entiers) et/ou `gpu/VulkanGpu` (Vulkan sans
+fenêtre, chargeur ouvert à l'exécution) ; en mode compare, toutes les surfaces sont comparées pixel à pixel
+après chaque soumission. La couche système x86-64 lui transmet l'appel 16 ; la page Analyse x86-64 affiche
+les surfaces ; `gpu/Png` les exporte.
 
 ### Temps et événements (`emulator/scheduler`, `system/Machine`)
 L'horloge de référence est le compteur de cycles invité. `Machine::run(n)` exécute le CPU jusqu'au

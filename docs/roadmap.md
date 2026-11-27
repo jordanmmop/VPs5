@@ -75,19 +75,30 @@ Détails, mesures et décision : [x86-performance.md](x86-performance.md).
 Mesures : `vector` ×21, `calls` ×4,2, `benchmark` ×29 par rapport à l'interpréteur seul ; le code traduit
 reste 2,3 à 7 fois plus lent que le natif. Détails : [x86-performance.md](x86-performance.md).
 
-## Étape 0.8 — prochaine étape proposée : premier processeur de commandes GPU expérimental
+## Étape 0.8 — premier processeur de commandes graphiques expérimental (faite)
 
-Le processeur invité est désormais assez rapide pour produire du travail graphique. Toujours sans logiciel
-PS5 et avec une convention inventée pour le projet :
+| Objectif | Statut | Vérification |
+|---|---|---|
+| Les programmes de test x86-64 écrivent des commandes (effacer, copier, dessiner des triangles) dans un tampon et le soumettent | fait | appel 16 `gpu_submit` (ABI v3), format PVG inventé ; programme `gpu` (610 triangles, deux threads qui soumettent en parallèle, refus volontaires) |
+| Un processeur de commandes les exécute par Vulkan et par un rendu logiciel de référence | fait | référence exacte (centres de pixels, règle haut-gauche) ; Vulkan sans fenêtre, positions exactes au 1/16 de pixel ; refus explicite de tout paquet hors format |
+| Images comparées pixel à pixel | fait | aplats : 52,8 M pixels de 400 scènes aléatoires identiques ; interpolé : écart ≤ 1 (3 554 pixels sur 52,8 M) ; sortie du programme recalculée indépendamment en Python ; contre-épreuve de la règle de remplissage |
 
-1. **Tampon de commandes** écrit par les programmes de test x86-64 dans leur mémoire et soumis par un
-   nouvel appel de l'ABI de test : paquets d'effacement, de copie et de dessin de triangles colorés
-   (format propre au projet, inspiré seulement des principes publics des GPU : tampon circulaire, paquets,
-   barrières).
-2. **Processeur de commandes** qui décode ces paquets avec refus explicite de tout paquet inconnu, et les
-   exécute par **Vulkan** et par un **rendu logiciel de référence**.
-3. *Critères* : images Vulkan et logicielles identiques pixel à pixel (ou écarts bornés et documentés),
-   captures automatisées, aucune régression ; mesures du débit de commandes.
+Détails : [gpu-commands.md](gpu-commands.md). Comparaisons faites sur llvmpipe (Vulkan sur le processeur) :
+les GPU réels restent à vérifier, ce que permet `--gpu compare`.
+
+## Étape 0.9 — prochaine étape proposée : shaders programmables expérimentaux
+
+Toujours sans aucun élément du GPU de la PS5, avec un jeu d'instructions de shader **inventé pour le
+projet** :
+
+1. **Shaders de pixels** fournis par les programmes de test (petit langage machine : opérations entières et
+   flottantes, lecture d'une texture, couleur de sortie), refus explicite de toute instruction invalide.
+2. **Deux exécutions** : interprétation sur le processeur (référence) et **recompilation en SPIR-V** pour
+   Vulkan, au moment de la soumission.
+3. **Textures** (échantillonnage au plus proche) et **affichage** d'une surface dans la fenêtre de
+   l'émulateur (commande de présentation).
+4. *Critères* : images comparées pixel à pixel (exactes pour les opérations entières, écart borné et mesuré
+   pour le flottant), refus testés, débit mesuré.
 
 ## Étapes suivantes (ordre indicatif)
 - Code traduit : accès mémoire moins coûteux (registres de travail sans sauvegarde quand ils sont morts,

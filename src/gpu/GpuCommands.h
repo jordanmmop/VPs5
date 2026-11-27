@@ -1,0 +1,84 @@
+#pragma once
+
+// Experimental graphics command processor (v0.8): the "PVG" command format.
+//
+// A convention INVENTED for the project's x86-64 test programs. It is NOT the
+// PS5 GPU interface: no AMD packet format, no GPU register, no PS5 data. It only
+// follows public principles of GPUs (a buffer of command packets written by the
+// processor and submitted, surfaces, triangles in fixed point).
+//
+// A command buffer is a sequence of 32-bit little-endian words. Each packet is
+// a header word (bits 31..24: opcode, bits 23..0: number of payload words that
+// follow) and its payload:
+//   0x00 NOP            any payload (skipped)
+//   0x01 CREATE_SURFACE id, width, height              RGBA8, filled with 0
+//   0x02 CLEAR          id, x, y, w, h, rgba
+//   0x03 COPY           src, x, y, w, h, dst, dx, dy   (no overlap inside a surface)
+//   0x04 UPLOAD         id, x, y, w, h, addr_lo, addr_hi, stride   guest memory -> surface
+//   0x05 DOWNLOAD       id, x, y, w, h, addr_lo, addr_hi, stride   surface -> guest memory
+//   0x06 DRAW           id, shading, count, addr_lo, addr_hi       count / 3 triangles
+// Pixels and colours are 4 bytes R, G, B, A (word 0xAABBGGRR). A vertex is
+// 12 bytes: x, y (signed 28.4 fixed point pixels, y downwards, within
+// [-2048, 2048)) and its colour. Shading 0 = flat (colour of the first vertex
+// of each triangle), 1 = interpolated. No blending: pixels are replaced.
+// Coverage: a pixel is drawn if its centre is inside the triangle; a centre
+// exactly on an edge belongs to the triangle only for a top edge (horizontal,
+// interior below) or a left edge (interior on its right) - the "top-left" rule.
+// Commands execute in order; the first invalid packet stops the submission
+// with an explicit error (the packets before it have executed).
+
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace ps5v::gpu {
+
+namespace op {
+inline constexpr uint8_t Nop = 0x00, CreateSurface = 0x01, Clear = 0x02, Copy = 0x03, Upload = 0x04,
+                         Download = 0x05, Draw = 0x06;
+}
+
+inline constexpr unsigned kMaxSurfaces = 16;              // ids 0..15
+inline constexpr uint32_t kMaxDimension = 2048;           // pixels per side
+inline constexpr uint64_t kMaxSurfaceBytes = 64ULL << 20; // all surfaces together
+inline constexpr uint64_t kMaxSubmitBytes = 16ULL << 20;  // one command buffer
+inline constexpr uint32_t kMaxDrawVertices = 3 * 100000;
+inline constexpr int32_t kCoordinateLimit = 2048 * 16;    // |x|, |y| < 2048 pixels (28.4)
+
+struct Rect {
+    uint32_t x = 0, y = 0, w = 0, h = 0;
+};
+
+struct Vertex {
+    int32_t x = 0;  // 28.4 fixed point pixels
+    int32_t y = 0;
+    uint32_t rgba = 0;
+};
+static_assert(sizeof(Vertex) == 12);
+
+enum class Shading : uint8_t { Flat = 0, Smooth = 1 };
+
+inline constexpr uint32_t header(uint8_t opcode, uint32_t payloadWords) {
+    return (uint32_t{opcode} << 24) | (payloadWords & 0xFFFFFF);
+}
+
+std::string_view opcodeName(uint8_t opcode);
+
+// Executes graphics commands on one surface store (CPU reference or Vulkan).
+// The processor validates every command before handing it to a backend.
+class Backend {
+public:
+    virtual ~Backend() = default;
+    [[nodiscard]] virtual std::string name() const = 0;
+    virtual void createSurface(unsigned id, uint32_t width, uint32_t height) = 0;
+    virtual void clear(unsigned id, const Rect& r, uint32_t rgba) = 0;
+    virtual void copy(unsigned src, const Rect& r, unsigned dst, uint32_t dx, uint32_t dy) = 0;
+    virtual void upload(unsigned id, const Rect& r, std::span<const uint8_t> pixels) = 0;  // w*h*4 bytes
+    virtual void download(unsigned id, const Rect& r, std::span<uint8_t> out) = 0;         // waits
+    virtual void draw(unsigned id, std::span<const Vertex> vertices, Shading shading) = 0;
+    virtual void finish() = 0;  // everything recorded has executed
+    [[nodiscard]] virtual std::vector<uint8_t> image(unsigned id) = 0;  // whole surface, rows packed
+};
+
+}  // namespace ps5v::gpu

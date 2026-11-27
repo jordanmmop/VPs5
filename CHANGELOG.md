@@ -2,6 +2,41 @@
 
 Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable).
 
+## [0.8.0] — 2026-11-27 — processeur de commandes graphiques expérimental
+
+### Ajouté
+- **Commandes graphiques** (`src/gpu`) : format PVG **inventé pour le projet** (ce n'est pas le GPU de la
+  PS5) — créer une surface RGBA8, effacer, copier, téléverser depuis la mémoire invitée, relire vers elle,
+  dessiner des triangles (sommets en virgule fixe 28.4, couleur en aplat ou interpolée). Chaque paquet est
+  validé ; le premier paquet hors format arrête la soumission avec un message explicite (code, octet, raison).
+- **Appel 16 `gpu_submit(adresse, octets)`** (ABI de test v3) : synchrone, soumissions de plusieurs threads
+  sérialisées, accès mémoire avec les droits de l'invité. En-tête `tests/x86/src/ps5v_gpu.h`.
+- **Rendu logiciel de référence** exact en entiers : centres de pixels, règle haut-gauche, interpolation
+  arrondie au plus proche.
+- **Moteur Vulkan sans fenêtre** : images RGBA8, passe de rendu, pipelines aplat et interpolé, copies et
+  transferts ; zone d'affichage (-2048, -2048, 4096, 4096) pour des positions exactes au 1/16 de pixel ; GPU
+  matériel préféré (`PS5V_GPU_DEVICE` pour en choisir un).
+- **Comparaison pixel à pixel** : `ps5v-cli x86run --gpu reference|vulkan|compare`, `--gpu-dump DIR` (PNG,
+  et images des écarts) ; liste « GPU » et surfaces affichées dans la page Analyse x86-64.
+- Programme de test **`gpu`** (statique et PIE) ; sortie recalculée indépendamment par
+  `scripts/x86-test-outputs.py gpu` (rastériseur Python écrit à partir du format). 211 tests au total.
+
+### Mesuré (Vulkan = llvmpipe, Xeon 2,3 GHz, 4 threads)
+- Aplats : 400 scènes aléatoires, **52 765 200 pixels identiques** entre Vulkan et la référence ; programme
+  `gpu` : 1 062 656 pixels comparés, 0 différent.
+- Couleurs interpolées : 3 554 pixels sur 52,8 M diffèrent, d'un pas au plus.
+- Contre-épreuve : règle de remplissage inversée dans la référence → la comparaison échoue.
+- Débit : grands triangles 184 M pixels/s (référence) contre 11,7 G pixels/s (Vulkan) ; petits triangles
+  4,1 contre 2,1 M triangles/s.
+
+### Corrigé
+- Compilation croisée MinGW : les en-têtes Vulkan téléchargés sont marqués comme en-têtes système (leurs
+  macros produisaient des avertissements, aussi dans `VulkanProbe.cpp`, masqués jusqu'ici par des compilations
+  incrémentales).
+
+### Non vérifié
+- GPU réels (NVIDIA, AMD, Intel) et exécution sous Windows du moteur Vulkan (compilé avec MinGW uniquement).
+
 ## [0.7.0] — 2026-11-27 — code traduit élargi : vectoriel, division, retours
 
 ### Ajouté
