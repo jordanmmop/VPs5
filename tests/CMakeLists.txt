@@ -22,7 +22,9 @@ add_executable(ps5v_unit_tests
     unit/X86DisassemblerTest.cpp
     unit/X86InterpreterTest.cpp
     unit/X86SystemTest.cpp
-    unit/GpuTest.cpp)
+    unit/GpuTestSupport.h
+    unit/GpuTest.cpp
+    unit/ShaderTest.cpp)
 target_include_directories(ps5v_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/unit)
 target_link_libraries(ps5v_unit_tests PRIVATE ${PS5V_TEST_LIBS})
 target_compile_definitions(ps5v_unit_tests PRIVATE PS5V_X86_DIR="${CMAKE_CURRENT_SOURCE_DIR}/x86")

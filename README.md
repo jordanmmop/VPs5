@@ -2,7 +2,7 @@
 
 Projet expérimental dont l'objectif **à long terme** est l'émulation de la PlayStation 5 sous Windows 10/11.
 
-> **État réel (v0.8.0)** : aucun logiciel PS5 ne peut être exécuté. Cette version fournit l'infrastructure
+> **État réel (v0.9.0)** : aucun logiciel PS5 ne peut être exécuté. Cette version fournit l'infrastructure
 > d'émulation — mémoire virtuelle 64 bits, processeur pédagogique, interruptions, ordonnanceur, rendu
 > Vulkan, manettes, diagnostic, tests — validée sur une **machine expérimentale** inventée pour le projet
 > (processeur **PVX-1**), un **chargeur ELF64**, un **désassembleur x86-64** et un **interpréteur x86-64
@@ -11,7 +11,9 @@ Projet expérimental dont l'objectif **à long terme** est l'émulation de la Pl
 > pas celle de la PS5) et une **recompilation dynamique expérimentale** des blocs fréquents, y compris le
 > code vectoriel AVX2/FMA, les divisions et les retours (×4 à ×46 sur les programmes de test, mesuré), et un
 > **processeur de commandes graphiques expérimental** (format inventé pour le projet) exécuté par un rendu
-> logiciel de référence et par Vulkan, images comparées pixel à pixel. PVX-1 n'est **pas** le processeur de la PS5.
+> logiciel de référence et par Vulkan, avec des **shaders de pixels programmables** (jeu d'instructions
+> inventé, interprété et traduit en SPIR-V), des textures et un affichage dans la fenêtre, images comparées
+> pixel à pixel. PVX-1 n'est **pas** le processeur de la PS5.
 > L'inventaire honnête des fonctionnalités est dans l'application (page « Fonctionnalités »),
 > dans `ps5v-cli features` et dans [docs/limitations.md](docs/limitations.md).
 
@@ -37,6 +39,7 @@ Projet expérimental dont l'objectif **à long terme** est l'émulation de la Pl
 | **Interpréteur x86-64** (230 mnémoniques : entiers, BMI, AVX/AVX2/FMA, atomiques ; instruction hors sous-ensemble → erreur explicite) | Implémenté | programmes de test : sorties exactes ; 397 formes comparées au processeur réel |
 | **Couche système x86-64** (mémoire dynamique, horloge, TLS, threads, futex) et **threads sur 1 à 8 cœurs** | Implémenté | sorties exactes sur toutes les configurations ; interblocage détecté |
 | **Processeur de commandes graphiques** (format PVG inventé : surfaces, effacer, copier, téléverser, relire, triangles ; référence logicielle exacte et Vulkan sans fenêtre) | Expérimental | images Vulkan et référence identiques pixel à pixel en aplat (52,8 M pixels, llvmpipe), écart ≤ 1 en interpolé ; sortie recalculée en Python |
+| **Shaders de pixels** (jeu d'instructions PVS inventé : entiers, flottants, textures, DISCARD, REP) interprétés et **traduits en SPIR-V**, présentation dans la fenêtre | Expérimental | llvmpipe : chaque instruction identique bit à bit, 2 000 programmes aléatoires identiques (entiers ; flottants sans division, racine ni interpolation) ; écart mesuré sinon ; sortie de `shaders` recalculée en Python |
 | **Recompilation dynamique des blocs x86-64** (code hôte ré-encodé, vectoriel AVX2/FMA, division, cibles indirectes, TLB logicielle, blocs chaînés, W^X) | Expérimental | identique à l'interpréteur (programmes complets, mémoire comprise) ; 385 formes comparées au processeur réel ; ×29 sur `benchmark`, ×21 sur `vector` |
 | Exécution native des programmes de test (référence et mesures, sans isolation) | Expérimental | Linux ; chemin Windows compilé, non exécuté |
 | Logiciel PS5 : environnement système, GPU RDNA 2, audio, SSD | **Absent** | — |
@@ -155,6 +158,14 @@ les images pixel à pixel, `--gpu-dump` les enregistre en PNG :
 build\windows-vs2022\bin\Release\ps5v-cli.exe x86run tests\x86\bin\gpu-static.elf --gpu compare --gpu-dump images
 ```
 
+Shaders de pixels (détails : [docs/gpu-shaders.md](docs/gpu-shaders.md)) : le programme `shaders` charge
+des programmes PVS, dessine avec des textures et présente 48 images ; `--gpu-frames` enregistre chaque image
+présentée. Dans l'interface, la page *Analyse x86-64* les montre en direct (vue « Écran », 60 images/s) :
+
+```powershell
+build\windows-vs2022\bin\Release\ps5v-cli.exe x86run tests\x86\bin\shaders-static.elf --gpu compare --gpu-frames images
+```
+
 Programmes multi-threads sur plusieurs cœurs (détails et mesures : [docs/x86-system.md](docs/x86-system.md)) :
 
 ```powershell
@@ -235,6 +246,7 @@ scripts/            analyse d'environnement, compilation Windows, shaders, progr
 - [docs/x86-system.md](docs/x86-system.md) — couche système, threads multi-cœurs, atomiques, mesures d'accélération
 - [docs/x86-performance.md](docs/x86-performance.md) — profils, synchronisation, recompilation dynamique : mesures et décision
 - [docs/gpu-commands.md](docs/gpu-commands.md) — processeur de commandes graphiques : format, règles, Vulkan, comparaisons, mesures
+- [docs/gpu-shaders.md](docs/gpu-shaders.md) — shaders de pixels : jeu d'instructions PVS, traduction SPIR-V, textures, affichage, écarts mesurés
 - [docs/roadmap.md](docs/roadmap.md) — étapes, critères de validation, prochaine étape
 - [docs/limitations.md](docs/limitations.md) — limites actuelles et blocages
 - [docs/pvx1-isa.md](docs/pvx1-isa.md) — spécification du processeur pédagogique et de la machine

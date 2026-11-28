@@ -273,12 +273,12 @@ TEST(X86JitTest, TranslatedCodeGivesExactlyTheInterpreterResults) {
     const Case cases[] = {{"hello", 0},    {"fibonacci", 0}, {"relocations", 0}, {"fault", 0},   {"simd", 0},
                           {"heap", 0},     {"tls", 0},       {"threads", 0},     {"syscalls", 0}, {"deadlock", 0},
                           {"threadfault", 0}, {"spin", 1'234'567}, {"benchmark", 0}, {"parallel", 0},
-                          {"vector", 0},   {"calls", 0},     {"gpu", 0}};
+                          {"vector", 0},   {"calls", 0},     {"gpu", 0},         {"shaders", 0}};
     // Programs whose blocks run often enough to be translated (simd: vector
     // code, left to the interpreter; the others run most blocks only once).
     const std::set<std::string> translatedAtThreshold2 = {"fibonacci", "heap", "tls",       "threads",
                                                           "syscalls",  "spin", "benchmark", "parallel",
-                                                          "vector",    "calls",  "gpu"};
+                                                          "vector",    "calls",  "gpu",       "shaders"};
     for (const Case& c : cases) {
         for (const char* kind : {"static", "pie"}) {
             const std::string name = std::string(c.program) + "-" + kind;
@@ -423,6 +423,86 @@ TEST(X86GpuTest, VulkanImagesAreIdenticalToTheReference) {
                 EXPECT_EQ(c.differing, 0U) << kind << " surface " << c.id;
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Pixel shaders (v0.9): the shaders program writes PVS programs, loads them,
+// draws with them (textures, discard, REP), presents 48 frames and prints
+// hashes of the pixels read back. Expected output computed independently by
+// scripts/x86-test-outputs.py shaders (its own interpreter of the integer
+// instructions, written from docs/gpu-shaders.md).
+// ---------------------------------------------------------------------------
+namespace {
+const char* const kShadersOutput =
+    "soumission 1 : 0\nmotif entier (128x96) : 17099792280396468523\nsoumission 2 : 0\n"
+    "textures (160x120) : 1919332067414831413\nsoumission 3 : 0\ndiscard (160x120) : 2884148224325515498\n"
+    "soumission 4 : 0\nmandelbrot (96x64, 20 iterations) : 6370905577767017852\n"
+    "soumission 5 (flottant, non relu) : 0\nsoumission 6 : 0\nimages presentees : 48\n"
+    "animation (48 images 64x48) : 7315992668122225989\nprogramme non charge : -22\ntexture = destination : -22\n"
+    "programme invalide : -22\npresentation sans surface : -22\n";
+}  // namespace
+
+TEST(X86ShaderTest, ProgramsGiveTheExpectedImagesInEveryMode) {
+    for (const char* kind : {"static", "pie"}) {
+        for (const Mode& m : kModes) {
+            for (bool jit : {false, true}) {
+                auto processor = gpu::CommandProcessor::create(gpu::Mode::Reference).value();
+                uint64_t presented = 0;
+                processor->setPresentHandler([&](const gpu::PresentedFrame&) { ++presented; }, true);
+                SystemConfig cfg;
+                cfg.cores = 4;
+                cfg.parallel = m.parallel;
+                cfg.lockstep = m.lockstep;
+                cfg.quantum = 997;
+                cfg.jit.enabled = jit;
+                cfg.gpu = processor.get();
+                auto r = runSystem(load(std::string("shaders-") + kind), cfg);
+                ASSERT_TRUE(r);
+                EXPECT_EQ(r.value().stop.reason, StopReason::Exited) << r.value().stop.message;
+                EXPECT_EQ(r.value().output, kShadersOutput) << kind << " " << m.name << " jit " << jit;
+                const gpu::GpuReport g = processor->report();
+                EXPECT_EQ(g.submissions, 58U);
+                EXPECT_EQ(g.rejected, 4U);
+                EXPECT_EQ(g.programsLoaded, 6U);
+                EXPECT_EQ(g.programDraws, 53U);
+                EXPECT_EQ(g.frames, 49U);
+                EXPECT_EQ(presented, 49U);
+                ASSERT_EQ(g.errors.size(), 4U);
+                EXPECT_NE(g.errors[0].find("programme 9 non charge"), std::string::npos);
+                EXPECT_NE(g.errors[1].find("serait lue (texture 0) et dessinee"), std::string::npos);
+                EXPECT_NE(g.errors[2].find("65 repetitions"), std::string::npos);
+                EXPECT_NE(g.errors[3].find("PRESENT : surface 15 inexistante"), std::string::npos);
+            }
+        }
+    }
+}
+
+// The same programs translated to SPIR-V and run by Vulkan: every surface
+// compared after every submission. Integer programs: identical; the float
+// program (surface 4): difference measured.
+TEST(X86ShaderTest, VulkanImagesMatchTheReference) {
+    if (auto v = gpu::VulkanGpu::create(); !v) GTEST_SKIP() << v.error();
+    for (const char* kind : {"static", "pie"}) {
+        auto processor = gpu::CommandProcessor::create(gpu::Mode::Compare).value();
+        SystemConfig cfg;
+        cfg.cores = 2;
+        cfg.gpu = processor.get();
+        auto r = runSystem(load(std::string("shaders-") + kind), cfg);
+        ASSERT_TRUE(r);
+        EXPECT_EQ(r.value().output, kShadersOutput) << kind;
+        const gpu::GpuReport g = processor->report();
+        EXPECT_EQ(g.comparisons, 58U);
+        EXPECT_EQ(g.differingPixelsExact, 0U) << kind;
+        ASSERT_EQ(g.surfaces.size(), 7U);
+        for (const auto& c : g.surfaces) {
+            EXPECT_EQ(c.floats, c.id == 4) << kind << " surface " << c.id;
+            if (c.exact()) {
+                EXPECT_EQ(c.differing, 0U) << kind << " surface " << c.id;
+            }
+        }
+        std::cout << std::format("[ shaders ] {} : {} pixels compares ; surface flottante : {} pixels differents, ecart max {}\n",
+                                 kind, g.comparedPixels, g.surfaces[4].differing, g.surfaces[4].maxDifference);
     }
 }
 

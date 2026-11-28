@@ -94,6 +94,7 @@ void printUsage() {
         "      --gpu MODE       commandes graphiques (appel 16) : reference (rendu logiciel, defaut), vulkan,\n"
         "                       compare (les deux, images comparees pixel a pixel apres chaque soumission)\n"
         "      --gpu-dump DIR   enregistre les surfaces en PNG a la fin (et les ecarts en mode compare)\n"
+        "      --gpu-frames DIR enregistre chaque image presentee (paquet PRESENT) : frame00001.png...\n"
         "      --jit-verify     execute deux fois en mode sequentiel (interpreteur seul, puis code traduit) et\n"
         "                       compare tout : sortie, fin, instructions par coeur et par thread, registres,\n"
         "                       empreinte de toute la memoire invitee\n"
@@ -579,6 +580,19 @@ int cmdX86Run(const Args& args) {
         if (!created) return std::cerr << "x86run : " << created.error() << '\n', kExitLoad;
         gpuProcessor = std::move(created).value();
         sys.gpu = gpuProcessor.get();
+        if (auto dir = args.option("--gpu-frames")) {
+            std::error_code ec;
+            std::filesystem::create_directories(*dir, ec);
+            const std::filesystem::path folder(*dir);
+            gpuProcessor->setPresentHandler(
+                [folder](const gpu::PresentedFrame& f) {
+                    const auto path = folder / std::format("frame{:05}.png", f.number);
+                    if (const std::string err = gpu::writePng(path, f.width, f.height, f.rgba); !err.empty()) {
+                        std::cerr << "[gpu] " << err << '\n';
+                    }
+                },
+                true);
+        }
     }
     auto run = x86::runSystem(parsed.value(), sys);
     if (!run) return std::cerr << "x86run : chargement refuse : " << run.error() << '\n', kExitLoad;
@@ -636,15 +650,25 @@ int cmdX86Run(const Args& args) {
                                  g.submissions, g.packets, g.triangles, g.rejected);
         std::cerr << std::format("[gpu] temps : reference {:.4f} s, Vulkan {:.4f} s ; {} octets televerses, {} relus\n",
                                  g.referenceSeconds, g.vulkanSeconds, g.uploadedBytes, g.downloadedBytes);
+        if (g.programsLoaded || g.frames) {
+            std::cerr << std::format("[gpu] shaders : {} programme(s) charge(s), {} dessin(s) ({} triangles) ; {} image(s) "
+                                     "presentee(s){}\n",
+                                     g.programsLoaded, g.programDraws, g.shadedTriangles, g.frames,
+                                     g.mode == gpu::Mode::Reference
+                                         ? std::string{}
+                                         : std::format(" ; traduction en SPIR-V et pipelines Vulkan : {:.4f} s",
+                                                       g.translationSeconds));
+        }
         for (const std::string& e : g.errors) std::cerr << "[gpu] commande refusee : " << e << '\n';
         if (g.mode == gpu::Mode::Compare) {
             std::cerr << std::format("[gpu] comparaison pixel a pixel (Vulkan / reference) : {} comparaison(s), {} pixels, "
-                                     "{} different(s) dont {} hors couleurs interpolees, ecart max {}\n",
+                                     "{} different(s) dont {} sur les surfaces exactes (ni couleurs interpolees ni "
+                                     "shaders flottants), ecart max {} (shaders flottants : {})\n",
                                      g.comparisons, g.comparedPixels, g.differingPixels, g.differingPixelsExact,
-                                     g.maxDifference);
+                                     g.maxDifference, g.maxDifferenceFloat);
             for (const auto& c : g.surfaces) {
-                std::cerr << std::format("[gpu]   surface {} ({}x{}{}) : {}\n", c.id, c.width, c.height,
-                                         c.smooth ? ", couleurs interpolees" : "",
+                std::cerr << std::format("[gpu]   surface {} ({}x{}{}{}) : {}\n", c.id, c.width, c.height,
+                                         c.smooth ? ", couleurs interpolees" : "", c.floats ? ", shaders flottants" : "",
                                          c.differing == 0 ? std::string("IDENTIQUE")
                                                           : std::format("{} pixel(s) different(s), ecart max {}", c.differing,
                                                                         c.maxDifference));
@@ -685,7 +709,7 @@ int cmdX86Run(const Args& args) {
         case x86::StopReason::Exited:
             std::cerr << std::format("[x86] code de sortie : {}\n", r.stop.exitCode);
             if (gpuMismatch) {
-                std::cerr << "[gpu] images DIFFERENTES hors couleurs interpolees\n";
+                std::cerr << "[gpu] images DIFFERENTES sur des surfaces exactes (ni couleurs interpolees ni shaders flottants)\n";
                 return kExitMismatch;
             }
             return static_cast<int>(r.stop.exitCode & 0xFF);
@@ -889,7 +913,7 @@ int main(int argc, char** argv) {
     const std::string_view cmd = argv[1];
     const Args args = parseArgs(argc, argv, 2, {"--max-cycles", "--hz", "--ram", "--trace", "--cycles", "--cores", "--quantum", "-o",
                                                        "--base", "--max", "--timeout", "--jit-threshold",
-                                                       "--gpu", "--gpu-dump"});
+                                                       "--gpu", "--gpu-dump", "--gpu-frames"});
     int code = kExitUsage;
     if (cmd == "run") code = cmdRun(args);
     else if (cmd == "asm") code = cmdAsm(args);

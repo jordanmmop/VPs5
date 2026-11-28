@@ -120,6 +120,16 @@ constexpr std::array kFeatures = {
             "images comparées pixel à pixel après chaque soumission ; export PNG. Ce n'est pas le GPU de la PS5.",
             "llvmpipe : 52,8 M pixels de 400 scènes aléatoires identiques en aplat, écart max 1 en interpolé ; "
             "programme gpu recalculé indépendamment en Python ; GPU réels non testés"},
+    Feature{"Rendu", "Shaders de pixels programmables (v0.9)", S::Experimental,
+            "Jeu d'instructions PVS inventé pour le projet (32 registres, entiers et flottants, textures RGBA8 lues "
+            "au plus proche avec répétition, DISCARD, REP déroulé) ; programmes chargés et utilisés par les paquets "
+            "LOAD_PROGRAM / DRAW_PROGRAM, validés avec refus explicite. Interprétés sur le processeur (référence) et "
+            "traduits directement en SPIR-V pour Vulkan. PRESENT affiche une surface dans la fenêtre (vue Écran de "
+            "la page Analyse x86-64) ou l'enregistre (--gpu-frames). Ce ne sont pas les shaders de la PS5.",
+            "llvmpipe : chaque instruction identique bit à bit ; 1 000 programmes entiers aléatoires et 1 000 "
+            "flottants sans division / racine / interpolation identiques (6,1 M pixels chacun) ; avec : écart mesuré "
+            "(dénormaux ramenés à 0 par llvmpipe, interpolation) ; spirv-val sur 1 001 modules ; programme shaders "
+            "recalculé en Python ; GPU réels non testés"},
     Feature{"x86-64", "Exécution native comparée", S::Experimental,
             "Les programmes de test s'exécutent aussi directement sur le processeur hôte (syscall remplacé par un "
             "piège) pour servir de référence et mesurer l'écart de vitesse ; appels mémoire et horloge de l'ABI v2 "
@@ -149,8 +159,9 @@ constexpr std::array kFeatures = {
             "tests FileProbe*, ElfLoaderTest.RefusesEncryptedOrNonElfFiles"},
     Feature{"PS5", "Noyau / système d'exploitation invité", S::Absent, "Aucun appel système PS5 émulé.", "-"},
     Feature{"PS5", "GPU AMD RDNA 2", S::Absent,
-            "Aucun élément du GPU de la PS5 (format de commandes, registres, shaders). Le processeur de commandes "
-            "expérimental de la v0.8 exécute un format inventé pour le projet, sans shader programmable.",
+            "Aucun élément du GPU de la PS5 (format de commandes, registres, ISA des shaders). Le processeur de "
+            "commandes et les shaders expérimentaux (v0.8, v0.9) utilisent un format et un jeu d'instructions "
+            "inventés pour le projet.",
             "-"},
     Feature{"PS5", "Audio, stockage SSD, réseau", S::Absent, "Non commencés.", "-"},
     Feature{"PS5", "Jeux commerciaux PS5", S::Absent,

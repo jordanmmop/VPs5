@@ -21,7 +21,10 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <chrono>
 #include <format>
+#include <memory>
+#include <utility>
 
 #include "emulator/memory/GuestMemory.h"
 #include "frontend/Widgets.h"
@@ -111,9 +114,15 @@ X86AnalysisPage::X86AnalysisPage(QWidget* parent) : QWidget(parent) {
     gpuMode_->setToolTip(QStringLiteral("Commandes graphiques expérimentales des programmes de test (appel 16, format "
                                         "inventé pour le projet) : exécutées par le rendu logiciel de référence, par "
                                         "Vulkan, ou par les deux avec comparaison pixel à pixel."));
+    pacing_ = new QCheckBox(QStringLiteral("60 images/s"), left);
+    pacing_->setChecked(true);
+    pacing_->setToolTip(QStringLiteral("Chaque présentation (paquet PRESENT) attend 1/60 s après la précédente, comme "
+                                       "un rafraîchissement d'écran : une animation garde son rythme. Décochée : "
+                                       "aussi vite que possible (l'écran est mis à jour au plus 60 fois par seconde)."));
     runBar->addWidget(cores_);
     runBar->addWidget(jit_);
     runBar->addWidget(gpuMode_);
+    runBar->addWidget(pacing_);
     runBar->addWidget(run_);
     runBar->addWidget(compare_);
     runOutput_ = new QPlainTextEdit(left);
@@ -128,8 +137,23 @@ X86AnalysisPage::X86AnalysisPage(QWidget* parent) : QWidget(parent) {
     surfacesLayout_->setContentsMargins(4, 4, 4, 4);
     scroll->setWidget(surfaces_);
     scroll->setVisible(false);
+    // Screen: the surfaces presented by the program (PRESENT), shown while it runs.
+    auto* screenBox = new QWidget(left);
+    auto* screenLayout = new QVBoxLayout(screenBox);
+    screenLayout->setContentsMargins(0, 0, 0, 0);
+    screen_ = new QLabel(screenBox);
+    screen_->setAlignment(Qt::AlignCenter);
+    screen_->setMinimumSize(256, 160);
+    screen_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    screen_->setStyleSheet(QStringLiteral("background-color: black;"));
+    screenInfo_ = new QLabel(QStringLiteral("Écran : aucune image présentée"), screenBox);
+    screenInfo_->setObjectName(QStringLiteral("Muted"));
+    screenLayout->addWidget(screen_, 1);
+    screenLayout->addWidget(screenInfo_);
+    screenBox->setVisible(false);
     leftLayout->addWidget(summary_, 3);
     leftLayout->addLayout(runBar);
+    leftLayout->addWidget(screenBox, 3);
     leftLayout->addWidget(runOutput_, 2);
     leftLayout->addWidget(scroll, 2);
     listing_ = new QPlainTextEdit(split);
@@ -181,7 +205,10 @@ void X86AnalysisPage::execute(bool compareWithNative) {
     const unsigned cores = static_cast<unsigned>(cores_->value());
     const bool jit = jit_->isChecked();
     const auto gpuMode = static_cast<gpu::Mode>(gpuMode_->currentData().toInt());
-    worker_ = std::thread([this, path, compareWithNative, cores, jit, gpuMode] {
+    const bool paced = pacing_->isChecked();
+    screen_->clear();
+    screenInfo_->setText(QStringLiteral("Écran : aucune image présentée"));
+    worker_ = std::thread([this, path, compareWithNative, cores, jit, gpuMode, paced] {
         std::string text;
         QList<QPair<QString, QImage>> images;
         auto parsed = loader::readElfFile(path);
@@ -192,6 +219,39 @@ void X86AnalysisPage::execute(bool compareWithNative) {
         auto processor = gpu::CommandProcessor::create(gpuMode);
         if (processor) {
             cfg.gpu = processor.value().get();
+            // Live screen: PRESENT delivers at most 60 images per second to the window.
+            if (paced) processor.value()->setPresentPacing(1.0 / 60.0);
+            auto last = std::make_shared<std::pair<uint64_t, std::chrono::steady_clock::time_point>>(
+                0, std::chrono::steady_clock::now());
+            processor.value()->setPresentHandler(
+                [this, last](const gpu::PresentedFrame& f) {
+                    const auto now = std::chrono::steady_clock::now();
+                    const double dt = std::chrono::duration<double>(now - last->second).count();
+                    const double rate = last->first && dt > 0 ? static_cast<double>(f.number - last->first) / dt : 0.0;
+                    *last = {f.number, now};
+                    QImage img = QImage(f.rgba.data(), static_cast<int>(f.width), static_cast<int>(f.height),
+                                        static_cast<qsizetype>(f.width) * 4, QImage::Format_RGBA8888)
+                                     .copy();
+                    const QString info = QStringLiteral("Écran : image %1, surface %2 (%3x%4)%5")
+                                             .arg(f.number)
+                                             .arg(f.surface)
+                                             .arg(f.width)
+                                             .arg(f.height)
+                                             .arg(rate > 0 ? QStringLiteral(", %1 images/s").arg(rate, 0, 'f', 1) : QString());
+                    QMetaObject::invokeMethod(
+                        this,
+                        [this, img = std::move(img), info] {
+                            screen_->parentWidget()->setVisible(true);
+                            const QSize area = screen_->size();
+                            const int scale = std::max(1, std::min(area.width() / std::max(1, img.width()),
+                                                                   area.height() / std::max(1, img.height())));
+                            screen_->setPixmap(QPixmap::fromImage(
+                                img.scaled(img.size() * scale, Qt::KeepAspectRatio, Qt::FastTransformation)));
+                            screenInfo_->setText(info);
+                        },
+                        Qt::QueuedConnection);
+                },
+                false, 1.0 / 60.0);
         } else {
             text += processor.error() + " (appel graphique refuse : -38)\n";
         }
@@ -244,11 +304,17 @@ void X86AnalysisPage::execute(bool compareWithNative) {
                     text += std::format("--- commandes graphiques ({}{}) ---\n  {} soumission(s), {} triangle(s), {} refusee(s)\n",
                                         gpu::toString(g.mode), g.device.empty() ? "" : ", " + g.device, g.submissions,
                                         g.triangles, g.rejected);
+                    if (g.programsLoaded || g.frames) {
+                        text += std::format("  shaders : {} programme(s), {} dessin(s) ({} triangles), {} image(s) "
+                                            "presentee(s)\n",
+                                            g.programsLoaded, g.programDraws, g.shadedTriangles, g.frames);
+                    }
                     for (const std::string& e : g.errors) text += "  refus : " + e + "\n";
                     if (g.mode == gpu::Mode::Compare) {
-                        text += std::format("  comparaison pixel a pixel : {} pixels, {} different(s) (dont {} hors "
-                                            "couleurs interpolees), ecart max {}\n",
-                                            g.comparedPixels, g.differingPixels, g.differingPixelsExact, g.maxDifference);
+                        text += std::format("  comparaison pixel a pixel : {} pixels, {} different(s) (dont {} sur les "
+                                            "surfaces exactes), ecart max {} (shaders flottants : {})\n",
+                                            g.comparedPixels, g.differingPixels, g.differingPixelsExact, g.maxDifference,
+                                            g.maxDifferenceFloat);
                     }
                     for (const gpu::SurfaceImages& im : processor.value()->images()) {
                         const std::vector<uint8_t>& px = im.reference.empty() ? im.vulkan : im.reference;

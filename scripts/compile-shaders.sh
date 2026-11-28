@@ -13,4 +13,5 @@ mkdir -p generated
 glslangValidator -V --target-env vulkan1.0 --vn kTriangleVertSpv -o generated/triangle.vert.h triangle.vert
 glslangValidator -V --target-env vulkan1.0 --vn kTriangleFlatFragSpv -o generated/triangle_flat.frag.h triangle_flat.frag
 glslangValidator -V --target-env vulkan1.0 --vn kTriangleSmoothFragSpv -o generated/triangle_smooth.frag.h triangle_smooth.frag
+glslangValidator -V --target-env vulkan1.0 --vn kProgramVertSpv -o generated/program.vert.h program.vert
 echo "SPIR-V regenere dans src/gpu/shaders/generated/"

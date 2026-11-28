@@ -8,6 +8,8 @@
 //  * or both, comparing every surface pixel by pixel after each submission.
 // Submissions are serialised (one mutex): several guest threads may submit.
 
+#include <array>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -18,6 +20,7 @@
 
 #include "core/Result.h"
 #include "gpu/GpuCommands.h"
+#include "gpu/ShaderIsa.h"
 
 namespace ps5v::gpu {
 
@@ -39,16 +42,22 @@ struct SurfaceComparison {
     uint64_t differing = 0;     // pixels with at least one different channel
     unsigned maxDifference = 0; // largest channel difference
     bool smooth = false;        // holds interpolated colours (directly or copied)
+    bool floats = false;        // holds results of float pixel shaders (directly, copied or sampled)
+    [[nodiscard]] bool exact() const { return !smooth && !floats; }
 };
 
 struct GpuReport {
     Mode mode = Mode::Reference;
     std::string device;            // Vulkan device used (empty: none)
     uint64_t submissions = 0, rejected = 0, packets = 0, triangles = 0, uploadedBytes = 0, downloadedBytes = 0;
+    uint64_t programsLoaded = 0, programDraws = 0, shadedTriangles = 0, frames = 0;  // v0.9
     double referenceSeconds = 0, vulkanSeconds = 0;
+    double translationSeconds = 0;  // PVS -> SPIR-V -> Vulkan pipeline (included in vulkanSeconds)
     // Compare mode: every surface after every submission.
+    // differingPixelsExact: on surfaces that must be identical (no interpolated colour, no float shader).
     uint64_t comparisons = 0, comparedPixels = 0, differingPixels = 0, differingPixelsExact = 0;
     unsigned maxDifference = 0;
+    unsigned maxDifferenceFloat = 0;  // on surfaces with float shader results
     std::vector<SurfaceComparison> surfaces;  // last comparison (or the surfaces, without comparison)
     std::vector<std::string> errors;          // first refusals, with the packet offset
 };
@@ -59,6 +68,15 @@ struct SurfaceImages {
     std::vector<uint8_t> reference;  // empty if the backend was not used
     std::vector<uint8_t> vulkan;
 };
+
+// A surface shown by PRESENT (the reference image, or Vulkan's when it is alone).
+struct PresentedFrame {
+    uint64_t number = 0;  // 1, 2, 3...
+    unsigned surface = 0;
+    uint32_t width = 0, height = 0;
+    std::vector<uint8_t> rgba;  // rows packed
+};
+using PresentHandler = std::function<void(const PresentedFrame&)>;
 
 class VulkanGpu;
 
@@ -74,6 +92,12 @@ public:
     int64_t submit(const GuestAccess& guest, uint64_t address, uint64_t bytes);
     [[nodiscard]] GpuReport report();
     [[nodiscard]] std::vector<SurfaceImages> images();
+    // Called (on the submitting thread) for PRESENT. everyFrame = false: at most one
+    // image every minInterval seconds is read back and delivered, the others are counted only.
+    void setPresentHandler(PresentHandler handler, bool everyFrame, double minInterval = 1.0 / 60.0);
+    // PRESENT waits until `seconds` have passed since the previous one (0: no wait), like a
+    // display refresh: the submitting guest thread is held, an animation keeps its pace.
+    void setPresentPacing(double seconds);
 
 private:
     explicit CommandProcessor(Mode mode);
@@ -86,7 +110,9 @@ private:
         bool exists = false;
         bool smooth = false;
         uint32_t width = 0, height = 0;
+        bool floats = false;
     };
+    void present(unsigned id);
     Mode mode_;
     std::mutex mutex_;
     std::unique_ptr<Backend> reference_;
@@ -94,6 +120,14 @@ private:
     std::vector<SurfaceState> surfaces_;
     uint64_t surfaceBytes_ = 0;
     GpuReport report_;
+    std::array<ShaderProgram, kMaxPrograms> programs_;
+    std::array<bool, kMaxPrograms> programLoaded_{};
+    PresentHandler presentHandler_;
+    bool presentEveryFrame_ = true;
+    double presentInterval_ = 0;
+    std::chrono::steady_clock::time_point lastPresent_{};
+    double pacing_ = 0;
+    std::chrono::steady_clock::time_point lastPaced_{};
 };
 
 }  // namespace ps5v::gpu

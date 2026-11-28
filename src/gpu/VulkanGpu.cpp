@@ -1,6 +1,8 @@
 #include "gpu/VulkanGpu.h"
 
 #include <array>
+#include <span>
+#include <chrono>
 #include <cstring>
 #include <format>
 #include <stdexcept>
@@ -20,6 +22,8 @@
 #include "gpu/shaders/generated/triangle.vert.h"
 #include "gpu/shaders/generated/triangle_flat.frag.h"
 #include "gpu/shaders/generated/triangle_smooth.frag.h"
+#include "gpu/shaders/generated/program.vert.h"
+#include "gpu/SpirvShader.h"
 #endif
 
 namespace ps5v::gpu {
@@ -39,6 +43,9 @@ void VulkanGpu::copy(unsigned, const Rect&, unsigned, uint32_t, uint32_t) {}
 void VulkanGpu::upload(unsigned, const Rect&, std::span<const uint8_t>) {}
 void VulkanGpu::download(unsigned, const Rect&, std::span<uint8_t>) {}
 void VulkanGpu::draw(unsigned, std::span<const Vertex>, Shading) {}
+void VulkanGpu::loadProgram(unsigned, const ShaderProgram&) {}
+double VulkanGpu::translationSeconds() const { return 0; }
+void VulkanGpu::drawProgram(const ProgramDraw&, std::span<const Vertex>) {}
 void VulkanGpu::finish() {}
 std::vector<uint8_t> VulkanGpu::image(unsigned) { return {}; }
 
@@ -58,7 +65,9 @@ namespace {
     X(GetBufferMemoryRequirements) X(BindBufferMemory) X(MapMemory) X(UnmapMemory) X(CmdPipelineBarrier)        \
     X(CmdBeginRenderPass) X(CmdEndRenderPass) X(CmdBindPipeline) X(CmdBindVertexBuffers) X(CmdSetViewport)      \
     X(CmdSetScissor) X(CmdDraw) X(CmdClearAttachments) X(CmdClearColorImage) X(CmdCopyImage)                   \
-    X(CmdCopyBufferToImage) X(CmdCopyImageToBuffer)
+    X(CmdCopyBufferToImage) X(CmdCopyImageToBuffer) X(CreateDescriptorSetLayout) X(DestroyDescriptorSetLayout)    \
+    X(CreateDescriptorPool) X(DestroyDescriptorPool) X(ResetDescriptorPool) X(AllocateDescriptorSets)           \
+    X(UpdateDescriptorSets) X(CmdBindDescriptorSets) X(CmdPushConstants)
 
 struct Library {
     void* handle = nullptr;
@@ -129,6 +138,19 @@ struct VulkanGpu::Impl {
     VkPipelineLayout layout = VK_NULL_HANDLE;
     std::array<VkPipeline, 2> pipelines{};  // flat, smooth
     bool recording = false;
+    // PVS pixel shaders (v0.9): textures in set 0, constants and texture sizes in push constants.
+    VkDescriptorSetLayout textureLayout = VK_NULL_HANDLE;
+    VkPipelineLayout programLayout = VK_NULL_HANDLE;
+    VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
+    VkShaderModule programVertex = VK_NULL_HANDLE;
+    std::array<VkPipeline, kMaxPrograms> programs{};
+    std::array<uint64_t, kMaxPrograms> programHash{};
+    double translateSeconds = 0;
+    struct Dummy {  // 1x1 transparent black image bound to empty texture slots
+        VkImage image = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        VkImageView view = VK_NULL_HANDLE;
+    } dummy;
 
     struct Surface {
         uint32_t width = 0, height = 0;
@@ -150,6 +172,16 @@ struct VulkanGpu::Impl {
             DeviceWaitIdle(device);
             for (Surface& s : surfaces) destroySurface(s);
             destroyArena();
+            for (VkPipeline p : programs) {
+                if (p) DestroyPipeline(device, p, nullptr);
+            }
+            if (programVertex) DestroyShaderModule(device, programVertex, nullptr);
+            if (descriptorPool) DestroyDescriptorPool(device, descriptorPool, nullptr);
+            if (programLayout) DestroyPipelineLayout(device, programLayout, nullptr);
+            if (textureLayout) DestroyDescriptorSetLayout(device, textureLayout, nullptr);
+            if (dummy.view) DestroyImageView(device, dummy.view, nullptr);
+            if (dummy.image) DestroyImage(device, dummy.image, nullptr);
+            if (dummy.memory) FreeMemory(device, dummy.memory, nullptr);
             for (VkPipeline p : pipelines) {
                 if (p) DestroyPipeline(device, p, nullptr);
             }
@@ -357,6 +389,41 @@ struct VulkanGpu::Impl {
         const std::array<VkVertexInputAttributeDescription, 2> attrs = {
             VkVertexInputAttributeDescription{0, 0, VK_FORMAT_R32G32_SFLOAT, 0},
             VkVertexInputAttributeDescription{1, 0, VK_FORMAT_R8G8B8A8_UNORM, 8}};
+        for (std::size_t i = 0; i < 2; ++i) pipelines[i] = createPipeline(vs, fs[i], binding, attrs, layout);
+        DestroyShaderModule(device, vs, nullptr);
+        for (VkShaderModule m : fs) DestroyShaderModule(device, m, nullptr);
+
+        // Pixel shaders: 4 sampled images (set 0), 16 words of push constants.
+        std::array<VkDescriptorSetLayoutBinding, kTextureSlots> bindings{};
+        for (uint32_t k = 0; k < kTextureSlots; ++k) {
+            bindings[k] = {k, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        }
+        auto dli = vk<VkDescriptorSetLayoutCreateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO);
+        dli.bindingCount = static_cast<uint32_t>(bindings.size());
+        dli.pBindings = bindings.data();
+        check(CreateDescriptorSetLayout(device, &dli, nullptr, &textureLayout), "vkCreateDescriptorSetLayout");
+        const VkPushConstantRange range{VK_SHADER_STAGE_FRAGMENT_BIT, 0, 64};
+        auto ppl = vk<VkPipelineLayoutCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
+        ppl.setLayoutCount = 1;
+        ppl.pSetLayouts = &textureLayout;
+        ppl.pushConstantRangeCount = 1;
+        ppl.pPushConstantRanges = &range;
+        check(CreatePipelineLayout(device, &ppl, nullptr, &programLayout), "vkCreatePipelineLayout (shaders)");
+        const VkDescriptorPoolSize poolSize{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, kDescriptorSets * kTextureSlots};
+        auto dpi = vk<VkDescriptorPoolCreateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO);
+        dpi.maxSets = kDescriptorSets;
+        dpi.poolSizeCount = 1;
+        dpi.pPoolSizes = &poolSize;
+        check(CreateDescriptorPool(device, &dpi, nullptr, &descriptorPool), "vkCreateDescriptorPool");
+        programVertex = shader(kProgramVertSpv, sizeof(kProgramVertSpv));
+        growArena(4 << 20);
+        createDummy();
+    }
+
+    static constexpr uint32_t kDescriptorSets = 256;  // per batch (the pool is reset by flush)
+
+    VkPipeline createPipeline(VkShaderModule vs, VkShaderModule fs, const VkVertexInputBindingDescription& binding,
+                              std::span<const VkVertexInputAttributeDescription> attrs, VkPipelineLayout pipelineLayout) {
         auto vi = vk<VkPipelineVertexInputStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO);
         vi.vertexBindingDescriptionCount = 1;
         vi.pVertexBindingDescriptions = &binding;
@@ -384,33 +451,69 @@ struct VulkanGpu::Impl {
         auto ds = vk<VkPipelineDynamicStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO);
         ds.dynamicStateCount = static_cast<uint32_t>(dyn.size());
         ds.pDynamicStates = dyn.data();
-        for (std::size_t i = 0; i < 2; ++i) {
-            std::array<VkPipelineShaderStageCreateInfo, 2> stages{};
-            stages[0] = vk<VkPipelineShaderStageCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO);
-            stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-            stages[0].module = vs;
-            stages[0].pName = "main";
-            stages[1] = vk<VkPipelineShaderStageCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO);
-            stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-            stages[1].module = fs[i];
-            stages[1].pName = "main";
-            auto gp = vk<VkGraphicsPipelineCreateInfo>(VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO);
-            gp.stageCount = static_cast<uint32_t>(stages.size());
-            gp.pStages = stages.data();
-            gp.pVertexInputState = &vi;
-            gp.pInputAssemblyState = &ia;
-            gp.pViewportState = &vp;
-            gp.pRasterizationState = &rs;
-            gp.pMultisampleState = &ms;
-            gp.pColorBlendState = &cb;
-            gp.pDynamicState = &ds;
-            gp.layout = layout;
-            gp.renderPass = renderPass;
-            check(CreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &gp, nullptr, &pipelines[i]), "vkCreateGraphicsPipelines");
-        }
-        DestroyShaderModule(device, vs, nullptr);
-        for (VkShaderModule m : fs) DestroyShaderModule(device, m, nullptr);
-        growArena(4 << 20);
+        std::array<VkPipelineShaderStageCreateInfo, 2> stages{};
+        stages[0] = vk<VkPipelineShaderStageCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO);
+        stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+        stages[0].module = vs;
+        stages[0].pName = "main";
+        stages[1] = vk<VkPipelineShaderStageCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO);
+        stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        stages[1].module = fs;
+        stages[1].pName = "main";
+        auto gp = vk<VkGraphicsPipelineCreateInfo>(VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO);
+        gp.stageCount = static_cast<uint32_t>(stages.size());
+        gp.pStages = stages.data();
+        gp.pVertexInputState = &vi;
+        gp.pInputAssemblyState = &ia;
+        gp.pViewportState = &vp;
+        gp.pRasterizationState = &rs;
+        gp.pMultisampleState = &ms;
+        gp.pColorBlendState = &cb;
+        gp.pDynamicState = &ds;
+        gp.layout = pipelineLayout;
+        gp.renderPass = renderPass;
+        VkPipeline pipeline = VK_NULL_HANDLE;
+        check(CreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &gp, nullptr, &pipeline), "vkCreateGraphicsPipelines");
+        return pipeline;
+    }
+
+    void createDummy() {
+        auto ii = vk<VkImageCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO);
+        ii.imageType = VK_IMAGE_TYPE_2D;
+        ii.format = kFormat;
+        ii.extent = {1, 1, 1};
+        ii.mipLevels = 1;
+        ii.arrayLayers = 1;
+        ii.samples = VK_SAMPLE_COUNT_1_BIT;
+        ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+        ii.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        check(CreateImage(device, &ii, nullptr, &dummy.image), "vkCreateImage (vide)");
+        VkMemoryRequirements req{};
+        GetImageMemoryRequirements(device, dummy.image, &req);
+        auto mai = vk<VkMemoryAllocateInfo>(VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
+        mai.allocationSize = req.size;
+        mai.memoryTypeIndex = memoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        check(AllocateMemory(device, &mai, nullptr, &dummy.memory), "vkAllocateMemory (vide)");
+        check(BindImageMemory(device, dummy.image, dummy.memory, 0), "vkBindImageMemory (vide)");
+        auto vi = vk<VkImageViewCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO);
+        vi.image = dummy.image;
+        vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        vi.format = kFormat;
+        vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        check(CreateImageView(device, &vi, nullptr, &dummy.view), "vkCreateImageView (vide)");
+        barrier();
+        auto ib = vk<VkImageMemoryBarrier>(VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER);
+        ib.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        ib.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        ib.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        ib.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        ib.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        ib.image = dummy.image;
+        ib.subresourceRange = vi.subresourceRange;
+        CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &ib);
+        const VkClearColorValue zero{};
+        CmdClearColorImage(cmd, dummy.image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &vi.subresourceRange);
+        flush();
     }
 
     void growArena(VkDeviceSize need) {
@@ -481,6 +584,7 @@ struct VulkanGpu::Impl {
         check(WaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
         check(ResetFences(device, 1, &fence), "vkResetFences");
         check(ResetCommandBuffer(cmd, 0), "vkResetCommandBuffer");
+        check(ResetDescriptorPool(device, descriptorPool, 0), "vkResetDescriptorPool");
         arenaUsed = 0;
     }
 
@@ -521,7 +625,8 @@ void VulkanGpu::createSurface(unsigned id, uint32_t width, uint32_t height) {
     ii.arrayLayers = 1;
     ii.samples = VK_SAMPLE_COUNT_1_BIT;
     ii.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ii.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    ii.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+               VK_IMAGE_USAGE_SAMPLED_BIT;  // also a texture of the pixel shaders (v0.9)
     ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     check(v.CreateImage(v.device, &ii, nullptr, &s.image), "vkCreateImage");
     VkMemoryRequirements req{};
@@ -643,6 +748,89 @@ void VulkanGpu::draw(unsigned id, std::span<const Vertex> vertices, Shading shad
     v.CmdDraw(v.cmd, static_cast<uint32_t>(vertices.size()), 1, 0, 0);
     v.CmdEndRenderPass(v.cmd);
 }
+
+void VulkanGpu::loadProgram(unsigned id, const ShaderProgram& program) {
+    Impl& v = *impl_;
+    if (v.programs[id] && v.programHash[id] == program.hash) return;  // same code: keep the pipeline
+    v.flush();  // the previous pipeline may still be used by the batch
+    if (v.programs[id]) v.DestroyPipeline(v.device, v.programs[id], nullptr);
+    v.programs[id] = VK_NULL_HANDLE;
+    const auto t0 = std::chrono::steady_clock::now();
+    const std::vector<uint32_t> spirv = translateToSpirv(program);
+    const VkShaderModule fs = v.shader(spirv.data(), spirv.size() * 4);
+    const VkVertexInputBindingDescription binding{0, 16, VK_VERTEX_INPUT_RATE_VERTEX};
+    const std::array<VkVertexInputAttributeDescription, 3> attrs = {
+        VkVertexInputAttributeDescription{0, 0, VK_FORMAT_R32G32_SFLOAT, 0},
+        VkVertexInputAttributeDescription{1, 0, VK_FORMAT_R32_UINT, 8},
+        VkVertexInputAttributeDescription{2, 0, VK_FORMAT_R32_UINT, 12}};
+    try {
+        v.programs[id] = v.createPipeline(v.programVertex, fs, binding, attrs, v.programLayout);
+    } catch (...) {
+        v.DestroyShaderModule(v.device, fs, nullptr);
+        throw;
+    }
+    v.DestroyShaderModule(v.device, fs, nullptr);
+    v.programHash[id] = program.hash;
+    v.translateSeconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+}
+
+void VulkanGpu::drawProgram(const ProgramDraw& d, std::span<const Vertex> vertices) {
+    Impl& v = *impl_;
+    struct HostVertex {
+        float x, y;
+        uint32_t rgba, triangle;
+    };
+    static_assert(sizeof(HostVertex) == 16);
+    const VkDeviceSize at = v.reserve(vertices.size() * sizeof(HostVertex));
+    auto* out = reinterpret_cast<HostVertex*>(v.arenaData + at);
+    for (std::size_t i = 0; i < vertices.size(); ++i) {
+        out[i] = {static_cast<float>(vertices[i].x) / 16.0F, static_cast<float>(vertices[i].y) / 16.0F, vertices[i].rgba,
+                  static_cast<uint32_t>(i / 3)};
+    }
+    // Textures of this draw.
+    auto dai = vk<VkDescriptorSetAllocateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO);
+    dai.descriptorPool = v.descriptorPool;
+    dai.descriptorSetCount = 1;
+    dai.pSetLayouts = &v.textureLayout;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    if (v.AllocateDescriptorSets(v.device, &dai, &set) != VK_SUCCESS) {
+        v.flush();  // pool exhausted by this batch: execute it, the pool is then reset
+        check(v.AllocateDescriptorSets(v.device, &dai, &set), "vkAllocateDescriptorSets");
+    }
+    std::array<VkDescriptorImageInfo, kTextureSlots> images{};
+    std::array<uint32_t, 16> push{};
+    for (std::size_t k = 0; k < 8; ++k) push[k] = d.constants[k];
+    for (unsigned k = 0; k < kTextureSlots; ++k) {
+        const bool bound = d.textures[k] != kNoTexture;
+        const Impl::Surface* t = bound ? &v.surfaces[d.textures[k]] : nullptr;
+        images[k] = {VK_NULL_HANDLE, bound ? t->view : v.dummy.view, VK_IMAGE_LAYOUT_GENERAL};
+        push[8 + 2 * k] = bound ? t->width : 0;
+        push[9 + 2 * k] = bound ? t->height : 0;
+    }
+    auto write = vk<VkWriteDescriptorSet>(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET);
+    write.dstSet = set;
+    write.dstBinding = 0;
+    write.descriptorCount = kTextureSlots;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    write.pImageInfo = images.data();
+    v.UpdateDescriptorSets(v.device, 1, &write, 0, nullptr);
+
+    const Impl::Surface& s = v.surfaces[d.surface];
+    v.barrier();
+    v.beginPass(s);
+    v.CmdBindPipeline(v.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v.programs[d.program]);
+    v.CmdBindDescriptorSets(v.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v.programLayout, 0, 1, &set, 0, nullptr);
+    v.CmdPushConstants(v.cmd, v.programLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), push.data());
+    const VkViewport viewport{-2048.0F, -2048.0F, 4096.0F, 4096.0F, 0.0F, 1.0F};
+    v.CmdSetViewport(v.cmd, 0, 1, &viewport);
+    const VkRect2D scissor{{0, 0}, {s.width, s.height}};
+    v.CmdSetScissor(v.cmd, 0, 1, &scissor);
+    v.CmdBindVertexBuffers(v.cmd, 0, 1, &v.arena, &at);
+    v.CmdDraw(v.cmd, static_cast<uint32_t>(vertices.size()), 1, 0, 0);
+    v.CmdEndRenderPass(v.cmd);
+}
+
+double VulkanGpu::translationSeconds() const { return impl_->translateSeconds; }
 
 void VulkanGpu::finish() { impl_->flush(); }
 

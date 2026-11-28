@@ -1,4 +1,4 @@
-# Architecture de PS5 Virtual (v0.8.0)
+# Architecture de PS5 Virtual (v0.9.0)
 
 ## 1. Analyse de l'environnement (étape 1)
 
@@ -94,6 +94,12 @@ l'exécute sur `gpu/SoftwareGpu` (référence logicielle exacte, en entiers) et/
 fenêtre, chargeur ouvert à l'exécution) ; en mode compare, toutes les surfaces sont comparées pixel à pixel
 après chaque soumission. La couche système x86-64 lui transmet l'appel 16 ; la page Analyse x86-64 affiche
 les surfaces ; `gpu/Png` les exporte.
+
+Shaders de pixels (v0.9, [gpu-shaders.md](gpu-shaders.md)) : `gpu/ShaderIsa.h` définit le jeu d'instructions
+PVS inventé ; `gpu/ShaderProgram.cpp` valide et déroule un programme et l'interprète (référence, utilisée par
+`SoftwareGpu::drawProgram`) ; `gpu/SpirvShader.cpp` le traduit en mots SPIR-V que `VulkanGpu` transforme en
+pipeline (images échantillonnées, *push constants*). `PRESENT` remet une surface au présentateur choisi par
+l'appelant : vue « Écran » de l'interface, ou fichiers PNG pour `ps5v-cli --gpu-frames`.
 
 ### Temps et événements (`emulator/scheduler`, `system/Machine`)
 L'horloge de référence est le compteur de cycles invité. `Machine::run(n)` exécute le CPU jusqu'au

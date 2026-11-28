@@ -17,6 +17,11 @@
 //   0x04 UPLOAD         id, x, y, w, h, addr_lo, addr_hi, stride   guest memory -> surface
 //   0x05 DOWNLOAD       id, x, y, w, h, addr_lo, addr_hi, stride   surface -> guest memory
 //   0x06 DRAW           id, shading, count, addr_lo, addr_hi       count / 3 triangles
+//   0x07 LOAD_PROGRAM   id, then the program's words (2 per instruction)   pixel shader, ShaderIsa.h (v0.9)
+//   0x08 DRAW_PROGRAM   id, program, tex0..tex3, c0..c7, count, addr_lo, addr_hi
+//                       triangles shaded by a loaded program; texN = surface bound to slot N
+//                       or 0xFFFFFFFF (none); c0..c7 = constants r10..r17 (v0.9)
+//   0x09 PRESENT        id   shows the surface (window of the emulator, --gpu-frames) (v0.9)
 // Pixels and colours are 4 bytes R, G, B, A (word 0xAABBGGRR). A vertex is
 // 12 bytes: x, y (signed 28.4 fixed point pixels, y downwards, within
 // [-2048, 2048)) and its colour. Shading 0 = flat (colour of the first vertex
@@ -27,6 +32,7 @@
 // Commands execute in order; the first invalid packet stops the submission
 // with an explicit error (the packets before it have executed).
 
+#include <array>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -36,7 +42,7 @@ namespace ps5v::gpu {
 
 namespace op {
 inline constexpr uint8_t Nop = 0x00, CreateSurface = 0x01, Clear = 0x02, Copy = 0x03, Upload = 0x04,
-                         Download = 0x05, Draw = 0x06;
+                         Download = 0x05, Draw = 0x06, LoadProgram = 0x07, DrawProgram = 0x08, Present = 0x09;
 }
 
 inline constexpr unsigned kMaxSurfaces = 16;              // ids 0..15
@@ -59,6 +65,16 @@ static_assert(sizeof(Vertex) == 12);
 
 enum class Shading : uint8_t { Flat = 0, Smooth = 1 };
 
+struct ShaderProgram;
+
+// A triangle list drawn with a pixel shader (v0.9, ShaderIsa.h).
+struct ProgramDraw {
+    unsigned surface = 0;
+    unsigned program = 0;
+    std::array<uint32_t, 4> textures{};   // surface bound to each slot, or kNoTexture (0xFFFFFFFF)
+    std::array<uint32_t, 8> constants{};  // r10..r17
+};
+
 inline constexpr uint32_t header(uint8_t opcode, uint32_t payloadWords) {
     return (uint32_t{opcode} << 24) | (payloadWords & 0xFFFFFF);
 }
@@ -77,6 +93,8 @@ public:
     virtual void upload(unsigned id, const Rect& r, std::span<const uint8_t> pixels) = 0;  // w*h*4 bytes
     virtual void download(unsigned id, const Rect& r, std::span<uint8_t> out) = 0;         // waits
     virtual void draw(unsigned id, std::span<const Vertex> vertices, Shading shading) = 0;
+    virtual void loadProgram(unsigned id, const ShaderProgram& program) = 0;  // validated, unrolled
+    virtual void drawProgram(const ProgramDraw& draw, std::span<const Vertex> vertices) = 0;
     virtual void finish() = 0;  // everything recorded has executed
     [[nodiscard]] virtual std::vector<uint8_t> image(unsigned id) = 0;  // whole surface, rows packed
 };

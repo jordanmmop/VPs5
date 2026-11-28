@@ -32,6 +32,7 @@ qui suivent) puis ses mots.
 | `0x04` | UPLOAD | id, x, y, l, h, adresse (2 mots), pas | mémoire invitée → surface |
 | `0x05` | DOWNLOAD | id, x, y, l, h, adresse (2 mots), pas | surface → mémoire invitée |
 | `0x06` | DRAW | id, couleur (0 aplat, 1 interpolée), nombre, adresse (2 mots) | nombre / 3 triangles |
+| `0x07`–`0x09` | LOAD_PROGRAM, DRAW_PROGRAM, PRESENT | voir [gpu-shaders.md](gpu-shaders.md) | shaders de pixels, textures, présentation (v0.9) |
 
 - Pixel et couleur : 4 octets R, G, B, A. Pas de mélange : les pixels sont remplacés.
 - Sommet (12 octets) : x, y en **virgule fixe 28.4** (1/16 de pixel, y vers le bas), dans [-2048, 2048)
@@ -101,9 +102,8 @@ son coût par triangle domine.
 
 ## 6. Limites
 
-- Pas de shaders programmables, de textures, de mélange (blending), de profondeur, d'antialiasing ni
-  d'affichage direct des surfaces dans la fenêtre de l'émulateur (la page Analyse x86-64 les montre après
-  l'exécution ; `--gpu-dump` les enregistre).
+- Pas de mélange (blending), de profondeur ni d'antialiasing. Shaders de pixels, textures et présentation :
+  ajoutés en v0.9 ([gpu-shaders.md](gpu-shaders.md)).
 - Soumission synchrone, sans file ni barrière ; une seule file Vulkan ; barrière mémoire complète entre
   deux commandes (simple et sûr, pas optimisé).
 - Exécution native (`--native`) : l'appel 16 n'y est pas pris en charge (le programme `gpu` utilise aussi

@@ -5,7 +5,10 @@ and calls.c), computed here independently of the emulator and of the host CPU.
 The programs are written so that every floating-point operation is exact
 (small integers, multiples of 0.25, truncated quotients far from integers),
 so integer arithmetic in Python gives the exact expected output.
-Usage: scripts/x86-test-outputs.py [vector|calls]  (both by default)
+v0.8 adds gpu.c (graphics commands, own rasterizer) and v0.9 shaders.c
+(pixel shaders: own interpreter of the integer part of the PVS instruction
+set, written from docs/gpu-shaders.md, not from the C++ code).
+Usage: scripts/x86-test-outputs.py [vector|calls|gpu|shaders]  (all by default)
 """
 import sys
 
@@ -290,7 +293,163 @@ def gpu():
     return out
 
 
+# --- shaders (v0.9): integer part of the PVS instruction set (docs/gpu-shaders.md) ---
+def s32(v):
+    return v - (1 << 32) if v & 0x80000000 else v
+
+
+PVS_BINARY = {
+    0x10: lambda a, b: (a + b) & M32,
+    0x11: lambda a, b: (a - b) & M32,
+    0x12: lambda a, b: (a * b) & M32,
+    0x13: lambda a, b: a & b,
+    0x14: lambda a, b: a | b,
+    0x15: lambda a, b: a ^ b,
+    0x16: lambda a, b: (a << (b & 31)) & M32,
+    0x17: lambda a, b: a >> (b & 31),
+    0x18: lambda a, b: (s32(a) >> (b & 31)) & M32,
+    0x19: lambda a, b: a if s32(a) <= s32(b) else b,
+    0x1A: lambda a, b: b if s32(a) < s32(b) else a,
+    0x1B: lambda a, b: a // b if b else 0,
+    0x1C: lambda a, b: a % b if b else 0,
+    0x1D: lambda a, b: int(s32(a) < s32(b)),
+    0x1E: lambda a, b: int(a < b),
+    0x1F: lambda a, b: int(a == b),
+}
+
+
+def pvs_unroll(code):
+    """[(op, d, a, b, imm)] with REP n ... ENDREP expanded."""
+    out, body, count = [], None, 0
+    for ins in code:
+        op = ins[0]
+        if op == 0x60:
+            body, count = [], ins[4]
+        elif op == 0x61:
+            out += body * count
+            body = None
+        elif body is not None:
+            body.append(ins)
+        else:
+            out.append(ins)
+    return out
+
+
+def pvs_run(code, x, y, tri, flat, consts, tex):
+    """One pixel: returns the colour, or None if discarded."""
+    r = [0] * 32
+    r[0], r[1], r[2], r[3] = x, y, tri, flat
+    r[10:18] = consts
+    colour, discarded = flat, False
+    for op, d, a, b, imm in code:
+        bv = imm if b == 0xFF else r[b]
+        if op == 0x01:
+            r[d] = imm
+        elif op == 0x02:
+            r[d] = r[a]
+        elif op in PVS_BINARY:
+            r[d] = PVS_BINARY[op](r[a], bv)
+        elif op == 0x20:
+            r[d] = r[b] if r[a] else r[imm]
+        elif op == 0x40:
+            r[d] = tex(imm, r[a], r[b])
+        elif op == 0x50:
+            colour = r[a]
+        elif op == 0x52:
+            discarded = discarded or r[a] != 0
+        elif op != 0x00:
+            raise ValueError(f"opcode 0x{op:02X} hors de la partie entiere")
+    return None if discarded else colour
+
+
+def draw_program(dst, code, textures, consts, verts):
+    code = pvs_unroll(code)
+    def tex(slot, x, y):
+        t = textures[slot]
+        return 0 if t is None else t.px[(y % t.h) * t.w + x % t.w]
+    for t in range(0, len(verts), 3):
+        a = verts[t]
+        for x, y in rasterize(verts[t], verts[t + 1], verts[t + 2], dst.w, dst.h):
+            c = pvs_run(code, x, y, t // 3, a[2], consts, tex)
+            if c is not None:
+                dst.px[y * dst.w + x] = c
+
+
+def shaders():
+    out = ""
+    st = [0x5EED5EED12345678]
+    def nxt():
+        st[0] = (st[0] * 6364136223846793005 + 1442695040888963407) & M64
+        return st[0] >> 33
+    def cover(w, h, a, b, extra, full):
+        v = []
+        if full:
+            v = [(0, 0, a), (w * 16, 0, a), (0, h * 16, a), (w * 16, 0, b), (w * 16, h * 16, b), (0, h * 16, b)]
+        for _ in range(extra):
+            c = (nxt() | 0xFF000000) & M32
+            for _ in range(3):
+                x = nxt() % ((w + 20) * 16) - 160
+                y = nxt() % ((h + 20) * 16) - 160
+                v.append((x, y, c))
+        return v
+    IMM = 0xFF
+    k1 = [37, 91, 0x00F0F0F0, 0, 0, 0, 0, 0]
+
+    # 1. integer pattern
+    s0 = Surface(128, 96)
+    p1 = [(0x12, 20, 0, 10, 0), (0x12, 21, 1, 11, 0), (0x15, 22, 20, 21, 0), (0x17, 22, 22, IMM, 3),
+          (0x13, 22, 22, 12, 0), (0x16, 23, 2, IMM, 20), (0x15, 22, 22, 23, 0), (0x15, 22, 22, 3, 0), (0x50, 0, 22, 0, 0)]
+    draw_program(s0, p1, [None] * 4, k1, cover(128, 96, 0xFF102030, 0xFF405060, 10, True))
+    out += f"soumission 1 : 0\nmotif entier (128x96) : {fnv(s0.bytes())}\n"
+
+    # 2. textures, wrapping
+    s1 = Surface(13, 7)
+    s1.px = [nxt() & M32 for _ in range(13 * 7)]
+    s2 = Surface(160, 120)
+    s2.clear(0, 0, 160, 120, 0xFF000000)
+    p2 = [(0x12, 20, 0, IMM, 3), (0x10, 20, 20, 10, 0), (0x15, 21, 1, 0, 0), (0x16, 21, 21, IMM, 1), (0x40, 22, 20, 21, 0),
+          (0x40, 23, 1, 0, 1), (0x1E, 24, 0, 1, 0), (0x20, 25, 24, 22, 23), (0x50, 0, 25, 0, 0)]
+    draw_program(s2, p2, [s1, s0, None, None], [0xFFFFFFF0, 0, 0, 0, 0, 0, 0, 0], cover(160, 120, 0, 0, 0, True))
+    out += f"soumission 2 : 0\ntextures (160x120) : {fnv(s2.bytes())}\n"
+
+    # 3. discard
+    p3 = [(0x15, 20, 0, 1, 0), (0x13, 20, 20, IMM, 4), (0x52, 0, 20, 0, 0), (0x13, 21, 3, IMM, 0x00FFFFFF),
+          (0x14, 21, 21, IMM, 0x80000000), (0x50, 0, 21, 0, 0)]
+    draw_program(s2, p3, [None] * 4, k1, cover(160, 120, 0, 0, 12, False))
+    out += f"soumission 3 : 0\ndiscard (160x120) : {fnv(s2.bytes())}\n"
+
+    # 4. fixed-point Mandelbrot
+    pal = Surface(16, 1)
+    pal.px = [0xFF000000 | (i * 16) | ((255 - i * 16) << 8) | ((i * 37 & 255) << 16) for i in range(16)]
+    s3 = Surface(96, 64)
+    body = [(0x12, 24, 20, 20, 0), (0x18, 24, 24, IMM, 12), (0x12, 25, 21, 21, 0), (0x18, 25, 25, IMM, 12),
+            (0x12, 26, 20, 21, 0), (0x18, 26, 26, IMM, 11), (0x10, 21, 26, 30, 0), (0x11, 20, 24, 25, 0),
+            (0x10, 20, 20, 29, 0), (0x10, 27, 24, 25, 0), (0x1D, 28, 14, 27, 0), (0x14, 23, 23, 28, 0),
+            (0x15, 28, 23, IMM, 1), (0x10, 22, 22, 28, 0)]
+    p4 = [(0x12, 29, 0, 10, 0), (0x10, 29, 29, 11, 0), (0x12, 30, 1, 12, 0), (0x10, 30, 30, 13, 0),
+          (0x60, 0, 0, 0, 20)] + body + [(0x61, 0, 0, 0, 0), (0x40, 24, 22, 31, 0), (0x50, 0, 24, 0, 0)]
+    k4 = [128, (-9011) & M32, 128, (-4096) & M32, 4 << 12, 0, 0, 0]
+    draw_program(s3, p4, [pal, None, None, None], k4, cover(96, 64, 0, 0, 0, True))
+    out += f"soumission 4 : 0\nmandelbrot (96x64, 20 iterations) : {fnv(s3.bytes())}\n"
+
+    # 5. float program: not read back
+    out += "soumission 5 (flottant, non relu) : 0\nsoumission 6 : 0\n"
+
+    # 6. animation, 48 frames
+    s5 = Surface(64, 48)
+    p6 = [(0x10, 20, 0, 10, 0), (0x16, 21, 10, IMM, 1), (0x11, 21, 1, 21, 0), (0x15, 22, 20, 21, 0),
+          (0x17, 22, 22, IMM, 2), (0x10, 22, 22, 2, 0), (0x40, 23, 22, 31, 0), (0x50, 0, 23, 0, 0)]
+    frames = bytearray()
+    for f in range(48):
+        draw_program(s5, p6, [pal, None, None, None], [f, 0, 0, 0, 0, 0, 0, 0], cover(64, 48, 0, 0, 0, True))
+        frames += s5.bytes()
+    out += f"images presentees : 48\nanimation (48 images 64x48) : {fnv(frames)}\n"
+    out += ("programme non charge : -22\ntexture = destination : -22\nprogramme invalide : -22\n"
+            "presentation sans surface : -22\n")
+    return out
+
+
 if __name__ == "__main__":
-    which = sys.argv[1:] or ["vector", "calls", "gpu"]
+    which = sys.argv[1:] or ["vector", "calls", "gpu", "shaders"]
     for name in which:
-        sys.stdout.write({"vector": vector, "calls": calls, "gpu": gpu}[name]())
+        sys.stdout.write({"vector": vector, "calls": calls, "gpu": gpu, "shaders": shaders}[name]())

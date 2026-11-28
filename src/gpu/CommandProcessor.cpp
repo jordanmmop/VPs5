@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstring>
 #include <format>
+#include <thread>
 
 #include "gpu/SoftwareGpu.h"
 #include "gpu/VulkanGpu.h"
@@ -126,7 +127,7 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                     return fail(kErrNoMemory, std::format("memoire des surfaces epuisee ({} octets au plus)", kMaxSurfaceBytes));
                 }
                 onBackends([&](Backend& b) { b.createSurface(id, width, height); });
-                surfaces_[id] = {true, false, width, height};
+                surfaces_[id] = {true, false, width, height, false};
                 surfaceBytes_ += size;
                 break;
             }
@@ -148,6 +149,7 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                 if (overlap) return fail(kErrInvalid, std::format("{} : source et destination se chevauchent dans la surface {}", name, src));
                 onBackends([&](Backend& b) { b.copy(src, r, dst, d.x, d.y); });
                 surfaces_[dst].smooth = surfaces_[dst].smooth || surfaces_[src].smooth;
+                surfaces_[dst].floats = surfaces_[dst].floats || surfaces_[src].floats;
                 break;
             }
             case op::Upload:
@@ -169,7 +171,10 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                     }
                     onBackends([&](Backend& b) { b.upload(p[0], r, pixels); });
                     report_.uploadedBytes += pixels.size();
-                    surfaces_[p[0]].smooth = surfaces_[p[0]].smooth && !(r.w == surfaces_[p[0]].width && r.h == surfaces_[p[0]].height);
+                    if (r.w == surfaces_[p[0]].width && r.h == surfaces_[p[0]].height) {  // whole surface replaced
+                        surfaces_[p[0]].smooth = false;
+                        surfaces_[p[0]].floats = false;
+                    }
                 } else {
                     // The guest receives the reference image (or Vulkan's when it is alone);
                     // in compare mode Vulkan's is read back too and checked at the next comparison.
@@ -213,14 +218,112 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                 report_.triangles += count / 3;
                 break;
             }
+            case op::LoadProgram: {
+                if (n < 1) return fail(kErrInvalid, std::format("{} : numero de programme manquant", name));
+                const uint32_t id = p[0];
+                if (id >= kMaxPrograms) return fail(kErrInvalid, std::format("{} : programme {} hors limites (0 a {})", name, id, kMaxPrograms - 1));
+                ShaderProgram program;
+                if (std::string why = buildShaderProgram(std::span<const uint32_t>(p + 1, n - 1), program); !why.empty()) {
+                    return fail(kErrInvalid, std::format("{} {} refuse : {}", name, id, why));
+                }
+                onBackends([&](Backend& b) { b.loadProgram(id, program); });
+                programs_[id] = std::move(program);
+                programLoaded_[id] = true;
+                ++report_.programsLoaded;
+                break;
+            }
+            case op::DrawProgram: {
+                if (!expect(17)) return fail(kErrInvalid, std::format("{} : 17 mots attendus, {} recus", name, n));
+                ProgramDraw d;
+                d.surface = p[0];
+                d.program = p[1];
+                for (unsigned k = 0; k < kTextureSlots; ++k) d.textures[k] = p[2 + k];
+                for (unsigned k = 0; k < 8; ++k) d.constants[k] = p[6 + k];
+                const uint32_t count = p[14];
+                if (!surfaceOk(d.surface)) return fail(kErrInvalid, std::format("{} : surface {} inexistante", name, d.surface));
+                if (d.program >= kMaxPrograms || !programLoaded_[d.program]) {
+                    return fail(kErrInvalid, std::format("{} : programme {} non charge", name, d.program));
+                }
+                bool texturesInexact = false;
+                for (unsigned k = 0; k < kTextureSlots; ++k) {
+                    const uint32_t t = d.textures[k];
+                    if (t == kNoTexture) continue;
+                    if (!surfaceOk(t)) return fail(kErrInvalid, std::format("{} : texture {} : surface {} inexistante", name, k, t));
+                    if (t == d.surface) {
+                        return fail(kErrInvalid, std::format("{} : la surface {} serait lue (texture {}) et dessinee a la fois", name, t, k));
+                    }
+                    if (programs_[d.program].textureMask & (1U << k)) {
+                        texturesInexact = texturesInexact || surfaces_[t].smooth || surfaces_[t].floats;
+                    }
+                }
+                if (count == 0 || count % 3 != 0 || count > kMaxDrawVertices) {
+                    return fail(kErrInvalid, std::format("{} : {} sommets (multiple de 3, de 3 a {})", name, count, kMaxDrawVertices));
+                }
+                std::vector<Vertex> v(count);
+                if (!guest.read(address(p[15], p[16]), std::span<uint8_t>(reinterpret_cast<uint8_t*>(v.data()), v.size() * sizeof(Vertex)))) {
+                    return fail(kErrFault, std::format("{} : sommets illisibles a 0x{:X}", name, address(p[15], p[16])));
+                }
+                for (std::size_t i = 0; i < v.size(); ++i) {
+                    if (v[i].x < -kCoordinateLimit || v[i].x >= kCoordinateLimit || v[i].y < -kCoordinateLimit ||
+                        v[i].y >= kCoordinateLimit) {
+                        return fail(kErrInvalid, std::format("{} : sommet {} ({}/16, {}/16) hors de [-2048, 2048) pixels", name, i,
+                                                             v[i].x, v[i].y));
+                    }
+                }
+                onBackends([&](Backend& b) { b.drawProgram(d, v); });
+                // Float results (and anything sampled from an inexact surface) are compared with a measured tolerance.
+                surfaces_[d.surface].floats = surfaces_[d.surface].floats || programs_[d.program].usesFloat || texturesInexact;
+                ++report_.programDraws;
+                report_.shadedTriangles += count / 3;
+                break;
+            }
+            case op::Present: {
+                if (!expect(1)) return fail(kErrInvalid, std::format("{} : 1 mot attendu, {} recus", name, n));
+                if (!surfaceOk(p[0])) return fail(kErrInvalid, std::format("{} : surface {} inexistante", name, p[0]));
+                present(p[0]);
+                break;
+            }
             default:
-                return fail(kErrInvalid, std::format("opcode 0x{:02X} inconnu (format PVG : 0x00 a 0x06)", opcode));
+                return fail(kErrInvalid, std::format("opcode 0x{:02X} inconnu (format PVG : 0x00 a 0x09)", opcode));
         }
         ++report_.packets;
         at += 1 + n;
     }
     onBackends([](Backend& b) { b.finish(); });
     return 0;
+}
+
+void CommandProcessor::present(unsigned id) {
+    ++report_.frames;
+    if (pacing_ > 0) {
+        const auto due = lastPaced_ + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                          std::chrono::duration<double>(pacing_));
+        if (report_.frames > 1) std::this_thread::sleep_until(due);
+        lastPaced_ = std::chrono::steady_clock::now();
+    }
+    if (!presentHandler_) return;
+    const auto now = std::chrono::steady_clock::now();
+    if (!presentEveryFrame_ && report_.frames > 1 &&
+        std::chrono::duration<double>(now - lastPresent_).count() < presentInterval_) {
+        return;  // counted, not read back
+    }
+    lastPresent_ = now;
+    PresentedFrame f{report_.frames, id, surfaces_[id].width, surfaces_[id].height, {}};
+    Backend& b = reference_ ? *reference_ : static_cast<Backend&>(*vulkan_);
+    f.rgba = b.image(id);
+    presentHandler_(f);
+}
+
+void CommandProcessor::setPresentPacing(double seconds) {
+    std::lock_guard lock(mutex_);
+    pacing_ = seconds;
+}
+
+void CommandProcessor::setPresentHandler(PresentHandler handler, bool everyFrame, double minInterval) {
+    std::lock_guard lock(mutex_);
+    presentHandler_ = std::move(handler);
+    presentEveryFrame_ = everyFrame;
+    presentInterval_ = minInterval;
 }
 
 void CommandProcessor::compareAll() {
@@ -231,7 +334,7 @@ void CommandProcessor::compareAll() {
         const SurfaceState& s = surfaces_[id];
         if (!s.exists) continue;
         const std::vector<uint8_t> a = reference_->image(id), b = vulkan_->image(id);
-        SurfaceComparison c{id, s.width, s.height, 0, 0, s.smooth};
+        SurfaceComparison c{id, s.width, s.height, 0, 0, s.smooth, s.floats};
         for (std::size_t i = 0; i + 3 < a.size() && i + 3 < b.size(); i += 4) {
             unsigned d = 0;
             for (int k = 0; k < 4; ++k) d = std::max(d, static_cast<unsigned>(std::abs(int{a[i + static_cast<std::size_t>(k)]} - int{b[i + static_cast<std::size_t>(k)]})));
@@ -243,18 +346,21 @@ void CommandProcessor::compareAll() {
         if (a.size() != b.size()) c.differing = uint64_t{s.width} * s.height;
         report_.comparedPixels += uint64_t{s.width} * s.height;
         report_.differingPixels += c.differing;
-        if (!s.smooth) report_.differingPixelsExact += c.differing;
+        if (c.exact()) report_.differingPixelsExact += c.differing;
         report_.maxDifference = std::max(report_.maxDifference, c.maxDifference);
+        if (s.floats) report_.maxDifferenceFloat = std::max(report_.maxDifferenceFloat, c.maxDifference);
         report_.surfaces.push_back(c);
     }
 }
 
 GpuReport CommandProcessor::report() {
     std::lock_guard lock(mutex_);
+    if (vulkan_) report_.translationSeconds = vulkan_->translationSeconds();
     if (report_.surfaces.empty()) {
         for (unsigned id = 0; id < kMaxSurfaces; ++id) {
             if (surfaces_[id].exists) {
-                report_.surfaces.push_back({id, surfaces_[id].width, surfaces_[id].height, 0, 0, surfaces_[id].smooth});
+                report_.surfaces.push_back(
+                    {id, surfaces_[id].width, surfaces_[id].height, 0, 0, surfaces_[id].smooth, surfaces_[id].floats});
             }
         }
     }

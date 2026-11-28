@@ -1,4 +1,4 @@
-# Limitations actuelles (v0.8.0)
+# Limitations actuelles (v0.9.0)
 
 ## Ce que PS5 Virtual ne fait pas
 - **Aucun logiciel PS5 ne peut être exécuté.** Il n'y a ni chargeur d'exécutables PS5, ni système
@@ -14,9 +14,13 @@
 - La couche système (ABI de test v3 : mémoire, horloge, TLS, threads, futex, commandes graphiques) est une
   convention inventée pour le projet, sans signaux, fichiers ni réseau.
 - Le **processeur de commandes graphiques** (v0.8) exécute un format inventé pour le projet : surfaces RGBA8,
-  effacements, copies, transferts et triangles en aplat ou interpolés ; ni shaders, ni textures, ni mélange,
-  ni profondeur ; soumission synchrone. Images Vulkan comparées à la référence sur llvmpipe seulement. Voir
-  [gpu-commands.md](gpu-commands.md).
+  effacements, copies, transferts et triangles en aplat ou interpolés ; ni mélange, ni profondeur ; soumission
+  synchrone. Voir [gpu-commands.md](gpu-commands.md).
+- Les **shaders de pixels** (v0.9) utilisent un jeu d'instructions inventé, en ligne droite (pas de branches
+  dynamiques), sans shaders de sommets, sans filtrage ni mipmaps ; l'affichage montre l'image relue (pas de
+  chaîne d'échange Vulkan). Les flottants peuvent différer d'un GPU à l'autre (dénormaux, division, racine,
+  interpolation) : écart **mesuré**, pas garanti. Images comparées sur llvmpipe seulement. Voir
+  [gpu-shaders.md](gpu-shaders.md).
 - Le chargeur ELF64 accepte uniquement des exécutables x86-64 non chiffrés, liés statiquement ou PIE sans
   bibliothèque dynamique. Voir [elf-x86.md](elf-x86.md).
 - L'**exécution native** (référence et mesures) n'est **pas isolée** : réservée aux programmes de test.
@@ -30,8 +34,9 @@
 | Vérification | Résultat |
 |---|---|
 | Compilation Linux GCC 13.3 (Debug et Release, `-Wall -Wextra -Wconversion…`, 0 avertissement) | faite |
-| 211 tests CTest (unitaires, intégration, homebrew, CLI) sous Linux, Debug et Release | **tous réussis** |
+| 225 tests CTest (unitaires, intégration, homebrew, CLI) sous Linux, Debug, Release et interface | **tous réussis** (224 exécutés ; la mesure de débit des shaders est sautée sauf `PS5V_SHADER_BENCH=1`) |
 | Commandes graphiques : Vulkan (llvmpipe) contre référence logicielle, 400 scènes aléatoires (52,8 M pixels) et programme `gpu` | **identiques** en aplat ; écart ≤ 1 en interpolé ; GPU réels non testés |
+| Shaders : chaque instruction seule (bit à bit), 1 000 programmes entiers et 1 000 flottants « exacts » aléatoires, programme `shaders` (sortie recalculée en Python), `spirv-val` sur 1 001 modules | **identiques** (llvmpipe) ; flottants avec division, racine ou interpolation : écart mesuré (0,04 % des pixels) ; GPU réels non testés |
 | Recompilation dynamique contre interpréteur seul : 16 programmes × statique/PIE × 2 configurations (sortie, instructions, registres, empreinte mémoire) ; 385 formes traduites comparées au processeur hôte (1,96 M exécutions en campagne longue) ; `--jit-verify` sur les 32 binaires ; contre-épreuves (défauts injectés détectés) | **identiques** (Linux) ; repli sans mappage double également testé |
 | Threads x86-64 multi-cœurs : sorties exactes sur 1 à 8 cœurs, parallèle et séquentiel ; 300 exécutions parallèles ; contre-épreuve d'atomicité | **réussis** |
 | Interpréteur x86-64 : 8 programmes de test + benchmark, sorties exactes ; 333 formes d'instructions comparées au processeur hôte (6,66 M exécutions en campagne longue) | **identiques** |

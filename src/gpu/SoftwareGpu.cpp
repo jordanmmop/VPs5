@@ -14,6 +14,9 @@ std::string_view opcodeName(uint8_t opcode) {
         case op::Upload: return "UPLOAD";
         case op::Download: return "DOWNLOAD";
         case op::Draw: return "DRAW";
+        case op::LoadProgram: return "LOAD_PROGRAM";
+        case op::DrawProgram: return "DRAW_PROGRAM";
+        case op::Present: return "PRESENT";
         default: return "?";
     }
 }
@@ -83,5 +86,45 @@ void SoftwareGpu::draw(unsigned id, std::span<const Vertex> vertices, Shading sh
 }
 
 std::vector<uint8_t> SoftwareGpu::image(unsigned id) { return surfaces_[id].pixels; }
+
+void SoftwareGpu::loadProgram(unsigned id, const ShaderProgram& program) { programs_[id] = program; }
+
+void SoftwareGpu::drawProgram(const ProgramDraw& d, std::span<const Vertex> vertices) {
+    Surface& s = surfaces_[d.surface];
+    const ShaderProgram& program = programs_[d.program];
+    ShaderTextures textures;
+    for (unsigned k = 0; k < kTextureSlots; ++k) {
+        if (d.textures[k] == kNoTexture) continue;
+        textures.width[k] = surfaces_[d.textures[k]].width;
+        textures.height[k] = surfaces_[d.textures[k]].height;
+    }
+    textures.texel = [&](unsigned slot, uint32_t x, uint32_t y) {
+        const Surface& t = surfaces_[d.textures[slot]];
+        uint32_t v = 0;
+        std::memcpy(&v, t.pixels.data() + (std::size_t{y} * t.width + x) * 4, 4);
+        return v;
+    };
+    ShaderPixel in;
+    in.constants = d.constants;
+    for (std::size_t i = 0; i + 2 < vertices.size(); i += 3) {
+        const Vertex &a = vertices[i], &b = vertices[i + 1], &c = vertices[i + 2];
+        in.triangle = static_cast<uint32_t>(i / 3);
+        in.flat = a.rgba;
+        rasterize(a, b, c, s.width, s.height, [&](uint32_t x, uint32_t y, int64_t wa, int64_t wb, int64_t wc, int64_t area) {
+            in.x = x;
+            in.y = y;
+            if (program.usesFloat) {  // interpolated colour: exact mean, rounded once to float
+                for (unsigned k = 0; k < 4; ++k) {
+                    const double num = static_cast<double>(wa) * ((a.rgba >> (8 * k)) & 0xFF) +
+                                       static_cast<double>(wb) * ((b.rgba >> (8 * k)) & 0xFF) +
+                                       static_cast<double>(wc) * ((c.rgba >> (8 * k)) & 0xFF);
+                    in.smooth[k] = static_cast<float>(num / (static_cast<double>(area) * 255.0));
+                }
+            }
+            const ShaderResult r = runShader(program, in, textures);
+            if (!r.discarded) std::memcpy(s.pixels.data() + (std::size_t{y} * s.width + x) * 4, &r.colour, 4);
+        });
+    }
+}
 
 }  // namespace ps5v::gpu

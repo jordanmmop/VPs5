@@ -201,6 +201,9 @@ private:
     QSpinBox* cores_;
     QCheckBox* jit_;  // dynamic recompilation of basic blocks (v0.6)
     QComboBox* gpuMode_;  // graphics commands: reference, Vulkan, compare (v0.8)
+    QCheckBox* pacing_;   // PRESENT paced at 60 images/s (v0.9)
+    QLabel* screen_;      // last surface presented by the program (PRESENT), live (v0.9)
+    QLabel* screenInfo_;
     QPlainTextEdit* runOutput_;
     QWidget* surfaces_;   // surfaces drawn by the program's graphics commands
     QHBoxLayout* surfacesLayout_;

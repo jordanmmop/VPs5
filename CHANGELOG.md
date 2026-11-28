@@ -2,6 +2,50 @@
 
 Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable).
 
+## [0.9.0] — 2026-11-28 — shaders de pixels programmables expérimentaux
+
+### Ajouté
+- **Jeu d'instructions de shader PVS**, **inventé pour le projet** (ce n'est pas l'ISA du GPU de la PS5) :
+  32 registres de 32 bits, opérations entières et flottantes, lecture de textures (au plus proche, avec
+  répétition), DISCARD, sortie entière ou flottante, blocs `REP` déroulés ; validation avec refus explicite
+  (raison et numéro d'instruction). `src/gpu/ShaderIsa.h`, `ShaderProgram.cpp`.
+- **Interprète de référence** sur le processeur, qui définit la sémantique (cas limites spécifiés : division
+  par 0, décalages, NaN, bornes de conversion, arrondi pair de la sortie).
+- **Traduction en SPIR-V** écrite directement en mots SPIR-V 1.0 (aucun compilateur à l'exécution), opérations
+  flottantes sans fusion (`NoContraction`) ; un pipeline Vulkan par programme, textures en images échantillonnées,
+  constantes en *push constants*. `src/gpu/SpirvShader.cpp`.
+- **Paquets LOAD_PROGRAM, DRAW_PROGRAM, PRESENT** (0x07–0x09) : 16 programmes, 4 emplacements de texture
+  (n'importe quelle surface), 8 constantes ; refus explicites (programme non chargé ou invalide, texture
+  inexistante, surface lue et dessinée à la fois).
+- **Affichage** : vue « Écran » en direct dans la page Analyse x86-64 (image, surface, images par seconde ; case
+  « 60 images/s » qui rythme PRESENT) ; `ps5v-cli x86run --gpu-frames DIR` enregistre chaque image présentée ;
+  statistiques des shaders dans la sortie.
+- Mode `compare` : une surface reçoit l'étiquette **flottante** quand un programme flottant y dessine (ou par
+  copie / texture) ; ses écarts sont mesurés à part (`maxDifferenceFloat`), toute différence ailleurs est une
+  erreur.
+- Programme de test x86-64 **`shaders`** (statique et PIE) : motif entier, textures avec répétition, DISCARD,
+  ensemble de Mandelbrot en virgule fixe (REP), programme flottant, animation de 48 images présentées, refus ;
+  sortie recalculée indépendamment par `scripts/x86-test-outputs.py shaders` (interprète Python de la partie
+  entière). Tests unitaires `ShaderTest.cpp` ; aides de test communes `GpuTestSupport.h`. 225 tests au total
+  (dont une mesure de débit sautée sauf `PS5V_SHADER_BENCH=1`) ; `shaders` exécuté 90 fois (1, 2, 4 cœurs ;
+  référence, Vulkan, compare) : sortie toujours identique.
+
+### Mesuré (Vulkan = llvmpipe, Xeon 2,3 GHz, 4 threads)
+- Chaque instruction seule sur tous les pixels, opérandes ordinaires : **identique bit à bit** (57 programmes) ;
+  sur des motifs de 32 bits quelconques, les seules différences viennent des dénormaux.
+- 1 000 programmes entiers aléatoires et 1 000 programmes flottants sans division, racine ni couleur
+  interpolée : **identiques** (6,1 M pixels chacun) ; 1 001 modules validés par `spirv-val`.
+- Flottants avec division, racine et couleur interpolée : 2 553 pixels sur 6,1 M différents (0,04 %), écart max
+  182 ; causes établies : llvmpipe ramène les dénormaux à 0 (plus aucune différence quand on les ramène à 0
+  des deux côtés) et interpole à 375 ulp près, écart qu'une comparaison ou une lecture de texture peut amplifier.
+- Débit : 286 instructions par pixel, 118 M pixels/s (Vulkan) contre 1,6 M pixels/s (référence, 448 M
+  instructions/s) ; traduction d'un programme : 0,06 ms en SPIR-V, 2,9 ms avec la création du pipeline.
+- Contre-épreuves : SAR et FFLOOR volontairement mal traduits → détectés (FFLOOR seulement par le test
+  « chaque instruction seule », ajouté pour cela) ; SAR faussé dans l'interprète Python → détecté.
+
+### Non vérifié
+- GPU réels (NVIDIA, AMD, Intel), exécution sous Windows du moteur Vulkan (compilé avec MinGW uniquement).
+
 ## [0.8.0] — 2026-11-27 — processeur de commandes graphiques expérimental
 
 ### Ajouté
