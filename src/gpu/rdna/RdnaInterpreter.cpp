@@ -1,0 +1,690 @@
+// Reference execution of the RDNA 2 subset: waves of up to 32 lanes, EXEC
+// mask, VCC, SCC, M0, written from AMD's public ISA documentation. Semantics
+// not verified on a real RDNA 2 GPU: see docs/gpu-rdna.md for what is checked.
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <format>
+
+#include "gpu/rdna/RdnaShader.h"
+
+namespace ps5v::gpu {
+
+using namespace rdna;
+
+namespace {
+
+inline float f(uint32_t v) { return std::bit_cast<float>(v); }
+inline uint32_t u(float v) { return std::bit_cast<uint32_t>(v); }
+inline uint32_t flushDenorm(uint32_t bits) { return (bits & 0x7F800000U) == 0 ? bits & 0x80000000U : bits; }
+inline int32_t s32(uint32_t v) { return static_cast<int32_t>(v); }
+
+bool nameIs(Op op, std::string_view prefix) { return std::string_view(info(op).name).starts_with(prefix); }
+
+// Float result (OMOD, clamp and output denormal flushing apply).
+bool floatResult(Op op) {
+    const std::string_view n = info(op).name;
+    if (n.starts_with("v_cmp") || op == Op::V_CVT_I32_F32 || op == Op::V_CVT_U32_F32) return false;
+    return n.ends_with("_f32") || n.starts_with("v_cvt_f32_");
+}
+
+uint32_t inlineValue(uint16_t code, uint32_t literal) {
+    if (code >= 128 && code <= 192) return code - 128U;
+    if (code >= 193 && code <= 208) return static_cast<uint32_t>(192 - static_cast<int>(code));
+    static constexpr float kFloats[] = {0.5F, -0.5F, 1.0F, -1.0F, 2.0F, -2.0F, 4.0F, -4.0F, 0.15915494F};
+    if (code >= 240 && code <= 248) return code == 248 ? 0x3E22F983U : u(kFloats[code - 240]);
+    return literal;  // 255
+}
+
+// Integer conversions of the ISA: truncation, NaN -> 0, saturation.
+uint32_t cvtI32(float x) {
+    if (std::isnan(x)) return 0;
+    if (x <= -2147483648.0F) return 0x80000000U;
+    if (x >= 2147483648.0F) return 0x7FFFFFFFU;
+    return static_cast<uint32_t>(static_cast<int32_t>(x));
+}
+uint32_t cvtU32(float x) {
+    if (std::isnan(x) || x <= 0.0F) return 0;
+    if (x >= 4294967296.0F) return 0xFFFFFFFFU;
+    return static_cast<uint32_t>(x);
+}
+
+// min / max of the ISA (IEEE mode off): a NaN operand gives the other one; -0 < +0.
+float fmin(float a, float b) {
+    if (std::isnan(a)) return b;
+    if (std::isnan(b)) return a;
+    if (a == b) return std::signbit(a) ? a : b;
+    return a < b ? a : b;
+}
+float fmax(float a, float b) {
+    if (std::isnan(a)) return b;
+    if (std::isnan(b)) return a;
+    if (a == b) return std::signbit(a) ? b : a;
+    return a > b ? a : b;
+}
+
+// Condition of a comparison ("lt", "nge"... from v_cmp_lt_f32, s_cmpk_eq_u32...), computed once per opcode.
+std::string_view condition(Op op) {
+    static const auto table = [] {
+        std::array<std::string_view, static_cast<std::size_t>(Op::Count)> t{};
+        for (std::size_t i = 0; i < t.size(); ++i) {
+            const std::string_view n = info(static_cast<Op>(i)).name;
+            if (!n.starts_with("v_cmp") && !n.starts_with("s_cmp")) continue;
+            const std::size_t first = n.find('_', 2), last = n.rfind('_');
+            t[i] = n.substr(first + 1, last - first - 1);
+        }
+        return t;
+    }();
+    return table[static_cast<std::size_t>(op)];
+}
+
+bool fcompare(Op op, float a, float b) {
+    const bool lt = a < b, eq = a == b, gt = a > b, unordered = std::isnan(a) || std::isnan(b);
+    const std::string_view c = condition(op);
+    if (c == "f") return false;
+    if (c == "lt") return lt;
+    if (c == "eq") return eq;
+    if (c == "le") return lt || eq;
+    if (c == "gt") return gt;
+    if (c == "lg") return lt || gt;
+    if (c == "ge") return gt || eq;
+    if (c == "o") return !unordered;
+    if (c == "u") return unordered;
+    if (c == "nge") return !(gt || eq);
+    if (c == "nlg") return !(lt || gt);
+    if (c == "ngt") return !gt;
+    if (c == "nle") return !(lt || eq);
+    if (c == "neq") return !eq;
+    if (c == "nlt") return !lt;
+    return true;  // tru
+}
+template <typename T>
+bool icompare(Op op, T a, T b) {
+    const std::string_view c = condition(op);
+    if (c == "f") return false;
+    if (c == "lt") return a < b;
+    if (c == "eq") return a == b;
+    if (c == "le") return a <= b;
+    if (c == "gt") return a > b;
+    if (c == "ne") return a != b;
+    if (c == "ge") return a >= b;
+    return true;  // t
+}
+
+// v_cmp_class_f32: bit of the class of a in the mask (raw bits, no flushing).
+bool floatClass(uint32_t a, uint32_t mask) {
+    const bool neg = a >> 31;
+    const uint32_t exp = (a >> 23) & 0xFF, man = a & 0x7FFFFF;
+    unsigned bit;
+    if (exp == 0xFF) {
+        bit = man == 0 ? (neg ? 2 : 9) : ((man >> 22) & 1 ? 1 : 0);
+    } else if (exp == 0) {
+        bit = man == 0 ? (neg ? 5 : 6) : (neg ? 4 : 7);
+    } else {
+        bit = neg ? 3 : 8;
+    }
+    return (mask >> bit) & 1;
+}
+
+bool writesCarry(Op op) {
+    return op == Op::V_ADD_CO_U32 || op == Op::V_SUB_CO_U32 || op == Op::V_SUBREV_CO_U32 || op == Op::V_MAD_U64_U32 ||
+           op == Op::V_MAD_I64_I32 || op == Op::V_ADD_CO_CI_U32 || op == Op::V_SUB_CO_CI_U32 ||
+           op == Op::V_SUBREV_CO_CI_U32;
+}
+
+// Bit field extract: (v >> offset) & ((1 << width) - 1), sign-extended for _i32. The width is masked by
+// the caller (5 bits for v_bfe, 7 for s_bfe). When the field reaches bit 31 (offset + width >= 32) the
+// result is the shift alone, arithmetic for _i32 - the reading of LLVM's constant folding of ubfe / sbfe.
+uint32_t bfe(uint32_t v, uint32_t offset, uint32_t width, bool sign) {
+    offset &= 31;
+    if (width == 0) return 0;
+    if (offset + width >= 32) return sign ? static_cast<uint32_t>(s32(v) >> offset) : v >> offset;
+    uint32_t r = (v >> offset) & ((1U << width) - 1);
+    if (sign && ((r >> (width - 1)) & 1)) r |= ~((1U << width) - 1);
+    return r;
+}
+
+struct Wave {
+    std::array<uint32_t, 128> s{};  // SGPR space (106 vcc_lo, 107 vcc_hi, 124 m0, 125 null, 126 exec_lo, 127 exec_hi)
+    bool scc = false;
+    std::vector<uint32_t> v;        // VGPR r of lane l: v[r * 32 + l]
+    uint32_t& vr(unsigned r, unsigned l) { return v[r * 32 + l]; }
+};
+
+}  // namespace
+
+std::size_t RdnaProgram::indexOf(uint32_t offset) const {
+    auto it = std::lower_bound(code.begin(), code.end(), offset,
+                               [](const rdna::Instruction& in, uint32_t o) { return in.offset < o; });
+    return it != code.end() && it->offset == offset ? static_cast<std::size_t>(it - code.begin()) : code.size();
+}
+
+std::string buildRdnaProgram(std::span<const uint32_t> words, uint32_t flags, RdnaProgram& out) {
+    out = RdnaProgram{};
+    if (words.empty()) return "programme RDNA 2 vide";
+    if (words.size() > 65536) return std::format("programme RDNA 2 de {} mots (au plus 65536)", words.size());
+    if (std::string e = decode(words, out.code); !e.empty()) return "decodage RDNA 2 : " + e;
+    out.words.assign(words.begin(), words.end());
+    out.packedOutput = flags & kRdnaPackedOutput;
+    out.floatMode = static_cast<uint8_t>(flags >> 8);
+    if (out.floatMode & 0x3) return std::format("mode d'arrondi f32 {} non pris en charge (seul l'arrondi au plus proche)", out.floatMode & 3);
+    const uint32_t end = static_cast<uint32_t>(words.size() * 4);
+    unsigned vmax = 8;
+    for (const rdna::Instruction& in : out.code) {
+        const std::string where = std::format("octet 0x{:X} ({})", in.offset, disassemble(in));
+        if (isBranch(in.op)) {
+            const int64_t t = branchTarget(in);
+            if (t < 0 || t > end || (t < end && out.indexOf(static_cast<uint32_t>(t)) == out.code.size())) {
+                return where + " : branchement hors du programme ou au milieu d'une instruction";
+            }
+        }
+        if ((in.clamp || in.omod) && !floatResult(in.op)) {
+            return where + " : clamp / omod sur une instruction non flottante, non pris en charge par l'interprete";
+        }
+        if (in.op == Op::V_MAD_I64_I32 && in.sdst.code != reg::Null) {
+            return where + " : retenue de v_mad_i64_i32 non prise en charge";
+        }
+        auto see = [&](const Operand& o) {
+            if (o.isVgpr()) vmax = std::max(vmax, static_cast<unsigned>(o.code - reg::Vgpr0 + o.count));
+        };
+        see(in.dst);
+        for (unsigned k = 0; k < in.sources; ++k) see(in.src[k]);
+        if (in.op == Op::IMAGE_LOAD || isFloatOp(in.op) || nameIs(in.op, "v_cvt_f32_")) out.usesFloat = true;
+        for (unsigned k = 0; k < in.sources; ++k) {
+            const uint16_t c = in.src[k].code;
+            if (c >= reg::Vgpr0 + 4 && c < reg::Vgpr0 + 8) out.usesFloat = true;
+        }
+    }
+    if (vmax > 256) return "registres vectoriels au-dela de v255";
+    out.vgprs = vmax;
+    uint64_t h = 0xcbf29ce484222325ULL ^ flags;
+    for (uint32_t w : words) {
+        for (int k = 0; k < 4; ++k) h = (h ^ ((w >> (8 * k)) & 0xFF)) * 0x100000001b3ULL;
+    }
+    out.hash = h;
+    return {};
+}
+
+std::string runRdnaWave(const RdnaProgram& p, std::span<const ShaderPixel> pixels, const ShaderTextures& textures,
+                        std::span<uint32_t> colours) {
+    const unsigned lanes = static_cast<unsigned>(std::min<std::size_t>(pixels.size(), 32));
+    Wave w;
+    w.v.assign(std::size_t{p.vgprs} * 32, 0);
+    for (unsigned k = 0; k < kTextureSlots; ++k) {
+        w.s[8 * k] = k;
+        w.s[8 * k + 1] = textures.width[k];
+        w.s[8 * k + 2] = textures.height[k];
+    }
+    for (unsigned k = 0; k < 8; ++k) w.s[32 + k] = pixels.empty() ? 0 : pixels[0].constants[k];
+    w.s[reg::ExecLo] = lanes == 32 ? 0xFFFFFFFFU : (1U << lanes) - 1;
+    for (unsigned l = 0; l < lanes; ++l) {
+        const ShaderPixel& px = pixels[l];
+        w.vr(0, l) = px.x;
+        w.vr(1, l) = px.y;
+        w.vr(2, l) = px.triangle;
+        w.vr(3, l) = px.flat;
+        for (unsigned k = 0; k < 4; ++k) w.vr(4 + k, l) = u(px.smooth[k]);
+    }
+    const bool flushIn = p.flushInputs(), flushOut = p.flushOutputs();
+
+    auto sread = [&](const rdna::Instruction& in, const Operand& o) -> uint32_t {
+        if (o.code < 128) return o.code == reg::Null ? 0 : w.s[o.code];
+        return inlineValue(o.code, in.literal);
+    };
+    auto vread = [&](const rdna::Instruction& in, const Operand& o, unsigned l) -> uint32_t {
+        return o.isVgpr() ? w.vr(o.code - reg::Vgpr0, l) : sread(in, o);
+    };
+    auto vread64 = [&](const rdna::Instruction& in, const Operand& o, unsigned l) -> uint64_t {
+        if (o.isVgpr()) return uint64_t{w.vr(o.code - reg::Vgpr0, l)} | uint64_t{w.vr(o.code - reg::Vgpr0 + 1, l)} << 32;
+        if (o.code < 106) return uint64_t{w.s[o.code]} | uint64_t{w.s[o.code + 1]} << 32;
+        if (o.code == reg::VccLo || o.code == reg::ExecLo) return uint64_t{w.s[o.code]} | uint64_t{w.s[o.code + 1]} << 32;
+        if (o.code == reg::Null) return 0;
+        if (o.code >= 128 && o.code <= 208) return static_cast<uint64_t>(static_cast<int64_t>(s32(inlineValue(o.code, 0))));
+        return inlineValue(o.code, in.literal);
+    };
+    auto swrite = [&](uint16_t code, uint32_t v) {
+        if (code < 128 && code != reg::Null) w.s[code] = v;
+    };
+    // Float source k of lane l: modifiers, then input denormal flushing.
+    auto fsrc = [&](const rdna::Instruction& in, unsigned k, unsigned l) -> uint32_t {
+        uint32_t b = vread(in, in.src[k], l);
+        if (in.src[k].abs) b &= 0x7FFFFFFFU;
+        if (in.src[k].neg) b ^= 0x80000000U;
+        return flushIn ? flushDenorm(b) : b;
+    };
+    auto fres = [&](const rdna::Instruction& in, float r) -> uint32_t {
+        static constexpr float kOmod[] = {1.0F, 2.0F, 4.0F, 0.5F};
+        if (in.omod) r *= kOmod[in.omod];
+        if (in.clamp) r = std::isnan(r) ? 0.0F : std::clamp(r, 0.0F, 1.0F);
+        const uint32_t b = u(r);
+        return flushOut ? flushDenorm(b) : b;
+    };
+    auto texel = [&](uint32_t slot, uint32_t wd, uint32_t ht, uint32_t x, uint32_t y) -> uint32_t {
+        // Outside the descriptor's size, or outside the real texture (descriptor rewritten by the program): 0.
+        if (slot >= kTextureSlots || x >= wd || y >= ht || x >= textures.width[slot] || y >= textures.height[slot]) return 0;
+        return textures.texel(slot, x, y);
+    };
+
+    uint64_t steps = 0;
+    std::size_t pc = 0;
+    while (pc < p.code.size()) {
+        if (++steps > kRdnaMaxWaveSteps) {
+            return std::format("vague arretee apres {} instructions (boucle sans fin ?)", kRdnaMaxWaveSteps);
+        }
+        const rdna::Instruction& in = p.code[pc];
+        ++pc;
+        const uint32_t exec = w.s[reg::ExecLo];
+        const OpInfo& oi = info(in);
+        switch (oi.format) {
+            case Format::SOPP: {
+                bool take = false;
+                switch (in.op) {
+                    case Op::S_ENDPGM:
+                    case Op::S_CODE_END: pc = p.code.size(); continue;
+                    case Op::S_BRANCH: take = true; break;
+                    case Op::S_CBRANCH_SCC0: take = !w.scc; break;
+                    case Op::S_CBRANCH_SCC1: take = w.scc; break;
+                    case Op::S_CBRANCH_VCCZ: take = w.s[reg::VccLo] == 0; break;
+                    case Op::S_CBRANCH_VCCNZ: take = w.s[reg::VccLo] != 0; break;
+                    case Op::S_CBRANCH_EXECZ: take = exec == 0; break;
+                    case Op::S_CBRANCH_EXECNZ: take = exec != 0; break;
+                    default: break;  // s_nop, s_waitcnt, s_inst_prefetch, s_clause: no effect here
+                }
+                if (take) pc = p.indexOf(static_cast<uint32_t>(branchTarget(in)));
+                continue;
+            }
+            case Format::SOPK: {
+                const uint32_t k = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(in.simm16)));
+                const uint32_t ku = in.simm16;
+                const uint32_t d = sread(in, in.dst);
+                switch (in.op) {
+                    case Op::S_MOVK_I32: swrite(in.dst.code, k); break;
+                    case Op::S_CMOVK_I32: if (w.scc) swrite(in.dst.code, k); break;
+                    case Op::S_ADDK_I32: {
+                        const int64_t r = int64_t{s32(d)} + s32(k);
+                        swrite(in.dst.code, static_cast<uint32_t>(r));
+                        w.scc = r != static_cast<int32_t>(r);
+                        break;
+                    }
+                    case Op::S_MULK_I32: swrite(in.dst.code, d * k); break;
+                    default: {  // s_cmpk_*
+                        const std::string_view c = condition(in.op);
+                        const bool sign = std::string_view(oi.name).ends_with("i32");
+                        auto cmp = [&](auto x, auto y) {
+                            if (c == "eq") return x == y;
+                            if (c == "lg") return x != y;
+                            if (c == "gt") return x > y;
+                            if (c == "ge") return x >= y;
+                            if (c == "lt") return x < y;
+                            return x <= y;
+                        };
+                        w.scc = sign ? cmp(s32(d), s32(k)) : cmp(d, ku);
+                        break;
+                    }
+                }
+                continue;
+            }
+            case Format::SOPC: {
+                const uint32_t a = sread(in, in.src[0]), b = sread(in, in.src[1]);
+                if (in.op == Op::S_BITCMP0_B32 || in.op == Op::S_BITCMP1_B32) {
+                    const bool bit = (a >> (b & 31)) & 1;
+                    w.scc = in.op == Op::S_BITCMP1_B32 ? bit : !bit;
+                    continue;
+                }
+                const std::string_view c = condition(in.op);
+                const bool sign = std::string_view(oi.name).ends_with("i32");
+                auto cmp = [&](auto x, auto y) {
+                    if (c == "eq") return x == y;
+                    if (c == "lg") return x != y;
+                    if (c == "gt") return x > y;
+                    if (c == "ge") return x >= y;
+                    if (c == "lt") return x < y;
+                    return x <= y;
+                };
+                w.scc = sign ? cmp(s32(a), s32(b)) : cmp(a, b);
+                continue;
+            }
+            case Format::SOP1: {
+                const uint32_t a = sread(in, in.src[0]);
+                uint32_t d = 0;
+                bool sccFromD = false, write = true;
+                auto saveexec = [&](uint32_t newExec, bool wrexec) {
+                    d = wrexec ? newExec : exec;
+                    w.s[reg::ExecLo] = newExec;
+                    w.scc = newExec != 0;
+                };
+                switch (in.op) {
+                    case Op::S_MOV_B32: d = a; break;
+                    case Op::S_CMOV_B32: write = w.scc; d = a; break;
+                    case Op::S_NOT_B32: d = ~a; sccFromD = true; break;
+                    case Op::S_BREV_B32:
+                        for (unsigned i = 0; i < 32; ++i) d |= ((a >> i) & 1) << (31 - i);
+                        break;
+                    case Op::S_BCNT0_I32_B32: d = static_cast<uint32_t>(32 - std::popcount(a)); sccFromD = true; break;
+                    case Op::S_BCNT1_I32_B32: d = static_cast<uint32_t>(std::popcount(a)); sccFromD = true; break;
+                    case Op::S_FF0_I32_B32: d = ~a == 0 ? 0xFFFFFFFFU : static_cast<uint32_t>(std::countr_zero(~a)); break;
+                    case Op::S_FF1_I32_B32: d = a == 0 ? 0xFFFFFFFFU : static_cast<uint32_t>(std::countr_zero(a)); break;
+                    case Op::S_FLBIT_I32_B32: d = a == 0 ? 0xFFFFFFFFU : static_cast<uint32_t>(std::countl_zero(a)); break;
+                    case Op::S_FLBIT_I32: {
+                        const uint32_t x = s32(a) < 0 ? ~a : a;
+                        d = x == 0 ? 0xFFFFFFFFU : static_cast<uint32_t>(std::countl_zero(x));
+                        break;
+                    }
+                    case Op::S_SEXT_I32_I8: d = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(a))); break;
+                    case Op::S_SEXT_I32_I16: d = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(a))); break;
+                    case Op::S_BITSET0_B32: d = sread(in, in.dst) & ~(1U << (a & 31)); break;
+                    case Op::S_BITSET1_B32: d = sread(in, in.dst) | (1U << (a & 31)); break;
+                    case Op::S_ABS_I32: d = s32(a) < 0 ? 0U - a : a; sccFromD = true; break;
+                    case Op::S_AND_SAVEEXEC_B32: saveexec(a & exec, false); break;
+                    case Op::S_OR_SAVEEXEC_B32: saveexec(a | exec, false); break;
+                    case Op::S_XOR_SAVEEXEC_B32: saveexec(a ^ exec, false); break;
+                    case Op::S_ANDN2_SAVEEXEC_B32: saveexec(a & ~exec, false); break;
+                    case Op::S_ORN2_SAVEEXEC_B32: saveexec(a | ~exec, false); break;
+                    case Op::S_NAND_SAVEEXEC_B32: saveexec(~(a & exec), false); break;
+                    case Op::S_NOR_SAVEEXEC_B32: saveexec(~(a | exec), false); break;
+                    case Op::S_XNOR_SAVEEXEC_B32: saveexec(~(a ^ exec), false); break;
+                    case Op::S_ANDN1_SAVEEXEC_B32: saveexec(~a & exec, false); break;
+                    case Op::S_ORN1_SAVEEXEC_B32: saveexec(~a | exec, false); break;
+                    case Op::S_ANDN1_WREXEC_B32: saveexec(~a & exec, true); break;
+                    case Op::S_ANDN2_WREXEC_B32: saveexec(a & ~exec, true); break;
+                    default: write = false; break;
+                }
+                if (write) swrite(in.dst.code, d);
+                if (sccFromD) w.scc = d != 0;
+                continue;
+            }
+            case Format::SOP2: {
+                const uint32_t a = sread(in, in.src[0]), b = sread(in, in.src[1]);
+                uint32_t d = 0;
+                bool sccFromD = false, write = true;
+                const uint64_t ua = a, ub = b;
+                switch (in.op) {
+                    case Op::S_ADD_U32: d = a + b; w.scc = ((ua + ub) >> 32) != 0; break;
+                    case Op::S_SUB_U32: d = a - b; w.scc = b > a; break;
+                    case Op::S_ADD_I32: {
+                        const int64_t r = int64_t{s32(a)} + s32(b);
+                        d = static_cast<uint32_t>(r);
+                        w.scc = r != static_cast<int32_t>(r);
+                        break;
+                    }
+                    case Op::S_SUB_I32: {
+                        const int64_t r = int64_t{s32(a)} - s32(b);
+                        d = static_cast<uint32_t>(r);
+                        w.scc = r != static_cast<int32_t>(r);
+                        break;
+                    }
+                    case Op::S_ADDC_U32: {
+                        const uint64_t r = ua + ub + (w.scc ? 1 : 0);
+                        d = static_cast<uint32_t>(r);
+                        w.scc = (r >> 32) != 0;
+                        break;
+                    }
+                    case Op::S_SUBB_U32: {
+                        const uint64_t sub = ub + (w.scc ? 1 : 0);
+                        d = static_cast<uint32_t>(ua - sub);
+                        w.scc = sub > ua;
+                        break;
+                    }
+                    case Op::S_MIN_I32: w.scc = s32(a) < s32(b); d = w.scc ? a : b; break;
+                    case Op::S_MIN_U32: w.scc = a < b; d = w.scc ? a : b; break;
+                    case Op::S_MAX_I32: w.scc = s32(a) > s32(b); d = w.scc ? a : b; break;
+                    case Op::S_MAX_U32: w.scc = a > b; d = w.scc ? a : b; break;
+                    case Op::S_CSELECT_B32: d = w.scc ? a : b; break;
+                    case Op::S_AND_B32: d = a & b; sccFromD = true; break;
+                    case Op::S_OR_B32: d = a | b; sccFromD = true; break;
+                    case Op::S_XOR_B32: d = a ^ b; sccFromD = true; break;
+                    case Op::S_ANDN2_B32: d = a & ~b; sccFromD = true; break;
+                    case Op::S_ORN2_B32: d = a | ~b; sccFromD = true; break;
+                    case Op::S_NAND_B32: d = ~(a & b); sccFromD = true; break;
+                    case Op::S_NOR_B32: d = ~(a | b); sccFromD = true; break;
+                    case Op::S_XNOR_B32: d = ~(a ^ b); sccFromD = true; break;
+                    case Op::S_LSHL_B32: d = a << (b & 31); sccFromD = true; break;
+                    case Op::S_LSHR_B32: d = a >> (b & 31); sccFromD = true; break;
+                    case Op::S_ASHR_I32: d = static_cast<uint32_t>(s32(a) >> (b & 31)); sccFromD = true; break;
+                    case Op::S_BFM_B32: d = (((a & 31) == 0 ? 0U : ((1U << (a & 31)) - 1))) << (b & 31); break;
+                    case Op::S_MUL_I32: d = a * b; break;
+                    case Op::S_BFE_U32: d = bfe(a, b & 31, (b >> 16) & 0x7F, false); sccFromD = true; break;
+                    case Op::S_BFE_I32: d = bfe(a, b & 31, (b >> 16) & 0x7F, true); sccFromD = true; break;
+                    case Op::S_MUL_HI_U32: d = static_cast<uint32_t>((ua * ub) >> 32); break;
+                    case Op::S_MUL_HI_I32: d = static_cast<uint32_t>(static_cast<uint64_t>(int64_t{s32(a)} * s32(b)) >> 32); break;
+                    case Op::S_ABSDIFF_I32: {
+                        const int64_t r = int64_t{s32(a)} - s32(b);
+                        d = static_cast<uint32_t>(r < 0 ? -r : r);
+                        sccFromD = true;
+                        break;
+                    }
+                    case Op::S_LSHL1_ADD_U32:
+                    case Op::S_LSHL2_ADD_U32:
+                    case Op::S_LSHL3_ADD_U32:
+                    case Op::S_LSHL4_ADD_U32: {
+                        const unsigned n = in.op == Op::S_LSHL1_ADD_U32 ? 1 : in.op == Op::S_LSHL2_ADD_U32 ? 2 : in.op == Op::S_LSHL3_ADD_U32 ? 3 : 4;
+                        const uint64_t r = (ua << n) + ub;
+                        d = static_cast<uint32_t>(r);
+                        w.scc = (r >> 32) != 0;
+                        break;
+                    }
+                    default: write = false; break;
+                }
+                if (write) swrite(in.dst.code, d);
+                if (sccFromD) w.scc = d != 0;
+                continue;
+            }
+            case Format::MIMG: {
+                const unsigned rs = in.resource;
+                const uint32_t slot = w.s[rs], wd = w.s[rs + 1], ht = w.s[rs + 2];
+                const unsigned vx = in.src[0].code - reg::Vgpr0, vd = in.dst.code - reg::Vgpr0;
+                for (unsigned l = 0; l < 32; ++l) {
+                    if (!((exec >> l) & 1)) continue;
+                    const uint32_t t = texel(slot, wd, ht, w.vr(vx, l), w.vr(vx + 1, l));
+                    unsigned out = 0;
+                    for (unsigned c = 0; c < 4; ++c) {
+                        if (!((in.dmask >> c) & 1)) continue;
+                        w.vr(vd + out++, l) = u(static_cast<float>((t >> (8 * c)) & 0xFF) / 255.0F);
+                    }
+                }
+                continue;
+            }
+            default: break;
+        }
+        // Vector instructions: per active lane.
+        if (in.op == Op::V_NOP) continue;
+        if (in.op == Op::V_READFIRSTLANE_B32) {
+            const unsigned l = exec == 0 ? 0 : static_cast<unsigned>(std::countr_zero(exec));
+            swrite(in.dst.code, w.vr(in.src[0].code - reg::Vgpr0, l));
+            continue;
+        }
+        if (oi.format == Format::VOPC) {
+            const bool fl = isFloatOp(in.op) && in.op != Op::V_CMP_CLASS_F32 && in.op != Op::V_CMPX_CLASS_F32;
+            uint32_t mask = 0;
+            for (unsigned l = 0; l < 32; ++l) {
+                if (!((exec >> l) & 1)) continue;
+                bool r;
+                if (in.op == Op::V_CMP_CLASS_F32 || in.op == Op::V_CMPX_CLASS_F32) {
+                    uint32_t a = vread(in, in.src[0], l);
+                    if (in.src[0].abs) a &= 0x7FFFFFFFU;
+                    if (in.src[0].neg) a ^= 0x80000000U;
+                    r = floatClass(a, vread(in, in.src[1], l));
+                } else if (fl) {
+                    r = fcompare(in.op, f(fsrc(in, 0, l)), f(fsrc(in, 1, l)));
+                } else if (std::string_view(oi.name).ends_with("i32")) {
+                    r = icompare(in.op, s32(vread(in, in.src[0], l)), s32(vread(in, in.src[1], l)));
+                } else {
+                    r = icompare(in.op, vread(in, in.src[0], l), vread(in, in.src[1], l));
+                }
+                if (r) mask |= 1U << l;
+            }
+            if (isCompareX(in.op)) {
+                w.s[reg::ExecLo] = mask;
+            } else {
+                swrite(in.dst.code, mask);
+            }
+            continue;
+        }
+        const unsigned vd = in.dst.code - reg::Vgpr0;
+        uint32_t carry = 0;
+        for (unsigned l = 0; l < 32; ++l) {
+            if (!((exec >> l) & 1)) continue;
+            auto a = [&] { return vread(in, in.src[0], l); };
+            auto b = [&] { return vread(in, in.src[1], l); };
+            auto c = [&] { return vread(in, in.src[2], l); };
+            auto fa = [&] { return f(fsrc(in, 0, l)); };
+            auto fb = [&] { return f(fsrc(in, 1, l)); };
+            auto fc = [&] { return f(fsrc(in, 2, l)); };
+            uint32_t d = 0;
+            switch (in.op) {
+                case Op::V_MOV_B32: d = a(); break;
+                case Op::V_CVT_I32_F32: d = cvtI32(fa()); break;
+                case Op::V_CVT_U32_F32: d = cvtU32(fa()); break;
+                case Op::V_CVT_F32_I32: d = fres(in, static_cast<float>(s32(a()))); break;
+                case Op::V_CVT_F32_U32: d = fres(in, static_cast<float>(a())); break;
+                case Op::V_CVT_F32_UBYTE0: d = fres(in, static_cast<float>(a() & 0xFF)); break;
+                case Op::V_CVT_F32_UBYTE1: d = fres(in, static_cast<float>((a() >> 8) & 0xFF)); break;
+                case Op::V_CVT_F32_UBYTE2: d = fres(in, static_cast<float>((a() >> 16) & 0xFF)); break;
+                case Op::V_CVT_F32_UBYTE3: d = fres(in, static_cast<float>(a() >> 24)); break;
+                case Op::V_TRUNC_F32: d = fres(in, std::trunc(fa())); break;
+                case Op::V_CEIL_F32: d = fres(in, std::ceil(fa())); break;
+                case Op::V_RNDNE_F32: d = fres(in, std::nearbyint(fa())); break;
+                case Op::V_FLOOR_F32: d = fres(in, std::floor(fa())); break;
+                case Op::V_RCP_F32:
+                case Op::V_RCP_IFLAG_F32: d = fres(in, 1.0F / fa()); break;
+                case Op::V_RSQ_F32: d = fres(in, static_cast<float>(1.0 / std::sqrt(static_cast<double>(fa())))); break;
+                case Op::V_SQRT_F32: d = fres(in, std::sqrt(fa())); break;
+                case Op::V_NOT_B32: d = ~a(); break;
+                case Op::V_BFREV_B32: { const uint32_t x = a(); for (int i = 0; i < 32; ++i) d |= ((x >> i) & 1) << (31 - i); break; }
+                case Op::V_FFBH_U32: d = a() == 0 ? 0xFFFFFFFFU : static_cast<uint32_t>(std::countl_zero(a())); break;
+                case Op::V_FFBL_B32: d = a() == 0 ? 0xFFFFFFFFU : static_cast<uint32_t>(std::countr_zero(a())); break;
+                case Op::V_FFBH_I32: {
+                    const uint32_t x = s32(a()) < 0 ? ~a() : a();
+                    d = x == 0 ? 0xFFFFFFFFU : static_cast<uint32_t>(std::countl_zero(x));
+                    break;
+                }
+                case Op::V_CNDMASK_B32: {
+                    // Sources are plain bits; VOP3 abs / neg act on the sign bit.
+                    uint32_t x = a(), y = b();
+                    if (in.src[0].abs) x &= 0x7FFFFFFFU;
+                    if (in.src[0].neg) x ^= 0x80000000U;
+                    if (in.src[1].abs) y &= 0x7FFFFFFFU;
+                    if (in.src[1].neg) y ^= 0x80000000U;
+                    d = ((sread(in, in.src[2]) >> l) & 1) ? y : x;
+                    break;
+                }
+                case Op::V_ADD_F32: d = fres(in, fa() + fb()); break;
+                case Op::V_SUB_F32: d = fres(in, fa() - fb()); break;
+                case Op::V_SUBREV_F32: d = fres(in, fb() - fa()); break;
+                case Op::V_MUL_F32: d = fres(in, fa() * fb()); break;
+                case Op::V_MIN_F32: d = fres(in, fmin(fa(), fb())); break;
+                case Op::V_MAX_F32: d = fres(in, fmax(fa(), fb())); break;
+                case Op::V_MUL_I32_I24: d = static_cast<uint32_t>(int64_t{s32(a() << 8) >> 8} * (s32(b() << 8) >> 8)); break;
+                case Op::V_MUL_HI_I32_I24: d = static_cast<uint32_t>(static_cast<uint64_t>(int64_t{s32(a() << 8) >> 8} * (s32(b() << 8) >> 8)) >> 32); break;
+                case Op::V_MUL_U32_U24: d = (a() & 0xFFFFFF) * (b() & 0xFFFFFF); break;
+                case Op::V_MUL_HI_U32_U24: d = static_cast<uint32_t>((uint64_t{a() & 0xFFFFFF} * (b() & 0xFFFFFF)) >> 32); break;
+                case Op::V_MIN_I32: d = s32(a()) < s32(b()) ? a() : b(); break;
+                case Op::V_MAX_I32: d = s32(a()) > s32(b()) ? a() : b(); break;
+                case Op::V_MIN_U32: d = std::min(a(), b()); break;
+                case Op::V_MAX_U32: d = std::max(a(), b()); break;
+                case Op::V_LSHRREV_B32: d = b() >> (a() & 31); break;
+                case Op::V_ASHRREV_I32: d = static_cast<uint32_t>(s32(b()) >> (a() & 31)); break;
+                case Op::V_LSHLREV_B32: d = b() << (a() & 31); break;
+                case Op::V_AND_B32: d = a() & b(); break;
+                case Op::V_OR_B32: d = a() | b(); break;
+                case Op::V_XOR_B32: d = a() ^ b(); break;
+                case Op::V_XNOR_B32: d = ~(a() ^ b()); break;
+                case Op::V_FMAC_F32: {
+                    float acc = f(w.vr(vd, l));
+                    if (flushIn) acc = f(flushDenorm(u(acc)));
+                    d = fres(in, std::fma(fa(), fb(), acc));
+                    break;
+                }
+                case Op::V_FMAMK_F32: d = fres(in, std::fma(fa(), f(in.literal), fc())); break;  // src = (a, K, b)
+                case Op::V_FMAAK_F32: d = fres(in, std::fma(fa(), fb(), f(in.literal))); break;
+                case Op::V_ADD_NC_U32: d = a() + b(); break;
+                case Op::V_SUB_NC_U32: d = a() - b(); break;
+                case Op::V_SUBREV_NC_U32: d = b() - a(); break;
+                case Op::V_ADD_CO_CI_U32:
+                case Op::V_SUB_CO_CI_U32:
+                case Op::V_SUBREV_CO_CI_U32:
+                case Op::V_ADD_CO_U32:
+                case Op::V_SUB_CO_U32:
+                case Op::V_SUBREV_CO_U32: {
+                    const bool ci = in.op == Op::V_ADD_CO_CI_U32 || in.op == Op::V_SUB_CO_CI_U32 || in.op == Op::V_SUBREV_CO_CI_U32;
+                    const uint64_t cin = ci ? (sread(in, in.src[2]) >> l) & 1 : 0;
+                    uint64_t x = a(), y = b();
+                    bool out;
+                    if (in.op == Op::V_ADD_CO_CI_U32 || in.op == Op::V_ADD_CO_U32) {
+                        const uint64_t r = x + y + cin;
+                        d = static_cast<uint32_t>(r);
+                        out = (r >> 32) != 0;
+                    } else {
+                        if (in.op == Op::V_SUBREV_CO_CI_U32 || in.op == Op::V_SUBREV_CO_U32) std::swap(x, y);
+                        d = static_cast<uint32_t>(x - y - cin);
+                        out = y + cin > x;
+                    }
+                    if (out) carry |= 1U << l;
+                    break;
+                }
+                case Op::V_MAD_U64_U32:
+                case Op::V_MAD_I64_I32: {
+                    const uint64_t add = vread64(in, in.src[2], l);
+                    // The 32 x 32 product fits in 64 bits: the carry is that of the 64-bit addition.
+                    const uint64_t product = in.op == Op::V_MAD_U64_U32
+                                                 ? uint64_t{a()} * b()
+                                                 : static_cast<uint64_t>(int64_t{s32(a())} * s32(b()));
+                    const uint64_t r = product + add;
+                    w.vr(vd, l) = static_cast<uint32_t>(r);
+                    w.vr(vd + 1, l) = static_cast<uint32_t>(r >> 32);
+                    if (r < product) carry |= 1U << l;
+                    continue;
+                }
+                case Op::V_MUL_LO_U32: d = a() * b(); break;
+                case Op::V_MUL_HI_U32: d = static_cast<uint32_t>((uint64_t{a()} * b()) >> 32); break;
+                case Op::V_MUL_HI_I32: d = static_cast<uint32_t>(static_cast<uint64_t>(int64_t{s32(a())} * s32(b())) >> 32); break;
+                case Op::V_BCNT_U32_B32: d = static_cast<uint32_t>(std::popcount(a())) + b(); break;
+                case Op::V_FMA_F32: d = fres(in, std::fma(fa(), fb(), fc())); break;
+                case Op::V_MAD_U32_U24: d = (a() & 0xFFFFFF) * (b() & 0xFFFFFF) + c(); break;
+                case Op::V_MAD_I32_I24: d = static_cast<uint32_t>(int64_t{s32(a() << 8) >> 8} * (s32(b() << 8) >> 8)) + c(); break;
+                case Op::V_BFE_U32: d = bfe(a(), b(), c() & 31, false); break;
+                case Op::V_BFE_I32: d = bfe(a(), b(), c() & 31, true); break;
+                case Op::V_BFI_B32: d = (a() & b()) | (~a() & c()); break;
+                case Op::V_ALIGNBIT_B32: d = static_cast<uint32_t>(((uint64_t{a()} << 32) | b()) >> (c() & 31)); break;
+                case Op::V_MIN3_F32: d = fres(in, fmin(fmin(fa(), fb()), fc())); break;
+                case Op::V_MAX3_F32: d = fres(in, fmax(fmax(fa(), fb()), fc())); break;
+                case Op::V_MED3_F32: d = fres(in, fmax(fmin(fa(), fb()), fmin(fmax(fa(), fb()), fc()))); break;
+                case Op::V_MIN3_I32: d = static_cast<uint32_t>(std::min({s32(a()), s32(b()), s32(c())})); break;
+                case Op::V_MAX3_I32: d = static_cast<uint32_t>(std::max({s32(a()), s32(b()), s32(c())})); break;
+                case Op::V_MED3_I32: d = static_cast<uint32_t>(std::max(std::min(s32(a()), s32(b())), std::min(std::max(s32(a()), s32(b())), s32(c())))); break;
+                case Op::V_MIN3_U32: d = std::min({a(), b(), c()}); break;
+                case Op::V_MAX3_U32: d = std::max({a(), b(), c()}); break;
+                case Op::V_MED3_U32: d = std::max(std::min(a(), b()), std::min(std::max(a(), b()), c())); break;
+                case Op::V_LSHL_ADD_U32: d = (a() << (b() & 31)) + c(); break;
+                case Op::V_ADD_LSHL_U32: d = (a() + b()) << (c() & 31); break;
+                case Op::V_ADD3_U32: d = a() + b() + c(); break;
+                case Op::V_LSHL_OR_B32: d = (a() << (b() & 31)) | c(); break;
+                case Op::V_AND_OR_B32: d = (a() & b()) | c(); break;
+                case Op::V_OR3_B32: d = a() | b() | c(); break;
+                case Op::V_XOR3_B32: d = a() ^ b() ^ c(); break;
+                default: return std::format("octet 0x{:X} : {} non interprete", in.offset, oi.name);
+            }
+            w.vr(vd, l) = d;
+        }
+        if (writesCarry(in.op)) swrite(in.sdst.code, carry);  // bits of inactive lanes: 0
+    }
+    // Epilog of the project: packed colour in v0, or v0..v3 converted like OUTF.
+    for (unsigned l = 0; l < lanes; ++l) {
+        if (p.packedOutput) {
+            colours[l] = w.vr(0, l);
+            continue;
+        }
+        uint32_t c = 0;
+        for (unsigned k = 0; k < 4; ++k) {
+            float v = f(w.vr(k, l));
+            if (std::isnan(v) || v < 0.0F) v = 0.0F;
+            if (v > 1.0F) v = 1.0F;
+            c |= static_cast<uint32_t>(std::nearbyint(v * 255.0F)) << (8 * k);
+        }
+        colours[l] = c;
+    }
+    return {};
+}
+
+}  // namespace ps5v::gpu

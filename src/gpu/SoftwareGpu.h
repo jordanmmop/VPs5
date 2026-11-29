@@ -13,6 +13,7 @@
 
 #include "gpu/GpuCommands.h"
 #include "gpu/ShaderIsa.h"
+#include "gpu/rdna/RdnaShader.h"
 
 namespace ps5v::gpu {
 
@@ -26,6 +27,9 @@ public:
     void download(unsigned id, const Rect& r, std::span<uint8_t> out) override;
     void draw(unsigned id, std::span<const Vertex> vertices, Shading shading) override;
     void loadProgram(unsigned id, const ShaderProgram& program) override;
+    void loadRdnaProgram(unsigned id, const RdnaProgram& program) override;
+    // Lanes per wave of the RDNA 2 programs (32 by default; 1..32, for the tests).
+    void setRdnaWaveLanes(unsigned lanes) { rdnaLanes_ = std::clamp(lanes, 1U, 32U); }
     void drawProgram(const ProgramDraw& draw, std::span<const Vertex> vertices) override;
     void finish() override {}
     [[nodiscard]] std::vector<uint8_t> image(unsigned id) override;
@@ -45,6 +49,10 @@ private:
     };
     std::array<Surface, kMaxSurfaces> surfaces_;
     std::array<ShaderProgram, kMaxPrograms> programs_;
+    std::array<RdnaProgram, kMaxPrograms> rdna_;
+    std::array<bool, kMaxPrograms> isRdna_{};
+    unsigned rdnaLanes_ = 32;
+    void drawRdna(const ProgramDraw& d, std::span<const Vertex> vertices);
 };
 
 template <typename F>

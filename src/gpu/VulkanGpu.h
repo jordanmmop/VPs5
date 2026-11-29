@@ -37,9 +37,11 @@ public:
     void download(unsigned id, const Rect& r, std::span<uint8_t> out) override;
     void draw(unsigned id, std::span<const Vertex> vertices, Shading shading) override;
     void loadProgram(unsigned id, const ShaderProgram& program) override;
+    void loadRdnaProgram(unsigned id, const RdnaProgram& program) override;
     void drawProgram(const ProgramDraw& draw, std::span<const Vertex> vertices) override;
     void finish() override;
     [[nodiscard]] double translationSeconds() const;  // PVS -> SPIR-V -> pipeline, all programs
+    [[nodiscard]] bool exactFma() const;  // doubles available: RDNA 2 fused multiply-add translated exactly
     [[nodiscard]] std::vector<uint8_t> image(unsigned id) override;
 
     struct Impl;

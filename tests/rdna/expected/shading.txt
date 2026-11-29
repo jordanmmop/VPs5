@@ -1,0 +1,31 @@
+000000  v_sub_f32_e32 v2, v4, v5
+000004  v_cvt_f32_u32_e32 v0, v0
+000008  v_cvt_f32_i32_e32 v1, v1
+00000c  v_mul_f32_e64 v3, 0x4f800000, |v2|
+000018  v_cmp_gt_f32_e64 vcc_lo, 0xf800000, |v2|
+000024  v_mul_f32_e32 v0, s32, v0
+000028  v_cndmask_b32_e64 v2, |v2|, v3, vcc_lo
+000030  v_sqrt_f32_e32 v3, v2
+000034  v_add_nc_u32_e32 v4, -1, v3
+000038  v_add_nc_u32_e32 v5, 1, v3
+00003c  v_fma_f32 v8, -v4, v3, v2
+000044  v_fma_f32 v9, -v5, v3, v2
+00004c  v_cmp_ge_f32_e64 s1, 0, v8
+000054  v_mul_f32_e32 v8, s32, v1
+000058  v_cndmask_b32_e64 v3, v3, v4, s1
+000060  v_cmp_lt_f32_e64 s1, 0, v9
+000068  v_floor_f32_e32 v4, v0
+00006c  v_cndmask_b32_e64 v3, v3, v5, s1
+000074  v_sub_f32_e32 v0, v0, v4
+000078  v_mul_f32_e32 v5, 0x37800000, v3
+000080  v_fmac_f32_e32 v0, v6, v8
+000084  v_cndmask_b32_e32 v1, v3, v5, vcc_lo
+000088  v_cmp_class_f32_e64 vcc_lo, v2, 0x260
+000094  v_min_f32_e32 v0, 1.0, v0
+000098  v_cndmask_b32_e32 v1, v1, v2, vcc_lo
+00009c  v_cvt_i32_f32_e32 v2, v8
+0000a0  v_max_f32_e32 v0, 0, v0
+0000a4  v_mul_f32_e32 v3, v7, v1
+0000a8  v_and_b32_e32 v4, 1, v2
+0000ac  v_sub_f32_e32 v2, 1.0, v3
+0000b0  v_cvt_f32_ubyte0_e32 v3, v4

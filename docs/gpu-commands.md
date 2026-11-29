@@ -33,6 +33,7 @@ qui suivent) puis ses mots.
 | `0x05` | DOWNLOAD | id, x, y, l, h, adresse (2 mots), pas | surface → mémoire invitée |
 | `0x06` | DRAW | id, couleur (0 aplat, 1 interpolée), nombre, adresse (2 mots) | nombre / 3 triangles |
 | `0x07`–`0x09` | LOAD_PROGRAM, DRAW_PROGRAM, PRESENT | voir [gpu-shaders.md](gpu-shaders.md) | shaders de pixels, textures, présentation (v0.9) |
+| `0x0A` | LOAD_RDNA | numéro, options, code machine | programme en code RDNA 2 (gfx1030), voir [gpu-rdna.md](gpu-rdna.md) (v0.10) |
 
 - Pixel et couleur : 4 octets R, G, B, A. Pas de mélange : les pixels sont remplacés.
 - Sommet (12 octets) : x, y en **virgule fixe 28.4** (1/16 de pixel, y vers le bas), dans [-2048, 2048)

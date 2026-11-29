@@ -1,4 +1,4 @@
-# Architecture de PS5 Virtual (v0.9.0)
+# Architecture de PS5 Virtual (v0.10.0)
 
 ## 1. Analyse de l'environnement (étape 1)
 
@@ -99,7 +99,15 @@ Shaders de pixels (v0.9, [gpu-shaders.md](gpu-shaders.md)) : `gpu/ShaderIsa.h` d
 PVS inventé ; `gpu/ShaderProgram.cpp` valide et déroule un programme et l'interprète (référence, utilisée par
 `SoftwareGpu::drawProgram`) ; `gpu/SpirvShader.cpp` le traduit en mots SPIR-V que `VulkanGpu` transforme en
 pipeline (images échantillonnées, *push constants*). `PRESENT` remet une surface au présentateur choisi par
-l'appelant : vue « Écran » de l'interface, ou fichiers PNG pour `ps5v-cli --gpu-frames`.
+l'appelant : vue « Écran » de l'interface, ou fichiers PNG pour `ps5v-cli --gpu-frames`. En v0.10, les
+programmes PVS ont des branches et des boucles structurées ; `gpu/SpirvModule.h` regroupe l'écriture du
+SPIR-V et l'interface commune des shaders de pixels.
+
+RDNA 2 (v0.10, [gpu-rdna.md](gpu-rdna.md)) : `gpu/rdna/RdnaDecoder.cpp` décode le sous-ensemble gfx1030
+(table d'opcodes `RdnaOpcodes.inc` produite par `scripts/rdna-opcodes.py` depuis `llvm-mc`) et le
+désassemble dans la syntaxe de `llvm-objdump` ; `RdnaInterpreter.cpp` l'exécute par vagues de 32 voies
+(référence, utilisée par `SoftwareGpu`) ; `RdnaSpirv.cpp` le traduit en SPIR-V, une voie par invocation,
+pour `VulkanGpu`. Le paquet `LOAD_RDNA` les charge comme les programmes PVS.
 
 ### Temps et événements (`emulator/scheduler`, `system/Machine`)
 L'horloge de référence est le compteur de cycles invité. `Machine::run(n)` exécute le CPU jusqu'au

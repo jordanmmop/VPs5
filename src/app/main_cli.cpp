@@ -650,6 +650,13 @@ int cmdX86Run(const Args& args) {
                                  g.submissions, g.packets, g.triangles, g.rejected);
         std::cerr << std::format("[gpu] temps : reference {:.4f} s, Vulkan {:.4f} s ; {} octets televerses, {} relus\n",
                                  g.referenceSeconds, g.vulkanSeconds, g.uploadedBytes, g.downloadedBytes);
+        if (g.rdnaProgramsLoaded) {
+            std::cerr << std::format("[gpu] RDNA 2 : {} programme(s) charge(s) ({} instructions decodees){}\n",
+                                     g.rdnaProgramsLoaded, g.rdnaInstructions,
+                                     g.mode == gpu::Mode::Reference ? ""
+                                     : g.exactFma ? " ; multiplication-addition fusionnee traduite exactement (doubles)"
+                                                  : " ; multiplication-addition fusionnee laissee a Fma (sans doubles)");
+        }
         if (g.programsLoaded || g.frames) {
             std::cerr << std::format("[gpu] shaders : {} programme(s) charge(s), {} dessin(s) ({} triangles) ; {} image(s) "
                                      "presentee(s){}\n",

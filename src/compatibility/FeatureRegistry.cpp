@@ -130,6 +130,20 @@ constexpr std::array kFeatures = {
             "flottants sans division / racine / interpolation identiques (6,1 M pixels chacun) ; avec : écart mesuré "
             "(dénormaux ramenés à 0 par llvmpipe, interpolation) ; spirv-val sur 1 001 modules ; programme shaders "
             "recalculé en Python ; GPU réels non testés"},
+    Feature{"Rendu", "Branches et boucles des shaders PVS (v0.10)", S::Experimental,
+            "IF / ELSE / ENDIF, LOOP n / BREAK / ENDLOOP imbriqués jusqu'à 8 niveaux, pire cas borné (2^20 instructions "
+            "par pixel) vérifié au chargement ; traduits en flot de contrôle structuré SPIR-V (OpSelectionMerge, "
+            "OpLoopMerge).",
+            "programmes aléatoires avec branches et boucles identiques à Vulkan (entiers, flottants exacts) ; spirv-val ; "
+            "erreur de dominance trouvée par les tests et corrigée ; programme rdna recalculé en Python"},
+    Feature{"Rendu", "Sous-ensemble de l'ISA RDNA 2 publiée par AMD (gfx1030) (v0.10)", S::Experimental,
+            "257 instructions (scalaires, vectorielles, comparaisons, branchements, image_load) décodées, interprétées par "
+            "vagues de 32 voies (EXEC, VCC, SCC, FLOAT_MODE) et traduites en SPIR-V (une voie par invocation, blocs "
+            "répartis par OpSwitch, FMA exacte en doubles, conversion UNORM exacte). Shaders écrits pour le projet en "
+            "LLVM IR et compilés par le backend AMDGPU libre de LLVM ; paquet LOAD_RDNA. Ce ne sont pas des shaders PS5 ; "
+            "sémantique non vérifiée sur un vrai GPU RDNA 2.",
+            "décodage identique à llvm-objdump (3 387 + 249 instructions) ; 7 shaders identiques au modèle de leur source "
+            "et à Vulkan ; programmes aléatoires du sous-ensemble identiques à Vulkan ; programme rdna recalculé en Python"},
     Feature{"x86-64", "Exécution native comparée", S::Experimental,
             "Les programmes de test s'exécutent aussi directement sur le processeur hôte (syscall remplacé par un "
             "piège) pour servir de référence et mesurer l'écart de vitesse ; appels mémoire et horloge de l'ABI v2 "
@@ -159,9 +173,9 @@ constexpr std::array kFeatures = {
             "tests FileProbe*, ElfLoaderTest.RefusesEncryptedOrNonElfFiles"},
     Feature{"PS5", "Noyau / système d'exploitation invité", S::Absent, "Aucun appel système PS5 émulé.", "-"},
     Feature{"PS5", "GPU AMD RDNA 2", S::Absent,
-            "Aucun élément du GPU de la PS5 (format de commandes, registres, ISA des shaders). Le processeur de "
-            "commandes et les shaders expérimentaux (v0.8, v0.9) utilisent un format et un jeu d'instructions "
-            "inventés pour le projet.",
+            "Aucun élément du GPU de la PS5 (format de commandes, registres, variante de l'ISA). Le processeur de "
+            "commandes et les shaders PVS (v0.8 à v0.10) sont inventés pour le projet ; le sous-ensemble RDNA 2 (v0.10) "
+            "suit l'ISA publique d'AMD (gfx1030) sur des shaders écrits pour le projet, pas sur des shaders PS5.",
             "-"},
     Feature{"PS5", "Audio, stockage SSD, réseau", S::Absent, "Non commencés.", "-"},
     Feature{"PS5", "Jeux commerciaux PS5", S::Absent,

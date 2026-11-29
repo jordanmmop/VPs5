@@ -8,7 +8,7 @@
 #include "ps5v_system.h"
 
 enum { PVG_NOP = 0, PVG_CREATE_SURFACE = 1, PVG_CLEAR = 2, PVG_COPY = 3, PVG_UPLOAD = 4, PVG_DOWNLOAD = 5, PVG_DRAW = 6,
-       PVG_LOAD_PROGRAM = 7, PVG_DRAW_PROGRAM = 8, PVG_PRESENT = 9 };
+       PVG_LOAD_PROGRAM = 7, PVG_DRAW_PROGRAM = 8, PVG_PRESENT = 9, PVG_LOAD_RDNA = 10 };
 #define PVG_NO_TEXTURE 0xFFFFFFFFu
 
 // Shaders de pixels (v0.9) : jeu d'instructions PVS INVENTE pour le projet
@@ -23,6 +23,7 @@ enum {
     PVS_FLT = 0x36, PVS_FEQ = 0x37, PVS_FSQRT = 0x38, PVS_FFLOOR = 0x39, PVS_FABS = 0x3A, PVS_ITOF = 0x3B,
     PVS_FTOI = 0x3C, PVS_TEX = 0x40, PVS_TEXF = 0x41, PVS_UNPF = 0x42, PVS_OUT = 0x50, PVS_OUTF = 0x51,
     PVS_DISCARD = 0x52, PVS_REP = 0x60, PVS_ENDREP = 0x61,
+    PVS_IF = 0x62, PVS_ELSE = 0x63, PVS_ENDIF = 0x64, PVS_LOOP = 0x65, PVS_BREAK = 0x66, PVS_ENDLOOP = 0x67,
 };
 #define PVS_IMM 0xFFu
 enum { PVG_FLAT = 0, PVG_SMOOTH = 1 };

@@ -2,6 +2,58 @@
 
 Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable).
 
+## [0.10.0] — 2026-11-28 — branches et boucles des shaders, sous-ensemble de l'ISA RDNA 2
+
+### Ajouté
+- **Branches et boucles des shaders PVS** : `IF` / `ELSE` / `ENDIF`, `LOOP n` / `BREAK` / `ENDLOOP`, imbriqués
+  jusqu'à 8 niveaux ; pire cas (2²⁰ instructions par pixel) vérifié au chargement ; 16 constructions mal
+  formées refusées avec leur raison. Traduction en **flot de contrôle structuré SPIR-V** (`OpSelectionMerge`,
+  `OpLoopMerge`), registres en variables de fonction.
+- **Sous-ensemble de l'ISA RDNA 2 publiée par AMD (gfx1030)**, 257 instructions (scalaires, vectorielles,
+  VOP3 / VOP3B, comparaisons, branchements, `image_load`), sur des **shaders écrits pour le projet** en LLVM IR
+  (`tests/rdna/*.ll`) et compilés par le **backend AMDGPU libre de LLVM** — ce ne sont pas des shaders PS5 :
+  - opcodes relevés avec `llvm-mc` (`scripts/rdna-opcodes.py`), références `llvm-objdump` versionnées
+    (`scripts/rdna-references.py`) ;
+  - **décodeur** et désassembleur dans la syntaxe de `llvm-objdump`, refus explicite de tout le reste
+    (mémoire, opérations entre voies, 16 / 64 bits, wave64…) ;
+  - **interprète de référence** par vagues de 32 voies (EXEC, VCC, SCC, M0, `FLOAT_MODE`) ;
+  - **traduction en SPIR-V** : une voie par invocation, blocs de base répartis par `OpSwitch` dans une boucle,
+    vidage des dénormaux explicite, conversion UNORM exacte (table), **multiplication-addition fusionnée
+    exacte en doubles** quand le GPU les a (`shaderFloat64`, activé à la création du périphérique).
+- Paquet **`LOAD_RDNA`** (`0x0A`) ; `ps5v-cli` affiche les programmes RDNA chargés et le mode de la FMA.
+- Programme de test x86-64 **`rdna`** : Mandelbrot et PGCD en PVS avec boucles, les 7 shaders RDNA 2, une
+  animation de 24 images, 3 refus ; sortie recalculée indépendamment par `scripts/x86-test-outputs.py rdna` à
+  partir des **sources LLVM IR** (float32 émulé exactement). Documentation : `docs/gpu-rdna.md`.
+
+### Mesuré (Vulkan = llvmpipe, Xeon 2,3 GHz, 4 threads)
+- Décodage identique à `llvm-objdump` : 3 387 instructions du sous-ensemble + 249 des shaders ; 15 encodages
+  hors sous-ensemble refusés.
+- Les 7 shaders compilés : identiques au modèle de leur source, mêmes images en vagues de 1, 7 et 32 voies,
+  Vulkan identique à l'interprète.
+- Programmes PVS aléatoires avec branches et boucles, 1 000 par catégorie : entiers et flottants exacts
+  **identiques** (6,1 M pixels chacun, 2 230 et 2 351 IF / LOOP) ; avec FDIV, FSQRT et interpolation, 10 363
+  pixels différents (163 programmes), mesurés. Programmes RDNA 2 aléatoires, 1 000 par catégorie : entiers
+  (151 instructions différentes) et flottants exacts (192) **identiques** ; avec `v_rcp` / `v_rsq` /
+  `v_sqrt` et l'interpolation, 1 216 172 pixels différents (638 programmes), mesurés.
+- Conversion UNORM8 de llvmpipe : `c × (1/255)`, à 1 ulp de `c / 255` pour 126 des 256 valeurs ; `Fma` de
+  llvmpipe : deux arrondis (31 % des résultats différents du fusionné) ; signe des zéros non conservé.
+- Débit : shaders RDNA 2 11 à 173 M pixels/s sur Vulkan, 0,8 à 4,5 M pixels/s pour l'interprète.
+
+### Corrigé
+- Traduction PVS : la taille d'une texture lue d'abord dans une branche ne dominait pas sa lecture après la
+  branche (SPIR-V invalide, Vulkan rendait 0) ; trouvée par les programmes aléatoires et `spirv-val`.
+- Générateur de programmes aléatoires de la v0.9 : un registre réécrit avec un autre type dans un bloc REP
+  pouvait être relu avec le mauvais type à la répétition suivante (sans effet constaté sur les résultats).
+- RDNA 2, interprète **et** traduction : `s_bfe_*` / `v_bfe_*` rendaient 0 quand le champ dépassait le bit 31
+  (au lieu des bits restants, étendus en signe pour `_i32`) ; trouvé par la campagne de 1 000 programmes
+  aléatoires, cas limites ajoutés (concordants avec l'évaluation constante de LLVM 18 quand elle s'applique).
+- Comparaison des programmes PVS aléatoires flottants : le repli des registres dans la couleur gardait le
+  signe des zéros, que Vulkan ne conserve pas (4 programmes sur 1 000 avec branches et boucles rendaient
+  `−0` en référence et `+0` sur llvmpipe) ; `±0` et NaN sont désormais ramenés à 0 par un test entier exact.
+
+### Non vérifié
+- Sémantique RDNA 2 sur un vrai GPU RDNA 2 ; GPU réels (NVIDIA, AMD, Intel) ; exécution sous Windows.
+
 ## [0.9.0] — 2026-11-28 — shaders de pixels programmables expérimentaux
 
 ### Ajouté

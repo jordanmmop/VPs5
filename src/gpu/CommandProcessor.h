@@ -21,6 +21,7 @@
 #include "core/Result.h"
 #include "gpu/GpuCommands.h"
 #include "gpu/ShaderIsa.h"
+#include "gpu/rdna/RdnaShader.h"
 
 namespace ps5v::gpu {
 
@@ -51,6 +52,8 @@ struct GpuReport {
     std::string device;            // Vulkan device used (empty: none)
     uint64_t submissions = 0, rejected = 0, packets = 0, triangles = 0, uploadedBytes = 0, downloadedBytes = 0;
     uint64_t programsLoaded = 0, programDraws = 0, shadedTriangles = 0, frames = 0;  // v0.9
+    uint64_t rdnaProgramsLoaded = 0, rdnaInstructions = 0;                          // v0.10 (included above)
+    bool exactFma = false;  // Vulkan: RDNA 2 multiply-add translated exactly (doubles)
     double referenceSeconds = 0, vulkanSeconds = 0;
     double translationSeconds = 0;  // PVS -> SPIR-V -> Vulkan pipeline (included in vulkanSeconds)
     // Compare mode: every surface after every submission.
@@ -121,7 +124,9 @@ private:
     uint64_t surfaceBytes_ = 0;
     GpuReport report_;
     std::array<ShaderProgram, kMaxPrograms> programs_;
+    std::array<RdnaProgram, kMaxPrograms> rdnaPrograms_;
     std::array<bool, kMaxPrograms> programLoaded_{};
+    std::array<bool, kMaxPrograms> programRdna_{};
     PresentHandler presentHandler_;
     bool presentEveryFrame_ = true;
     double presentInterval_ = 0;

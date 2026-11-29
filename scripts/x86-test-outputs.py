@@ -7,8 +7,10 @@ The programs are written so that every floating-point operation is exact
 so integer arithmetic in Python gives the exact expected output.
 v0.8 adds gpu.c (graphics commands, own rasterizer) and v0.9 shaders.c
 (pixel shaders: own interpreter of the integer part of the PVS instruction
-set, written from docs/gpu-shaders.md, not from the C++ code).
-Usage: scripts/x86-test-outputs.py [vector|calls|gpu|shaders]  (all by default)
+set, written from docs/gpu-shaders.md, not from the C++ code). v0.10 adds
+rdna.c: PVS branches and loops, and the RDNA 2 shaders of tests/rdna computed
+from their LLVM IR source (float32 arithmetic emulated exactly).
+Usage: scripts/x86-test-outputs.py [vector|calls|gpu|shaders|rdna]  (all by default)
 """
 import sys
 
@@ -449,7 +451,222 @@ def shaders():
     return out
 
 
+# --- rdna (v0.10): PVS control flow, and the project's RDNA 2 shaders computed from their LLVM IR source ---
+import struct
+
+
+def f32(x):
+    """Rounds a Python float (double) to float32. Exact float32 arithmetic for + - * / of float32
+    operands: the double result rounded again to float32 is the correctly rounded float32 result."""
+    return struct.unpack("<f", struct.pack("<f", x))[0]
+
+
+def pvs_run_flow(code, x, y, tri, flat, consts, tex):
+    """PVS with IF / ELSE / ENDIF, LOOP / BREAK / ENDLOOP (written from docs/gpu-shaders.md)."""
+    target, stack = {}, []
+    for i, (op, d, a, b, imm) in enumerate(code):
+        if op in (0x62, 0x65):
+            stack.append(i)
+        elif op == 0x63:
+            target[stack[-1]] = i + 1      # IF -> first instruction of the ELSE part
+            stack[-1] = i
+        elif op == 0x64:
+            target[stack.pop()] = i        # IF or ELSE -> ENDIF
+        elif op == 0x67:
+            start = stack.pop()
+            target[start] = i              # LOOP -> ENDLOOP
+            target[i] = start
+            for j in range(start, i):
+                if code[j][0] == 0x66 and j not in target:
+                    target[j] = i          # BREAK of this loop -> ENDLOOP
+    r = [0] * 32
+    r[0], r[1], r[2], r[3] = x, y, tri, flat
+    r[10:18] = consts
+    colour, counters, pc = flat, [], 0
+    while pc < len(code):
+        op, d, a, b, imm = code[pc]
+        bv = imm if b == 0xFF else r[b]
+        if op == 0x62:
+            if r[a] == 0:
+                pc = target[pc]
+                continue
+        elif op == 0x63:
+            pc = target[pc]
+            continue
+        elif op == 0x65:
+            counters.append(0)
+        elif op == 0x66:
+            if r[a] != 0:
+                counters.pop()
+                pc = target[pc] + 1
+                continue
+        elif op == 0x67:
+            counters[-1] += 1
+            if counters[-1] < code[target[pc]][4]:
+                pc = target[pc] + 1
+                continue
+            counters.pop()
+        elif op == 0x01:
+            r[d] = imm
+        elif op in PVS_BINARY:
+            r[d] = PVS_BINARY[op](r[a], bv)
+        elif op == 0x40:
+            r[d] = tex(imm, r[a], r[b])
+        elif op == 0x50:
+            colour = r[a]
+        elif op not in (0x00, 0x64):
+            raise ValueError(f"opcode 0x{op:02X}")
+        pc += 1
+    return colour
+
+
+def outf(channels):
+    c = 0
+    for k, v in enumerate(channels):
+        if v != v or v < 0:
+            v = 0.0
+        if v > 1:
+            v = 1.0
+        c |= int(round(f32(v * 255.0))) << (8 * k)  # round(): halves to even
+    return c
+
+
+def rdna():
+    out = ""
+    st = [0xC0FFEE1234567]
+    def nxt():
+        st[0] = (st[0] * 6364136223846793005 + 1442695040888963407) & M64
+        return st[0] >> 33
+    W, H = 64, 48
+    palette = Surface(16, 1)
+    palette.px = [0xFF000000 | (i * 16) | ((255 - i * 16) << 8) | ((i * 37 & 255) << 16) for i in range(16)]
+    ta = Surface(29, 17)
+    ta.px = [nxt() & M32 for _ in range(29 * 17)]
+    tb = Surface(7, 5)
+    tb.px = [nxt() & M32 for _ in range(7 * 5)]
+    quad = [(0, 0, 0xFF3060A0), (64 * 16, 0, 0xFF00FF00), (0, 48 * 16, 0xFFFF0000),
+            (64 * 16, 0, 0x80A0C0E0), (64 * 16, 48 * 16, 0xFFFFFFFF), (0, 48 * 16, 0x00000000)]
+    # Triangle and flat colour of each pixel of the 64 x 48 quad (top-left rule on the diagonal).
+    owner = {}
+    for t in range(2):
+        for x, y in rasterize(quad[3 * t], quad[3 * t + 1], quad[3 * t + 2], W, H):
+            owner[(x, y)] = (t, quad[3 * t][2])
+    def texel(surface, x, y):  # image_load: 0 outside
+        return surface.px[y * surface.w + x] if 0 <= x < surface.w and 0 <= y < surface.h else 0
+    def unorm(surface, x, y, c):
+        return f32(((texel(surface, x, y) >> (8 * c)) & 0xFF) / 255.0)
+    def image(shader):
+        data = bytearray()
+        for y in range(H):
+            for x in range(W):
+                t, flat = owner[(x, y)]
+                data += (shader(x, y, t, flat) & M32).to_bytes(4, "little")
+        return data
+    out += "creation : 0\n"
+
+    # 1. PVS Mandelbrot with LOOP / BREAK
+    IMM = 0xFF
+    mandel = [(0x12, 29, 0, IMM, 160), (0x10, 29, 29, IMM, (-9400) & M32), (0x12, 30, 1, IMM, 170),
+              (0x10, 30, 30, IMM, (-4096) & M32), (0x65, 0, 0, 0, 64), (0x12, 24, 20, 20, 0), (0x18, 24, 24, IMM, 12),
+              (0x12, 25, 21, 21, 0), (0x18, 25, 25, IMM, 12), (0x10, 27, 24, 25, 0), (0x1D, 28, 27, IMM, 4 << 12),
+              (0x1F, 28, 28, IMM, 0), (0x66, 0, 28, 0, 0), (0x12, 26, 20, 21, 0), (0x18, 26, 26, IMM, 11),
+              (0x10, 21, 26, 30, 0), (0x11, 20, 24, 25, 0), (0x10, 20, 20, 29, 0), (0x10, 22, 22, IMM, 1),
+              (0x67, 0, 0, 0, 0), (0x12, 22, 22, IMM, 0x00030507), (0x14, 22, 22, IMM, 0xFF000000), (0x50, 0, 22, 0, 0)]
+    out += f"PVS mandelbrot (LOOP 64 + BREAK) : {fnv(image(lambda x, y, t, flat: pvs_run_flow(mandel, x, y, t, flat, [0] * 8, None)))}\n"
+    gcdp = [(0x40, 20, 0, 1, 0), (0x13, 20, 20, IMM, 255), (0x10, 20, 20, IMM, 1), (0x40, 21, 1, 0, 1),
+            (0x17, 21, 21, IMM, 8), (0x13, 21, 21, IMM, 255), (0x10, 21, 21, IMM, 1), (0x65, 0, 0, 0, 600),
+            (0x1F, 22, 20, 21, 0), (0x66, 0, 22, 0, 0), (0x1E, 23, 20, 21, 0), (0x62, 0, 23, 0, 0),
+            (0x11, 21, 21, 20, 0), (0x63, 0, 0, 0, 0), (0x11, 20, 20, 21, 0), (0x64, 0, 0, 0, 0),
+            (0x10, 24, 24, IMM, 1), (0x67, 0, 0, 0, 0), (0x16, 24, 24, IMM, 8), (0x14, 20, 20, 24, 0), (0x50, 0, 20, 0, 0)]
+    def pvs_tex(slot, x, y):  # TEX: coordinates modulo the size
+        s = (ta, tb)[slot]
+        return s.px[(y % s.h) * s.w + x % s.w]
+    out += f"PVS pgcd (IF / ELSE dans LOOP) : {fnv(image(lambda x, y, t, flat: pvs_run_flow(gcdp, x, y, t, flat, [0] * 8, pvs_tex)))}\n"
+    out += "chargement RDNA 2 : 0\n"
+
+    # 2. RDNA 2 shaders: what their LLVM IR source (tests/rdna/*.ll) computes.
+    def s32(v):
+        v &= M32
+        return v - (1 << 32) if v & 0x80000000 else v
+    def pattern(x, y, t, flat):
+        v = (((x * 37) ^ (y * 91)) & M32) >> 3
+        return (v & 0x00F0F0F0) ^ (t << 20) ^ flat
+    out += f"RDNA pattern : {fnv(image(pattern))}\n"
+    def branches(x, y, t, flat):
+        if ((x ^ y) & 8) == 0:
+            res = s32((((x * 0x9E3779B1) & M32) >> 3) | flat)
+        else:
+            res = s32(0x12345678 - ((y // 3) << t)) >> 2
+        r2 = res & M32 if res > 0x01000000 else 0xDEADBEEF
+        return (r2 + 77) & M32 if x < 41 else r2
+    out += f"RDNA branches : {fnv(image(branches))}\n"
+    def mandel_int(x, y, t, flat):
+        cr, ci = s32(x * 128 - 9011), s32(y * 128 - 4096)
+        zr = zi = n = 0
+        while True:
+            zr2, zi2 = s32(zr * zr) >> 12, s32(zi * zi) >> 12
+            if s32(zr2 + zi2) > 16384 or n >= 48:
+                break
+            zr, zi = s32(zr2 - zi2 + cr), s32((s32(zr * zi) >> 11) + ci)
+            n += 1
+        return (n * 197379) | 0xFF000000
+    out += f"RDNA mandelbrot_int : {fnv(image(mandel_int))}\n"
+    def mandel_float(sx, ox, sy, oy, limit):
+        def shader(x, y, t, flat):
+            cr = f32(f32(float(x) * sx) + ox)
+            ci = f32(f32(float(y) * sy) + oy)
+            zr = zi = 0.0
+            n = 0
+            while True:
+                zr2, zi2 = f32(zr * zr), f32(zi * zi)
+                if f32(zr2 + zi2) > 4.0 or n >= limit:
+                    break
+                nzr = f32(f32(zr2 - zi2) + cr)
+                p = f32(zr * zi)
+                zi = f32(f32(p + p) + ci)
+                zr = nzr
+                n += 1
+            return palette.px[n & 15]
+        return shader
+    out += f"RDNA mandelbrot_float : {fnv(image(mandel_float(f32(0.047), f32(-2.2), f32(0.0625), f32(-1.2), 40)))}\n"
+    def gcd(x, y, t, flat):
+        a = int(f32(unorm(ta, x, y, 0) * 255.0)) + 1
+        b = int(f32(unorm(tb, y, x, 1) * 255.0)) + 1
+        n = 0
+        while a != b:
+            if a < b:
+                b -= a
+            else:
+                a -= b
+            n += 1
+        return a | (n << 8)
+    out += f"RDNA gcd : {fnv(image(gcd))}\n"
+    def blur(x, y, t, flat):
+        acc = [0.0] * 4
+        for dy in range(-2, 3):
+            for dx in range(-2, 3):
+                sx, sy = min(max(x + dx, 0), 28), min(max(y + dy, 0), 16)
+                for c in range(4):
+                    acc[c] = f32(acc[c] + unorm(ta, sx, sy, c))
+        inv = f32(1.0 / 25.0)
+        return outf([f32(a * inv) for a in acc])
+    out += f"RDNA blur : {fnv(image(blur))}\n"
+    out += "RDNA shading (non relu) : 0\n"
+
+    # 3. Animation: 24 frames of the float Mandelbrot, zooming in.
+    scale = f32(0.047)
+    frames = bytearray()
+    for _ in range(24):
+        half_w, half_h = f32(32.0 * scale), f32(24.0 * scale)
+        ox, oy = f32(f32(-0.7436) - half_w), f32(f32(0.1318) - half_h)
+        frames += image(mandel_float(scale, ox, scale, oy, 40))
+        scale = f32(scale * f32(0.85))
+    out += f"images presentees : 24\nanimation (24 images 64x48) : {fnv(frames)}\n"
+    out += "instruction hors du sous-ensemble : -22\nbranchement hors du programme : -22\noptions inconnues : -22\n"
+    return out
+
+
 if __name__ == "__main__":
-    which = sys.argv[1:] or ["vector", "calls", "gpu", "shaders"]
+    which = sys.argv[1:] or ["vector", "calls", "gpu", "shaders", "rdna"]
     for name in which:
-        sys.stdout.write({"vector": vector, "calls": calls, "gpu": gpu, "shaders": shaders}[name]())
+        sys.stdout.write({"vector": vector, "calls": calls, "gpu": gpu, "shaders": shaders, "rdna": rdna}[name]())

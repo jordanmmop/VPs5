@@ -1,4 +1,4 @@
-# Limitations actuelles (v0.9.0)
+# Limitations actuelles (v0.10.0)
 
 ## Ce que PS5 Virtual ne fait pas
 - **Aucun logiciel PS5 ne peut être exécuté.** Il n'y a ni chargeur d'exécutables PS5, ni système
@@ -20,7 +20,12 @@
   dynamiques), sans shaders de sommets, sans filtrage ni mipmaps ; l'affichage montre l'image relue (pas de
   chaîne d'échange Vulkan). Les flottants peuvent différer d'un GPU à l'autre (dénormaux, division, racine,
   interpolation) : écart **mesuré**, pas garanti. Images comparées sur llvmpipe seulement. Voir
-  [gpu-shaders.md](gpu-shaders.md).
+  [gpu-shaders.md](gpu-shaders.md). Depuis la v0.10 : branches et boucles structurées, pire cas borné.
+- Le **sous-ensemble RDNA 2** (v0.10) suit l'ISA publique d'AMD (gfx1030) pour des shaders de pixels **écrits
+  pour le projet** et compilés par LLVM — pas de shaders PS5, pas de sommets, de calcul, de mémoire autre
+  que `image_load`, d'opérations entre voies ni de wave64 ; descripteurs de texture au format du projet ;
+  sémantique écrite d'après la documentation et **non vérifiée sur un vrai GPU RDNA 2**. Voir
+  [gpu-rdna.md](gpu-rdna.md).
 - Le chargeur ELF64 accepte uniquement des exécutables x86-64 non chiffrés, liés statiquement ou PIE sans
   bibliothèque dynamique. Voir [elf-x86.md](elf-x86.md).
 - L'**exécution native** (référence et mesures) n'est **pas isolée** : réservée aux programmes de test.
@@ -34,7 +39,8 @@
 | Vérification | Résultat |
 |---|---|
 | Compilation Linux GCC 13.3 (Debug et Release, `-Wall -Wextra -Wconversion…`, 0 avertissement) | faite |
-| 225 tests CTest (unitaires, intégration, homebrew, CLI) sous Linux, Debug, Release et interface | **tous réussis** (224 exécutés ; la mesure de débit des shaders est sautée sauf `PS5V_SHADER_BENCH=1`) |
+| 242 tests CTest (unitaires, intégration, homebrew, CLI) sous Linux, Debug, Release et interface | **tous réussis** (240 exécutés ; les deux mesures de débit des shaders, PVS et RDNA 2, sont sautées sauf `PS5V_SHADER_BENCH=1`) |
+| Sous-ensemble RDNA 2 : décodage contre `llvm-objdump` (3 636 instructions), 7 shaders contre le modèle de leur source et contre Vulkan, programmes aléatoires du sous-ensemble, programme `rdna` recalculé en Python | **identiques** (llvmpipe) ; écarts mesurés et expliqués pour rcp / rsq / sqrt et la couleur interpolée ; pas de vrai GPU RDNA 2 |
 | Commandes graphiques : Vulkan (llvmpipe) contre référence logicielle, 400 scènes aléatoires (52,8 M pixels) et programme `gpu` | **identiques** en aplat ; écart ≤ 1 en interpolé ; GPU réels non testés |
 | Shaders : chaque instruction seule (bit à bit), 1 000 programmes entiers et 1 000 flottants « exacts » aléatoires, programme `shaders` (sortie recalculée en Python), `spirv-val` sur 1 001 modules | **identiques** (llvmpipe) ; flottants avec division, racine ou interpolation : écart mesuré (0,04 % des pixels) ; GPU réels non testés |
 | Recompilation dynamique contre interpréteur seul : 16 programmes × statique/PIE × 2 configurations (sortie, instructions, registres, empreinte mémoire) ; 385 formes traduites comparées au processeur hôte (1,96 M exécutions en campagne longue) ; `--jit-verify` sur les 32 binaires ; contre-épreuves (défauts injectés détectés) | **identiques** (Linux) ; repli sans mappage double également testé |

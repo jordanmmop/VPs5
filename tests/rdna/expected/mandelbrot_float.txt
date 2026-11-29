@@ -1,0 +1,47 @@
+000000  v_cvt_f32_u32_e32 v0, v0
+000004  v_cvt_f32_u32_e32 v1, v1
+000008  v_mov_b32_e32 v3, 0
+00000c  v_mov_b32_e32 v2, 0
+000010  s_mov_b32 s9, 0
+000014  v_mul_f32_e32 v0, s32, v0
+000018  v_mul_f32_e32 v1, s34, v1
+00001c  s_mov_b32 s11, 0
+000020  v_add_f32_e32 v0, s33, v0
+000024  v_add_f32_e32 v1, s35, v1
+000028  s_inst_prefetch 0x1
+00002c  s_branch 11
+000030  s_nop 0
+000034  s_nop 0
+000038  s_nop 0
+00003c  s_nop 0
+000040  s_or_b32 exec_lo, exec_lo, s13
+000044  v_mov_b32_e32 v4, s11
+000048  s_and_b32 s13, exec_lo, s10
+00004c  s_mov_b32 s11, s12
+000050  s_or_b32 s9, s13, s9
+000054  s_andn2_b32 exec_lo, exec_lo, s9
+000058  s_cbranch_execz 18
+00005c  v_mul_f32_e32 v4, v3, v3
+000060  v_mul_f32_e32 v5, v2, v2
+000064  s_cmp_lt_u32 s11, s36
+000068  s_cselect_b32 s12, -1, 0
+00006c  s_or_b32 s10, s10, exec_lo
+000070  v_add_f32_e32 v6, v4, v5
+000074  v_cmp_nlt_f32_e32 vcc_lo, 4.0, v6
+000078  s_and_b32 s14, vcc_lo, s12
+00007c  s_and_saveexec_b32 s13, s14
+000080  s_cbranch_execz 65519
+000084  v_mul_f32_e32 v2, v3, v2
+000088  v_sub_f32_e32 v3, v4, v5
+00008c  s_add_i32 s12, s11, 1
+000090  s_andn2_b32 s10, s10, exec_lo
+000094  v_add_f32_e32 v2, v2, v2
+000098  v_add_f32_e32 v3, v3, v0
+00009c  v_add_f32_e32 v2, v2, v1
+0000a0  s_branch 65511
+0000a4  s_inst_prefetch 0x2
+0000a8  s_or_b32 exec_lo, exec_lo, s9
+0000ac  v_and_b32_e32 v0, 15, v4
+0000b0  v_mov_b32_e32 v1, 0
+0000b4  image_load v[0:3], v[0:1], s[0:7] dmask:0xf dim:SQ_RSRC_IMG_2D unorm
+0000bc  s_waitcnt vmcnt(0)

@@ -1,0 +1,7 @@
+000000  v_mul_lo_u32 v0, v0, s32
+000008  v_mul_lo_u32 v1, v1, s33
+000010  v_xor_b32_e32 v0, v0, v1
+000014  v_lshlrev_b32_e32 v1, 20, v2
+000018  v_lshrrev_b32_e32 v0, 3, v0
+00001c  v_and_b32_e32 v0, s34, v0
+000020  v_xor3_b32 v0, v0, v1, v3

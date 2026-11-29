@@ -1,0 +1,45 @@
+000000  s_mov_b32 s2, s35
+000004  s_mov_b32 s4, s33
+000008  s_mov_b32 s1, 0
+00000c  v_mad_u64_u32 v[2:3], null, v0, s32, s[4:5]
+000014  v_mad_u64_u32 v[0:1], null, v1, s34, s[2:3]
+00001c  v_mov_b32_e32 v3, 0
+000020  v_mov_b32_e32 v1, 0
+000024  s_mov_b32 s3, 0
+000028  s_inst_prefetch 0x1
+00002c  s_branch 11
+000030  s_nop 0
+000034  s_nop 0
+000038  s_nop 0
+00003c  s_nop 0
+000040  s_or_b32 exec_lo, exec_lo, s5
+000044  v_mov_b32_e32 v4, s3
+000048  s_and_b32 s5, exec_lo, s2
+00004c  s_mov_b32 s3, s4
+000050  s_or_b32 s1, s5, s1
+000054  s_andn2_b32 exec_lo, exec_lo, s1
+000058  s_cbranch_execz 24
+00005c  v_mul_lo_u32 v4, v3, v3
+000064  v_mul_lo_u32 v5, v1, v1
+00006c  s_cmp_lt_u32 s3, s36
+000070  s_cselect_b32 s4, -1, 0
+000074  s_or_b32 s2, s2, exec_lo
+000078  v_ashrrev_i32_e32 v4, 12, v4
+00007c  v_ashrrev_i32_e32 v5, 12, v5
+000080  v_add_nc_u32_e32 v6, v4, v5
+000084  v_cmp_gt_i32_e32 vcc_lo, 0x4001, v6
+00008c  s_and_b32 s6, vcc_lo, s4
+000090  s_and_saveexec_b32 s5, s6
+000094  s_cbranch_execz 65514
+000098  v_mul_lo_u32 v1, v3, v1
+0000a0  v_sub_nc_u32_e32 v3, v4, v5
+0000a4  s_add_i32 s4, s3, 1
+0000a8  s_andn2_b32 s2, s2, exec_lo
+0000ac  v_add_nc_u32_e32 v3, v3, v2
+0000b0  v_ashrrev_i32_e32 v1, 11, v1
+0000b4  v_add_nc_u32_e32 v1, v1, v0
+0000b8  s_branch 65505
+0000bc  s_inst_prefetch 0x2
+0000c0  s_or_b32 exec_lo, exec_lo, s1
+0000c4  v_mul_lo_u32 v0, 0x30303, v4
+0000d0  v_or_b32_e32 v0, 0xff000000, v0

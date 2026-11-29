@@ -273,12 +273,13 @@ TEST(X86JitTest, TranslatedCodeGivesExactlyTheInterpreterResults) {
     const Case cases[] = {{"hello", 0},    {"fibonacci", 0}, {"relocations", 0}, {"fault", 0},   {"simd", 0},
                           {"heap", 0},     {"tls", 0},       {"threads", 0},     {"syscalls", 0}, {"deadlock", 0},
                           {"threadfault", 0}, {"spin", 1'234'567}, {"benchmark", 0}, {"parallel", 0},
-                          {"vector", 0},   {"calls", 0},     {"gpu", 0},         {"shaders", 0}};
+                          {"vector", 0},   {"calls", 0},     {"gpu", 0},         {"shaders", 0},
+                          {"rdna", 0}};
     // Programs whose blocks run often enough to be translated (simd: vector
     // code, left to the interpreter; the others run most blocks only once).
     const std::set<std::string> translatedAtThreshold2 = {"fibonacci", "heap", "tls",       "threads",
                                                           "syscalls",  "spin", "benchmark", "parallel",
-                                                          "vector",    "calls",  "gpu",       "shaders"};
+                                                          "vector",    "calls",  "gpu",       "shaders", "rdna"};
     for (const Case& c : cases) {
         for (const char* kind : {"static", "pie"}) {
             const std::string name = std::string(c.program) + "-" + kind;
@@ -503,6 +504,80 @@ TEST(X86ShaderTest, VulkanImagesMatchTheReference) {
         }
         std::cout << std::format("[ shaders ] {} : {} pixels compares ; surface flottante : {} pixels differents, ecart max {}\n",
                                  kind, g.comparedPixels, g.surfaces[4].differing, g.surfaces[4].maxDifference);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Branches and loops of PVS programs, and RDNA 2 machine code (v0.10): the rdna
+// program loads the project's shaders compiled by LLVM (tests/rdna) and prints
+// hashes of the pixels read back. Expected output computed independently by
+// scripts/x86-test-outputs.py rdna, from the LLVM IR sources.
+// ---------------------------------------------------------------------------
+namespace {
+const char* const kRdnaOutput =
+    "creation : 0\n"
+    "PVS mandelbrot (LOOP 64 + BREAK) : 18057413448209593114\n"
+    "PVS pgcd (IF / ELSE dans LOOP) : 15699680069926620570\n"
+    "chargement RDNA 2 : 0\n"
+    "RDNA pattern : 5884710049690210693\n"
+    "RDNA branches : 2300865224146891335\n"
+    "RDNA mandelbrot_int : 489453077609555927\n"
+    "RDNA mandelbrot_float : 14650190841515090638\n"
+    "RDNA gcd : 9054164126224761949\n"
+    "RDNA blur : 17586325502843840177\n"
+    "RDNA shading (non relu) : 0\n"
+    "images presentees : 24\n"
+    "animation (24 images 64x48) : 15414957656753510966\n"
+    "instruction hors du sous-ensemble : -22\n"
+    "branchement hors du programme : -22\n"
+    "options inconnues : -22\n";
+}  // namespace
+
+TEST(X86RdnaTest, ProgramsGiveTheExpectedImagesInEveryMode) {
+    for (const char* kind : {"static", "pie"}) {
+        // Sequential interpreter alone, and parallel cores with translated code (the GPU part is the same).
+        for (const auto& [m, jit] : {std::pair<Mode, bool>{kModes[0], false}, {kModes[2], true}}) {
+            {
+                auto processor = gpu::CommandProcessor::create(gpu::Mode::Reference).value();
+                SystemConfig cfg;
+                cfg.cores = 4;
+                cfg.parallel = m.parallel;
+                cfg.lockstep = m.lockstep;
+                cfg.quantum = 997;
+                cfg.jit.enabled = jit;
+                cfg.gpu = processor.get();
+                auto r = runSystem(load(std::string("rdna-") + kind), cfg);
+                ASSERT_TRUE(r);
+                EXPECT_EQ(r.value().stop.reason, StopReason::Exited) << r.value().stop.message;
+                EXPECT_EQ(r.value().output, kRdnaOutput) << kind << " " << m.name << " jit " << jit;
+                const gpu::GpuReport g = processor->report();
+                EXPECT_EQ(g.rdnaProgramsLoaded, 7U);
+                EXPECT_EQ(g.rejected, 3U);
+                EXPECT_EQ(g.frames, 25U);
+                ASSERT_EQ(g.errors.size(), 3U);
+                EXPECT_NE(g.errors[0].find("hors du sous-ensemble"), std::string::npos);
+                EXPECT_NE(g.errors[1].find("branchement hors du programme"), std::string::npos);
+                EXPECT_NE(g.errors[2].find("options 0x2 inconnues"), std::string::npos);
+            }
+        }
+    }
+}
+
+TEST(X86RdnaTest, VulkanImagesMatchTheReference) {
+    if (auto v = gpu::VulkanGpu::create(); !v) GTEST_SKIP() << v.error();
+    for (const char* kind : {"static", "pie"}) {
+        auto processor = gpu::CommandProcessor::create(gpu::Mode::Compare).value();
+        SystemConfig cfg;
+        cfg.cores = 2;
+        cfg.gpu = processor.get();
+        auto r = runSystem(load(std::string("rdna-") + kind), cfg);
+        ASSERT_TRUE(r);
+        EXPECT_EQ(r.value().output, kRdnaOutput) << kind;
+        const gpu::GpuReport g = processor->report();
+        EXPECT_EQ(g.differingPixelsExact, 0U) << kind;
+        EXPECT_EQ(g.differingPixels, 0U) << kind << " (shaders flottants compris, mesure)";
+        std::cout << std::format("[ rdna ] programme rdna-{} : {} pixels compares, {} differents\n", kind, g.comparedPixels,
+                                 g.differingPixels);
     }
 }
 

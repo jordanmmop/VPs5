@@ -7,9 +7,13 @@
 // translated to SPIR-V for Vulkan (SpirvShader.h).
 //
 // Machine: 32 registers r0..r31 of 32 bits (integers or float32 bit patterns,
-// the instruction decides), a colour output and a discard flag. Straight-line
-// code: no jumps, only REP n ... ENDREP blocks (1 <= n <= 64, not nested),
-// unrolled before execution (at most 4096 instructions once unrolled).
+// the instruction decides), a colour output and a discard flag. REP n ... ENDREP
+// blocks (1 <= n <= 64, not nested) are unrolled before execution (at most 4096
+// instructions once unrolled). Structured control flow (v0.10), nested up to 8
+// levels: IF a ... [ELSE ...] ENDIF (a != 0), LOOP n ... ENDLOOP (at most n
+// iterations, 1 <= n <= 65536), BREAK a (leaves the innermost loop if a != 0).
+// A program whose worst case exceeds 2^20 executed instructions per pixel is
+// refused, so every pixel ends.
 // Inputs at the start:
 //   r0, r1  pixel x, y (integers)         r2  triangle index in the draw
 //   r3      colour of the first vertex (packed RGBA8; also the initial output)
@@ -48,7 +52,9 @@ inline constexpr uint8_t Nop = 0x00, Movi = 0x01, Mov = 0x02,
     // output
     Out = 0x50, Outf = 0x51, Discard = 0x52,
     // bounded repetition
-    Rep = 0x60, EndRep = 0x61;
+    Rep = 0x60, EndRep = 0x61,
+    // structured control flow (v0.10)
+    If = 0x62, Else = 0x63, EndIf = 0x64, Loop = 0x65, Break = 0x66, EndLoop = 0x67;
 }  // namespace sop
 
 inline constexpr unsigned kShaderRegisters = 32;
@@ -58,6 +64,9 @@ inline constexpr unsigned kMaxPrograms = 16;
 inline constexpr unsigned kTextureSlots = 4;
 inline constexpr uint32_t kNoTexture = 0xFFFFFFFFU;
 inline constexpr uint8_t kImmediateOperand = 0xFF;
+inline constexpr unsigned kMaxNesting = 8;                  // IF and LOOP levels
+inline constexpr uint32_t kMaxLoopIterations = 65536;
+inline constexpr uint64_t kMaxDynamicInstructions = 1U << 20;  // worst case per pixel
 
 struct Instruction {
     uint8_t op = 0, d = 0, a = 0, b = 0;
@@ -70,6 +79,12 @@ struct ShaderProgram {
     bool usesFloat = false;         // any float instruction or float input
     bool discards = false;
     uint64_t hash = 0;              // of the unrolled code (pipeline cache key)
+    // Control flow (v0.10), per instruction of `code`: IF -> first instruction of
+    // its ELSE part (or its ENDIF), ELSE -> its ENDIF, LOOP / BREAK -> its ENDLOOP,
+    // ENDLOOP -> its LOOP; 0 elsewhere.
+    std::vector<uint32_t> target;
+    bool controlFlow = false;
+    uint64_t worstCase = 0;  // instructions executed per pixel at most
 };
 
 // Validates and unrolls a program. Empty string on success, else why it is refused.

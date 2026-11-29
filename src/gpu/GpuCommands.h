@@ -22,6 +22,8 @@
 //                       triangles shaded by a loaded program; texN = surface bound to slot N
 //                       or 0xFFFFFFFF (none); c0..c7 = constants r10..r17 (v0.9)
 //   0x09 PRESENT        id   shows the surface (window of the emulator, --gpu-frames) (v0.9)
+//   0x0A LOAD_RDNA      id, flags, then RDNA 2 machine code (gfx1030 subset, rdna/RdnaShader.h);
+//                       flags: bit 0 = colour packed in v0, bits 15..8 = FLOAT_MODE (v0.10)
 // Pixels and colours are 4 bytes R, G, B, A (word 0xAABBGGRR). A vertex is
 // 12 bytes: x, y (signed 28.4 fixed point pixels, y downwards, within
 // [-2048, 2048)) and its colour. Shading 0 = flat (colour of the first vertex
@@ -42,7 +44,8 @@ namespace ps5v::gpu {
 
 namespace op {
 inline constexpr uint8_t Nop = 0x00, CreateSurface = 0x01, Clear = 0x02, Copy = 0x03, Upload = 0x04,
-                         Download = 0x05, Draw = 0x06, LoadProgram = 0x07, DrawProgram = 0x08, Present = 0x09;
+                         Download = 0x05, Draw = 0x06, LoadProgram = 0x07, DrawProgram = 0x08, Present = 0x09,
+                         LoadRdna = 0x0A;
 }
 
 inline constexpr unsigned kMaxSurfaces = 16;              // ids 0..15
@@ -66,6 +69,7 @@ static_assert(sizeof(Vertex) == 12);
 enum class Shading : uint8_t { Flat = 0, Smooth = 1 };
 
 struct ShaderProgram;
+struct RdnaProgram;
 
 // A triangle list drawn with a pixel shader (v0.9, ShaderIsa.h).
 struct ProgramDraw {
@@ -94,6 +98,7 @@ public:
     virtual void download(unsigned id, const Rect& r, std::span<uint8_t> out) = 0;         // waits
     virtual void draw(unsigned id, std::span<const Vertex> vertices, Shading shading) = 0;
     virtual void loadProgram(unsigned id, const ShaderProgram& program) = 0;  // validated, unrolled
+    virtual void loadRdnaProgram(unsigned id, const RdnaProgram& program) = 0;  // decoded, checked (v0.10)
     virtual void drawProgram(const ProgramDraw& draw, std::span<const Vertex> vertices) = 0;
     virtual void finish() = 0;  // everything recorded has executed
     [[nodiscard]] virtual std::vector<uint8_t> image(unsigned id) = 0;  // whole surface, rows packed

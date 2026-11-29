@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include <stdexcept>
+#include <string>
 
 namespace ps5v::gpu {
 
@@ -17,6 +19,7 @@ std::string_view opcodeName(uint8_t opcode) {
         case op::LoadProgram: return "LOAD_PROGRAM";
         case op::DrawProgram: return "DRAW_PROGRAM";
         case op::Present: return "PRESENT";
+        case op::LoadRdna: return "LOAD_RDNA";
         default: return "?";
     }
 }
@@ -87,9 +90,69 @@ void SoftwareGpu::draw(unsigned id, std::span<const Vertex> vertices, Shading sh
 
 std::vector<uint8_t> SoftwareGpu::image(unsigned id) { return surfaces_[id].pixels; }
 
-void SoftwareGpu::loadProgram(unsigned id, const ShaderProgram& program) { programs_[id] = program; }
+void SoftwareGpu::loadProgram(unsigned id, const ShaderProgram& program) {
+    programs_[id] = program;
+    isRdna_[id] = false;
+}
+
+void SoftwareGpu::loadRdnaProgram(unsigned id, const RdnaProgram& program) {
+    rdna_[id] = program;
+    isRdna_[id] = true;
+}
+
+// RDNA 2 program: the pixels of each triangle, in raster order, run in waves of up to 32 lanes.
+void SoftwareGpu::drawRdna(const ProgramDraw& d, std::span<const Vertex> vertices) {
+    Surface& s = surfaces_[d.surface];
+    const RdnaProgram& program = rdna_[d.program];
+    ShaderTextures textures;
+    for (unsigned k = 0; k < kTextureSlots; ++k) {
+        if (d.textures[k] == kNoTexture) continue;
+        textures.width[k] = surfaces_[d.textures[k]].width;
+        textures.height[k] = surfaces_[d.textures[k]].height;
+    }
+    textures.texel = [&](unsigned slot, uint32_t x, uint32_t y) {
+        const Surface& t = surfaces_[d.textures[slot]];
+        uint32_t v = 0;
+        std::memcpy(&v, t.pixels.data() + (std::size_t{y} * t.width + x) * 4, 4);
+        return v;
+    };
+    std::vector<ShaderPixel> pixels;
+    std::vector<uint32_t> colours;
+    for (std::size_t i = 0; i + 2 < vertices.size(); i += 3) {
+        const Vertex &a = vertices[i], &b = vertices[i + 1], &c = vertices[i + 2];
+        pixels.clear();
+        rasterize(a, b, c, s.width, s.height, [&](uint32_t x, uint32_t y, int64_t wa, int64_t wb, int64_t wc, int64_t area) {
+            ShaderPixel in;
+            in.x = x;
+            in.y = y;
+            in.triangle = static_cast<uint32_t>(i / 3);
+            in.flat = a.rgba;
+            in.constants = d.constants;
+            for (unsigned k = 0; k < 4; ++k) {
+                const double num = static_cast<double>(wa) * ((a.rgba >> (8 * k)) & 0xFF) +
+                                   static_cast<double>(wb) * ((b.rgba >> (8 * k)) & 0xFF) +
+                                   static_cast<double>(wc) * ((c.rgba >> (8 * k)) & 0xFF);
+                in.smooth[k] = static_cast<float>(num / (static_cast<double>(area) * 255.0));
+            }
+            pixels.push_back(in);
+        });
+        colours.resize(pixels.size());
+        for (std::size_t p = 0; p < pixels.size(); p += rdnaLanes_) {
+            const std::size_t n = std::min<std::size_t>(rdnaLanes_, pixels.size() - p);
+            const std::string why = runRdnaWave(program, std::span(pixels).subspan(p, n), textures, std::span(colours).subspan(p, n));
+            if (!why.empty()) throw std::runtime_error("programme RDNA 2 " + std::to_string(d.program) + " : " + why);
+        }
+        for (std::size_t p = 0; p < pixels.size(); ++p) {
+            std::memcpy(s.pixels.data() + (std::size_t{pixels[p].y} * s.width + pixels[p].x) * 4, &colours[p], 4);
+        }
+    }
+}
 
 void SoftwareGpu::drawProgram(const ProgramDraw& d, std::span<const Vertex> vertices) {
+    if (isRdna_[d.program]) {
+        drawRdna(d, vertices);
+        return;
+    }
     Surface& s = surfaces_[d.surface];
     const ShaderProgram& program = programs_[d.program];
     ShaderTextures textures;

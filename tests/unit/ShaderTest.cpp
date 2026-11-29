@@ -87,19 +87,46 @@ int programCount(int fallback) {
 //   (interpolated and float inputs), so every executor must give the same bits.
 //   Float: registers are typed (integer or float) so that float bit patterns
 //   only reach integers through the instructions that define it (FTOI, FLT,
-//   FEQ, OUTF): a NaN's payload, which IEEE leaves free, never shows. "hard"
+//   FEQ, OUTF): a NaN's payload, which IEEE leaves free, never shows, nor
+//   (in the fold) the sign of a zero, which Vulkan does not keep. "hard"
 //   adds FDIV, FSQRT and the interpolated inputs r4..r7, whose precision
 //   Vulkan does not fix.
 // ---------------------------------------------------------------------------
 struct ProgramGenerator {
+    ProgramGenerator(Rng& r, bool withFloats, bool withHard, unsigned mask, bool withFold, bool withControl = false)
+        : rng(r), floats(withFloats), hard(withHard), textureMask(mask), fold(withFold), control(withControl) {}
     Rng& rng;
     bool floats = false;
     bool hard = false;
     unsigned textureMask = 0b0111;  // slots with a texture bound
     bool fold = false;              // fold every register into the output colour
+    bool control = false;           // IF / ELSE / LOOP / BREAK (v0.10)
 
     std::vector<uint32_t> words;
-    std::array<char, kShaderRegisters> kind{};  // 'i' or 'f'
+    // 'i' or 'f'; 'x' once a register may hold either (after a branch or a loop): never read.
+    std::array<char, kShaderRegisters> kind{};
+    // Open constructs. Inside a loop or a REP block a write must keep the register's type (or
+    // go to an 'x' register), so that a later iteration reads the type the generator assumed.
+    struct Frame {
+        bool loop = false, hasElse = false;
+        std::array<char, kShaderRegisters> before{}, thenKinds{};
+    };
+    std::vector<Frame> frames;
+    bool inRep = false;
+    bool repeating() const {
+        return inRep || std::any_of(frames.begin(), frames.end(), [](const Frame& f) { return f.loop; });
+    }
+    bool fits(uint8_t d, char k) const { return !repeating() || kind[d] == k || kind[d] == 'x'; }
+    // A destination for a result of type k: d itself when it fits, else another one (0xFF: none).
+    uint8_t fitting(uint8_t d, char k) {
+        for (int tries = 0; tries < 64 && !fits(d, k); ++tries) d = dest();
+        return fits(d, k) ? d : 0xFF;
+    }
+    static void merge(std::array<char, kShaderRegisters>& into, const std::array<char, kShaderRegisters>& other) {
+        for (std::size_t r = 0; r < into.size(); ++r) {
+            if (into[r] != other[r]) into[r] = 'x';
+        }
+    }
 
     uint32_t immediate() {
         switch (rng() % 6) {
@@ -112,13 +139,18 @@ struct ProgramGenerator {
             default: return rng();
         }
     }
+    bool readable(uint8_t r, char k) const {
+        if (kind[r] != k) return false;
+        if (!floats && r >= 4 && r <= 9) return false;  // integer programs never read the float inputs
+        return !(floats && !hard && r >= 4 && r <= 7);
+    }
     uint8_t pick(char k) {
         for (int tries = 0; tries < 64; ++tries) {
             const uint8_t r = static_cast<uint8_t>(rng() % kShaderRegisters);
-            if (kind[r] != k) continue;
-            if (!floats && r >= 4 && r <= 9) continue;  // integer programs never read the float inputs
-            if (floats && !hard && r >= 4 && r <= 7) continue;
-            return r;
+            if (readable(r, k)) return r;
+        }
+        for (uint8_t r = 0; r < kShaderRegisters; ++r) {
+            if (readable(r, k)) return r;
         }
         return k == 'i' ? 0 : 8;  // r0 is an integer, r8 a float
     }
@@ -133,12 +165,14 @@ struct ProgramGenerator {
     void integerInstruction() {
         static constexpr uint8_t ops[] = {sop::Iadd, sop::Isub, sop::Imul, sop::Iand, sop::Ior, sop::Ixor, sop::Shl, sop::Shr,
                                           sop::Sar, sop::Imin, sop::Imax, sop::Udiv, sop::Urem, sop::Ilt, sop::Ult, sop::Ieq};
-        const uint8_t d = dest();
-        switch (rng() % 10) {
+        uint8_t d = dest();
+        const unsigned which = rng() % 10;
+        const char k = which == 2 && floats && rng() % 2 ? 'f' : 'i';
+        if ((d = fitting(d, k)) == 0xFF) return;
+        switch (which) {
             case 0: emit(sop::Movi, d, 0, 0, immediate()); break;
             case 1: emit(sop::Mov, d, pick('i'), 0, 0); break;
             case 2: {
-                const char k = floats && rng() % 2 ? 'f' : 'i';
                 emit(sop::Sel, d, pick('i'), pick(k), pick(k));
                 kind[d] = k;
                 return;
@@ -163,8 +197,11 @@ struct ProgramGenerator {
     }
     void floatInstruction() {
         static constexpr uint8_t soft[] = {sop::Fadd, sop::Fsub, sop::Fmul, sop::Fmin, sop::Fmax};
-        const uint8_t d = dest();
-        switch (rng() % 9) {
+        uint8_t d = dest();
+        const unsigned which = rng() % 9;
+        const char k = which == 3 || which == 6 || which == 8 ? 'i' : 'f';
+        if (which != 7 && (d = fitting(d, k)) == 0xFF) return;
+        switch (which) {
             case 0: case 1: case 2: {
                 const uint8_t o = hard && rng() % 4 == 0 ? sop::Fdiv : soft[rng() % std::size(soft)];
                 emit(o, d, pick('f'), pick('f'), 0);
@@ -191,8 +228,11 @@ struct ProgramGenerator {
                 break;
             case 7: {
                 const uint8_t base = static_cast<uint8_t>(18 + rng() % 11);  // r18..r28 -> up to r31
+                for (uint8_t j = 0; j < 4; ++j) {
+                    if (!fits(static_cast<uint8_t>(base + j), 'f')) return;
+                }
                 emit(sop::Unpf, base, pick('i'), 0, 0);
-                for (uint8_t k = 0; k < 4; ++k) kind[base + k] = 'f';
+                for (uint8_t j = 0; j < 4; ++j) kind[base + j] = 'f';
                 break;
             }
             default:
@@ -201,8 +241,56 @@ struct ProgramGenerator {
                 break;
         }
     }
+    void open(bool loop) {
+        Frame f;
+        f.loop = loop;
+        f.before = kind;
+        frames.push_back(f);
+        if (loop) {
+            emit(sop::Loop, 0, 0, 0, 1 + rng() % 6);
+        } else {
+            emit(sop::If, 0, pick('i'), 0, 0);
+        }
+    }
+    void close() {
+        Frame f = frames.back();
+        frames.pop_back();
+        if (f.loop) {
+            emit(sop::EndLoop, 0, 0, 0, 0);
+            merge(kind, f.before);
+        } else {
+            emit(sop::EndIf, 0, 0, 0, 0);
+            merge(kind, f.hasElse ? f.thenKinds : f.before);
+        }
+    }
+    // One structural step: open, ELSE, BREAK or close (only constructs opened in the current REP block).
+    void structure(std::size_t base) {
+        const bool inLoop = std::any_of(frames.begin(), frames.end(), [](const Frame& f) { return f.loop; });
+        switch (rng() % 5) {
+            case 0:
+            case 1:
+                if (frames.size() < 4) open(rng() % 2 == 0);
+                break;
+            case 2:
+                if (frames.size() > base && !frames.back().loop && !frames.back().hasElse) {
+                    frames.back().hasElse = true;
+                    frames.back().thenKinds = kind;
+                    kind = frames.back().before;
+                    emit(sop::Else, 0, 0, 0, 0);
+                }
+                break;
+            case 3:
+                if (inLoop) emit(sop::Break, 0, pick('i'), 0, 0);
+                break;
+            default:
+                if (frames.size() > base) close();
+                break;
+        }
+    }
     std::vector<uint32_t> generate() {
         words.clear();
+        frames.clear();
+        inRep = false;
         kind.fill('i');
         for (uint8_t r = 4; r <= 9; ++r) kind[r] = 'f';
         if (floats) {
@@ -211,11 +299,15 @@ struct ProgramGenerator {
         const unsigned count = 1 + rng() % 40;
         const unsigned repAt = rng() % 3 == 0 ? rng() % count : count;
         unsigned repEnd = count;
+        std::size_t repBase = 0;
         for (unsigned i = 0; i < count; ++i) {
             if (i == repAt) {
                 emit(sop::Rep, 0, 0, 0, 1 + rng() % 8);
                 repEnd = std::min(count, i + 1 + rng() % 6);
+                inRep = true;
+                repBase = frames.size();
             }
+            if (control && rng() % 4 == 0) structure(inRep ? repBase : 0);
             if (rng() % 16 == 0) {
                 emit(sop::Discard, 0, pick('i'), 0, 0);  // condition is often 0: pixels mostly kept
             } else if (floats && rng() % 2) {
@@ -223,18 +315,28 @@ struct ProgramGenerator {
             } else {
                 integerInstruction();
             }
-            if (i + 1 == repEnd && repAt < count) emit(sop::EndRep, 0, 0, 0, 0);
+            if (i + 1 == repEnd && repAt < count) {
+                while (frames.size() > repBase) close();
+                emit(sop::EndRep, 0, 0, 0, 0);
+                inRep = false;
+            }
         }
+        while (!frames.empty()) close();
         if (fold) {  // every register reaches the colour: acc = acc * 0x9E3779B1 + r
             const uint8_t acc = 19, t = 18;  // overwritten only now
             emit(sop::Movi, acc, 0, 0, 0x12345678);
             for (uint8_t r = 0; r < kShaderRegisters; ++r) {
                 if (r == acc || r == t || (r >= 4 && r <= 9 && (!floats || (!hard && r <= 7)))) continue;
                 uint8_t src = r;
-                if (kind[r] == 'f') {  // the exact bits, NaN (free payload) replaced by 0
-                    emit(sop::Feq, t, r, r, 0);                          // 1, or 0 for NaN
-                    emit(sop::Imul, t, t, kImmediateOperand, 0xFFFFFFFF);  // all ones, or 0
-                    emit(sop::Iand, t, t, r, 0);
+                if (kind[r] != 'i') {
+                    // The exact bits, except NaN (free payload) and -0 (Vulkan does not keep the
+                    // sign of zero without SignedZeroInfNanPreserve), both replaced by 0. Integer
+                    // test, exact everywhere: u = bits << 1 drops the sign; u - 1 < 0xFF000000
+                    // (unsigned, wrapping) excludes u = 0 (+-0) and u > 0xFF000000 (NaN).
+                    emit(sop::Shl, t, r, kImmediateOperand, 1);
+                    emit(sop::Isub, t, t, kImmediateOperand, 1);
+                    emit(sop::Ult, t, t, kImmediateOperand, 0xFF000000);  // 1: neither zero nor NaN
+                    emit(sop::Sel, t, t, r, t);                            // r, or r[t] = t = 0
                     src = t;
                 }
                 emit(sop::Imul, acc, acc, kImmediateOperand, 0x9E3779B1);
@@ -378,11 +480,51 @@ TEST(ShaderIsaTest, MalformedProgramsAreRefusedWithAReason) {
     for (int i = 0; i < 65; ++i) unrolled.ri(sop::Iadd, 20, 20, 1);
     unrolled.op(sop::EndRep);
     cases.push_back({"trop long deroule", unrolled.w, "deroule"});
+    // Control flow (v0.10).
+    cases.push_back({"ELSE seul", Asm{}.op(sop::Else).w, "instruction 0 : ELSE sans IF"});
+    cases.push_back({"ENDIF seul", Asm{}.op(sop::Nop).op(sop::EndIf).w, "instruction 1 : ENDIF sans IF"});
+    cases.push_back({"ENDLOOP seul", Asm{}.op(sop::EndLoop).w, "ENDLOOP sans LOOP"});
+    cases.push_back({"ENDLOOP ferme un IF", Asm{}.op(sop::If, 0, 1).op(sop::EndLoop).w, "ENDLOOP sans LOOP"});
+    cases.push_back({"deux ELSE", Asm{}.op(sop::If, 0, 1).op(sop::Else).op(sop::Else).op(sop::EndIf).w, "ELSE sans IF"});
+    cases.push_back({"BREAK hors boucle", Asm{}.op(sop::If, 0, 1).op(sop::Break, 0, 2).op(sop::EndIf).w,
+                     "instruction 1 : BREAK hors de toute boucle"});
+    cases.push_back({"IF sans fin", Asm{}.op(sop::If, 0, 1).op(sop::Nop).w, "IF de l'instruction 0 sans ENDIF"});
+    cases.push_back({"LOOP sans fin", Asm{}.op(sop::Loop, 0, 0, 0, 3).w, "LOOP de l'instruction 0 sans ENDLOOP"});
+    cases.push_back({"LOOP 0", Asm{}.op(sop::Loop, 0, 0, 0, 0).op(sop::EndLoop).w, "au plus 0 iterations"});
+    cases.push_back({"LOOP 65537", Asm{}.op(sop::Loop, 0, 0, 0, 65537).op(sop::EndLoop).w, "au plus 65537 iterations"});
+    cases.push_back({"IF registre 32", Asm{}.op(sop::If, 0, 32).op(sop::EndIf).w, "hors de r0..r31"});
+    Asm deep;
+    for (int k = 0; k < 9; ++k) deep.op(sop::If, 0, 1);
+    for (int k = 0; k < 9; ++k) deep.op(sop::EndIf);
+    cases.push_back({"9 niveaux", deep.w, "instruction 8 (IF) : plus de 8 niveaux"});
+    cases.push_back({"IF ouvert dans un REP", Asm{}.op(sop::Rep, 0, 0, 0, 2).op(sop::If, 0, 1).op(sop::EndRep).op(sop::EndIf).w,
+                     "instruction 2 : ENDREP alors que le IF de l'instruction 1 n'est pas ferme"});
+    cases.push_back({"ENDIF d'un IF exterieur au REP", Asm{}.op(sop::If, 0, 1).op(sop::Rep, 0, 0, 0, 2).op(sop::EndIf).op(sop::EndRep).w,
+                     "instruction 2 : ENDIF sans IF dans le bloc REP de l'instruction 1"});
+    Asm costly;  // 65536 x 65536 iterations
+    costly.op(sop::Loop, 0, 0, 0, 65536).op(sop::Loop, 0, 0, 0, 65536).ri(sop::Iadd, 20, 20, 1).op(sop::EndLoop).op(sop::EndLoop);
+    cases.push_back({"trop couteux", costly.w, "programme trop couteux : plus de 1048576 instructions"});
+    Asm unrolledCost;  // the worst case counts the unrolled code: 64 x 9 x 2000 > 2^20
+    unrolledCost.op(sop::Loop, 0, 0, 0, 2000).op(sop::Rep, 0, 0, 0, 64);
+    for (int k = 0; k < 9; ++k) unrolledCost.ri(sop::Iadd, 20, 20, 1);
+    unrolledCost.op(sop::EndRep).op(sop::EndLoop);
+    cases.push_back({"trop couteux une fois deroule", unrolledCost.w, "programme trop couteux"});
     for (const Case& c : cases) {
         ShaderProgram p;
         const std::string why = buildShaderProgram(c.words, p);
         EXPECT_NE(why.find(c.expected), std::string::npos) << c.name << " : " << why;
     }
+    // Limits accepted: 8 levels, 65536 iterations, exactly 2^20 instructions in the worst case.
+    Asm eight;
+    for (int k = 0; k < 7; ++k) eight.op(sop::If, 0, 1);
+    eight.op(sop::Loop, 0, 0, 0, 65536);
+    for (int k = 0; k < 13; ++k) eight.ri(sop::Iadd, 20, 20, 1);
+    eight.op(sop::Break, 0, 20).op(sop::EndLoop);  // LOOP + 15 x 65536 + ... checked below
+    for (int k = 0; k < 7; ++k) eight.op(sop::EndIf);
+    ShaderProgram p;
+    EXPECT_EQ(buildShaderProgram(eight.w, p), "");
+    EXPECT_EQ(p.worstCase, 7 + 1 + 15ULL * 65536 + 7);
+    EXPECT_TRUE(p.controlFlow);
 }
 
 // ---------------------------------------------------------------------------
@@ -462,6 +604,42 @@ TEST(ShaderIsaTest, FloatInstructionsFollowTheDefinition) {
     EXPECT_EQ(runShader(build(o), {}, {}).colour, 0x0000FF80U);
 }
 
+TEST(ShaderIsaTest, ControlFlowFollowsTheDefinition) {
+    ShaderPixel in;
+    in.x = 5;
+    // IF / ELSE on r0 (5 != 0) and on r31 (0).
+    EXPECT_EQ(value(Asm{}.op(sop::If, 0, 0).movi(20, 1).op(sop::Else).movi(20, 2).op(sop::EndIf), 20, in), 1U);
+    EXPECT_EQ(value(Asm{}.op(sop::If, 0, 31).movi(20, 1).op(sop::Else).movi(20, 2).op(sop::EndIf), 20, in), 2U);
+    EXPECT_EQ(value(Asm{}.movi(20, 7).op(sop::If, 0, 31).movi(20, 1).op(sop::EndIf), 20, in), 7U);
+    // LOOP n: n iterations without BREAK.
+    EXPECT_EQ(value(Asm{}.op(sop::Loop, 0, 0, 0, 10).ri(sop::Iadd, 20, 20, 3).op(sop::EndLoop), 20), 30U);
+    // BREAK when r20 reaches 4: the instructions after the BREAK are skipped in that iteration.
+    Asm b;
+    b.op(sop::Loop, 0, 0, 0, 100).ri(sop::Iadd, 20, 20, 1).ri(sop::Ieq, 21, 20, 4).op(sop::Break, 0, 21);
+    b.ri(sop::Iadd, 22, 22, 10).op(sop::EndLoop);
+    EXPECT_EQ(value(b, 20), 4U);
+    EXPECT_EQ(value(b, 22), 30U);
+    // Nested loops: the inner counter restarts at each outer iteration; BREAK leaves the inner loop only.
+    Asm n;
+    n.op(sop::Loop, 0, 0, 0, 3).op(sop::Loop, 0, 0, 0, 5).ri(sop::Iadd, 20, 20, 1).ri(sop::Ieq, 21, 20, 2);
+    n.ri(sop::Iand, 21, 21, 1).op(sop::Break, 0, 21).op(sop::EndLoop).ri(sop::Iadd, 22, 22, 1).op(sop::EndLoop);
+    EXPECT_EQ(value(n, 20), 2U + 5 + 5);  // first outer iteration breaks at 2
+    EXPECT_EQ(value(n, 22), 3U);
+    // BREAK inside an IF inside the loop; DISCARD inside a branch.
+    Asm k;
+    k.op(sop::Loop, 0, 0, 0, 50).ri(sop::Iadd, 20, 20, 1).ri(sop::Ult, 21, 0, 100).op(sop::If, 0, 21);
+    k.ri(sop::Ieq, 23, 20, 7).op(sop::Break, 0, 23).op(sop::EndIf).op(sop::EndLoop);
+    EXPECT_EQ(value(k, 20, in), 7U);
+    EXPECT_TRUE(runShader(build(Asm{}.op(sop::If, 0, 0).op(sop::Discard, 0, 0).op(sop::EndIf)), in, {}).discarded);
+    EXPECT_FALSE(runShader(build(Asm{}.op(sop::If, 0, 31).op(sop::Discard, 0, 0).op(sop::EndIf)), in, {}).discarded);
+    // REP around control flow is unrolled with it.
+    Asm r;
+    r.op(sop::Rep, 0, 0, 0, 3).op(sop::Loop, 0, 0, 0, 2).ri(sop::Iadd, 20, 20, 1).op(sop::EndLoop).op(sop::EndRep);
+    EXPECT_EQ(value(r, 20), 6U);
+    // A register written only in a branch does not make a float input "written".
+    EXPECT_TRUE(build(Asm{}.op(sop::If, 0, 0).movi(4, 1).op(sop::EndIf).op(sop::Out, 0, 4)).usesFloat);
+}
+
 TEST(ShaderIsaTest, TexturesWrapAndDiscardDropsThePixel) {
     const ShaderTextures t = smallTexture();
     EXPECT_EQ(value(Asm{}.movi(20, 4).movi(21, 5).op(sop::Tex, 22, 20, 21, 1), 22, {}, t), 0xAA000011U);
@@ -498,10 +676,16 @@ TEST(ShaderSpirvTest, TranslatedProgramsAreValidModules) {
     for (uint8_t o = sop::Fsqrt; o <= sop::Ftoi; ++o) every.op(o, 26, 25);
     every.op(sop::Tex, 27, 0, 1, 0).op(sop::Texf, 27, 4, 5, 3).op(sop::Unpf, 28, 27).op(sop::Discard, 0, 24);
     every.op(sop::Out, 0, 27).op(sop::Outf, 0, 28);
+    // ... and every control-flow construct, nested.
+    every.op(sop::Loop, 0, 0, 0, 4).op(sop::If, 0, 0).op(sop::Loop, 0, 0, 0, 3).op(sop::Break, 0, 1).op(sop::EndLoop);
+    every.op(sop::Else).op(sop::Break, 0, 2).op(sop::EndIf).op(sop::EndLoop);
     programs.push_back(every.w);
+    // A texture read first inside an IF, then after it (dominance of the texture size).
+    programs.push_back(Asm{}.ri(sop::Iand, 20, 0, 1).op(sop::If, 0, 20).op(sop::Tex, 21, 0, 1, 2).op(sop::EndIf)
+                           .op(sop::Tex, 22, 1, 0, 2).op(sop::Out, 0, 22).w);
     const int n = programCount(48);
     for (int i = 0; i < n; ++i) {
-        ProgramGenerator g{rng, i % 2 == 1, i % 4 == 3, 0b0111, i % 3 != 0, {}, {}};
+        ProgramGenerator g(rng, i % 2 == 1, i % 4 == 3, 0b0111, i % 3 != 0, i % 5 < 3);
         programs.push_back(g.generate());
     }
     const auto dir = std::filesystem::temp_directory_path() / std::format("ps5v-spirv-{}", rng());
@@ -534,7 +718,7 @@ TEST(ShaderVulkanTest, IntegerProgramsGiveIdenticalPixels) {
     const int n = programCount(96);
     uint64_t compared = 0, differing = 0;
     for (int i = 0; i < n; ++i) {
-        ProgramGenerator g{rng, false, false, 0b0111, i % 4 != 0, {}, {}};
+        ProgramGenerator g(rng, false, false, 0b0111, i % 4 != 0);
         const std::vector<uint32_t> words = g.generate();
         ShaderProgram p;
         ASSERT_EQ(buildShaderProgram(words, p), "");
@@ -557,7 +741,7 @@ TEST(ShaderVulkanTest, FloatProgramsDifferenceIsMeasured) {
         uint64_t compared = 0, differing = 0;
         unsigned worst = 0, programsDiffering = 0;
         for (int i = 0; i < n; ++i) {
-            ProgramGenerator g{rng, true, hard, 0b0111, !hard && i % 4 != 0, {}, {}};
+            ProgramGenerator g(rng, true, hard, 0b0111, !hard && i % 4 != 0);
             const std::vector<uint32_t> words = g.generate();
             ShaderProgram p;
             ASSERT_EQ(buildShaderProgram(words, p), "");
@@ -572,6 +756,117 @@ TEST(ShaderVulkanTest, FloatProgramsDifferenceIsMeasured) {
             "{} programmes concernes, ecart max {}\n",
             n, hard ? "avec FDIV, FSQRT et couleurs interpolees" : "add/sub/mul/min/max/floor/conversions", compared,
             differing, 100.0 * static_cast<double>(differing) / static_cast<double>(compared), programsDiffering, worst);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Control flow (v0.10): random programs with IF / ELSE / LOOP / BREAK nested up
+// to 4 levels (integer ones must be identical), and hand-written programs whose
+// number of iterations depends on the pixel.
+// ---------------------------------------------------------------------------
+TEST(ShaderVulkanTest, ControlFlowProgramsMatchTheReference) {
+    if (const std::string why = vulkanUnavailable(); !why.empty()) GTEST_SKIP() << why;
+    for (const int category : {0, 1, 2}) {  // integer, float without FDIV / FSQRT / interpolation, float with
+        Rng rng(category == 0 ? 6060 : category == 1 ? 7070 : 8080);
+        Executors e(rng);
+        const int n = programCount(category == 0 ? 96 : 48);
+        uint64_t compared = 0, differing = 0, constructs = 0, worst = 0;
+        unsigned maxDifference = 0, programsDiffering = 0;
+        for (int i = 0; i < n; ++i) {
+            ProgramGenerator g(rng, category > 0, category == 2, 0b0111, category < 2 && i % 4 != 0, true);
+            const std::vector<uint32_t> words = g.generate();
+            ShaderProgram p;
+            ASSERT_EQ(buildShaderProgram(words, p), "") << disassemble(words);
+            for (const Instruction& in : p.code) constructs += in.op == sop::If || in.op == sop::Loop ? 1 : 0;
+            worst = std::max(worst, p.worstCase);
+            const auto o = e.run(static_cast<unsigned>(i) % kMaxPrograms, p, rng, category > 0);
+            compared += uint64_t{Executors::kW} * Executors::kH;
+            differing += o.differing;
+            maxDifference = std::max(maxDifference, o.maxDifference);
+            programsDiffering += o.differing ? 1 : 0;
+            if (category == 0) {
+                EXPECT_EQ(o.differing, 0U) << "programme " << i << " (ecart max " << o.maxDifference << ") :\n" << disassemble(words);
+            }
+        }
+        std::cout << std::format("[ shaders ] {} programmes {} avec branches et boucles ({} IF / LOOP, pire cas {} "
+                                 "instructions par pixel) : {} pixels compares, {} differents, {} programmes concernes, "
+                                 "ecart max {}\n",
+                                 n, category == 0 ? "entiers" : category == 1 ? "flottants (add/sub/mul...)" : "flottants (FDIV, FSQRT, interpolation)",
+                                 constructs, worst, compared, differing, programsDiffering, maxDifference);
+    }
+}
+
+TEST(ShaderVulkanTest, HandWrittenLoopsAndBranchesMatchTheReference) {
+    if (const std::string why = vulkanUnavailable(); !why.empty()) GTEST_SKIP() << why;
+    Rng rng(99);
+    Executors e(rng);
+    struct Case {
+        std::string name;
+        Asm program;
+        bool exact;
+    };
+    std::vector<Case> cases;
+    {
+        Asm m;  // integer Mandelbrot (12 fractional bits) with a real loop: up to 64 iterations, early exit
+        m.ri(sop::Imul, 29, 0, 160).ri(sop::Iadd, 29, 29, static_cast<uint32_t>(-9400));
+        m.ri(sop::Imul, 30, 1, 128).ri(sop::Iadd, 30, 30, static_cast<uint32_t>(-4096));
+        m.op(sop::Loop, 0, 0, 0, 64);
+        m.op(sop::Imul, 24, 20, 20).ri(sop::Sar, 24, 24, 12).op(sop::Imul, 25, 21, 21).ri(sop::Sar, 25, 25, 12);
+        m.op(sop::Iadd, 27, 24, 25).ri(sop::Ilt, 28, 27, 4 << 12).ri(sop::Ieq, 28, 28, 0).op(sop::Break, 0, 28);
+        m.op(sop::Imul, 26, 20, 21).ri(sop::Sar, 26, 26, 11).op(sop::Iadd, 21, 26, 30);
+        m.op(sop::Isub, 20, 24, 25).op(sop::Iadd, 20, 20, 29).ri(sop::Iadd, 22, 22, 1);
+        m.op(sop::EndLoop).ri(sop::Imul, 22, 22, 0x00030507).ri(sop::Ior, 22, 22, 0xFF000000).op(sop::Out, 0, 22);
+        cases.push_back({"Mandelbrot entier, LOOP 64 + BREAK", m, true});
+        Asm f;  // the same in float
+        f.op(sop::Itof, 29, 0).ri(sop::Fmul, 29, 29, bits(0.039F)).ri(sop::Fsub, 29, 29, bits(2.3F));
+        f.op(sop::Itof, 30, 1).ri(sop::Fmul, 30, 30, bits(0.03125F)).ri(sop::Fsub, 30, 30, bits(1.0F));
+        f.op(sop::Loop, 0, 0, 0, 64);
+        f.op(sop::Fmul, 24, 20, 20).op(sop::Fmul, 25, 21, 21).op(sop::Fadd, 27, 24, 25).ri(sop::Flt, 28, 27, bits(4.0F));
+        f.ri(sop::Ieq, 28, 28, 0).op(sop::Break, 0, 28);
+        f.op(sop::Fmul, 26, 20, 21).op(sop::Fadd, 26, 26, 26).op(sop::Fadd, 21, 26, 30);
+        f.op(sop::Fsub, 20, 24, 25).op(sop::Fadd, 20, 20, 29).ri(sop::Iadd, 22, 22, 1);
+        f.op(sop::EndLoop).ri(sop::Imul, 22, 22, 0x00030507).ri(sop::Ior, 22, 22, 0xFF000000).op(sop::Out, 0, 22);
+        cases.push_back({"Mandelbrot flottant, LOOP 64 + BREAK", f, false});
+        Asm g;  // greatest common divisor of two texels by subtraction, nested IF / ELSE
+        g.op(sop::Tex, 20, 0, 1, 0).ri(sop::Iand, 20, 20, 255).ri(sop::Iadd, 20, 20, 1);
+        g.op(sop::Tex, 21, 1, 0, 1).ri(sop::Iand, 21, 21, 255).ri(sop::Iadd, 21, 21, 1);
+        g.op(sop::Loop, 0, 0, 0, 600).op(sop::Ieq, 22, 20, 21).op(sop::Break, 0, 22).op(sop::Ult, 23, 20, 21);
+        g.op(sop::If, 0, 23).op(sop::Isub, 21, 21, 20).op(sop::Else).op(sop::Isub, 20, 20, 21).op(sop::EndIf);
+        g.ri(sop::Iadd, 24, 24, 1).op(sop::EndLoop).ri(sop::Shl, 24, 24, 8).op(sop::Ior, 20, 20, 24).op(sop::Out, 0, 20);
+        cases.push_back({"PGCD de deux texels, IF / ELSE dans une boucle", g, true});
+        Asm d;  // DISCARD inside nested branches, colour chosen by nested IF
+        d.op(sop::Ixor, 20, 0, 1).ri(sop::Iand, 21, 20, 1).ri(sop::Iand, 22, 20, 2).ri(sop::Iand, 23, 20, 12);
+        d.op(sop::If, 0, 21).op(sop::If, 0, 22).op(sop::Discard, 0, 23).movi(24, 0xFF0000FF).op(sop::Else);
+        d.movi(24, 0xFF00FF00).op(sop::EndIf).op(sop::Else).op(sop::Loop, 0, 0, 0, 8).ri(sop::Iadd, 24, 24, 0x00102030);
+        d.ri(sop::Ult, 25, 24, 0x00406080).ri(sop::Ieq, 25, 25, 0).op(sop::Break, 0, 25).op(sop::EndLoop).op(sop::EndIf);
+        d.op(sop::Out, 0, 24);
+        cases.push_back({"DISCARD et IF imbriques", d, true});
+        // Regression (found by the random programs): a texture read first inside an IF, then after
+        // it. The translation cached the texture size defined inside the branch, a value that does
+        // not dominate the read after the ENDIF: Vulkan returned 0 on every pixel.
+        Asm t;
+        t.ri(sop::Iand, 20, 0, 1).op(sop::If, 0, 20).op(sop::Tex, 21, 0, 1, 2).op(sop::EndIf);
+        t.op(sop::Tex, 22, 1, 0, 2).op(sop::Ixor, 22, 22, 21).op(sop::Out, 0, 22);
+        cases.push_back({"texture lue dans un IF puis apres", t, true});
+    }
+    unsigned id = 0;
+    for (Case& c : cases) {
+        const ShaderProgram p = build(c.program);
+        ProgramDraw d;
+        d.program = id;
+        d.textures = {1, 2, 3, kNoTexture};
+        const std::vector<Vertex> fullscreen = {{0, 0, 0}, {Executors::kW16, 0, 0}, {0, Executors::kH16, 0},
+                                                {Executors::kW16, 0, 0}, {Executors::kW16, Executors::kH16, 0},
+                                                {0, Executors::kH16, 0}};
+        const auto [a, b] = e.render(id, p, d, fullscreen, 0xDEADBEEF);
+        id = (id + 1) % kMaxPrograms;
+        uint64_t differing = 0;
+        for (std::size_t i = 0; i < a.size(); i += 4) differing += std::memcmp(&a[i], &b[i], 4) != 0 ? 1U : 0U;
+        std::cout << std::format("[ shaders ] {} : {} pixels sur {} differents (pire cas {} instructions par pixel)\n",
+                                 c.name, differing, a.size() / 4, p.worstCase);
+        if (c.exact) {
+            EXPECT_EQ(differing, 0U) << c.name;
+        }
     }
 }
 
@@ -953,7 +1248,7 @@ TEST(ShaderVulkanTest, Throughput) {
     double spirvOnly = 0;
     std::size_t words = 0;
     for (unsigned k = 0; k < kMaxPrograms; ++k) {
-        ProgramGenerator g{rng, k % 2 == 1, false, 0b0001, true, {}, {}};
+        ProgramGenerator g(rng, k % 2 == 1, false, 0b0001, true);
         ShaderProgram p;
         ASSERT_EQ(buildShaderProgram(g.generate(), p), "");
         const auto t0 = clock::now();

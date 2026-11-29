@@ -52,6 +52,7 @@ ps5v_set_warnings(ps5v_loader)
 
 # --- gpu: experimental graphics command processor (v0.8): CPU reference + headless Vulkan --
 add_library(ps5v_gpu STATIC gpu/CommandProcessor.cpp gpu/SoftwareGpu.cpp gpu/VulkanGpu.cpp gpu/Png.cpp
+            gpu/rdna/RdnaDecoder.cpp gpu/rdna/RdnaInterpreter.cpp gpu/rdna/RdnaSpirv.cpp
             gpu/ShaderProgram.cpp gpu/SpirvShader.cpp)
 target_link_libraries(ps5v_gpu PUBLIC ps5v_core PRIVATE ${CMAKE_DL_LIBS})
 target_compile_definitions(ps5v_gpu PRIVATE PS5V_HAS_VULKAN=${PS5V_VULKAN_DEF})

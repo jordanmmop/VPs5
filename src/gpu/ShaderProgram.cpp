@@ -1,5 +1,6 @@
 #include "gpu/ShaderIsa.h"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <format>
@@ -20,13 +21,17 @@ enum class Form : uint8_t {
     Out,       // a
     OutF,      // a..a+3
     Rep,       // count = imm
+    Cond,      // a (IF, BREAK)
+    Loop,      // count = imm
     Unknown,
 };
 
 Form formOf(uint8_t op) {
     using namespace sop;
     switch (op) {
-        case Nop: case EndRep: return Form::None;
+        case Nop: case EndRep: case Else: case EndIf: case EndLoop: return Form::None;
+        case If: case Break: return Form::Cond;
+        case Loop: return Form::Loop;
         case Movi: return Form::Imm;
         case Mov: case Fsqrt: case Ffloor: case Fabs: case Itof: case Ftoi: return Form::Unary;
         case Iadd: case Isub: case Imul: case Iand: case Ior: case Ixor: case Shl: case Shr: case Sar: case Imin:
@@ -72,7 +77,8 @@ std::string_view shaderOpcodeName(uint8_t op) {
         case Feq: return "FEQ"; case Fsqrt: return "FSQRT"; case Ffloor: return "FFLOOR"; case Fabs: return "FABS";
         case Itof: return "ITOF"; case Ftoi: return "FTOI"; case Tex: return "TEX"; case Texf: return "TEXF";
         case Unpf: return "UNPF"; case Out: return "OUT"; case Outf: return "OUTF"; case Discard: return "DISCARD";
-        case Rep: return "REP"; case EndRep: return "ENDREP";
+        case Rep: return "REP"; case EndRep: return "ENDREP"; case If: return "IF"; case Else: return "ELSE";
+        case EndIf: return "ENDIF"; case Loop: return "LOOP"; case Break: return "BREAK"; case EndLoop: return "ENDLOOP";
         default: return "?";
     }
 }
@@ -89,6 +95,15 @@ std::string buildShaderProgram(std::span<const uint32_t> words, ShaderProgram& o
     uint32_t repCount = 0;
     std::size_t repAt = 0;
     bool inRep = false;
+    // Nesting of IF / LOOP as written (REP bodies must be balanced on their own).
+    struct Open {
+        uint8_t op;      // If (Else once its ELSE is seen), Loop, Rep
+        std::size_t at;  // instruction index as written
+    };
+    std::vector<Open> open;
+    auto depth = [&open] {
+        return std::count_if(open.begin(), open.end(), [](const Open& o) { return o.op != sop::Rep; });
+    };
     auto append = [&](const Instruction& in) -> std::string {
         if (out.code.size() >= kMaxUnrolledInstructions) {
             return std::format("programme trop long une fois deroule (au plus {} instructions)", kMaxUnrolledInstructions);
@@ -142,10 +157,55 @@ std::string buildShaderProgram(std::span<const uint32_t> words, ShaderProgram& o
                 repCount = in.imm;
                 repAt = i;
                 body.clear();
+                open.push_back({sop::Rep, i});
                 continue;
+            case Form::Cond:
+                if (!reg(in.a)) return where + " : registre hors de r0..r31";
+                if (in.op == sop::If) {
+                    if (depth() >= static_cast<long>(kMaxNesting)) {
+                        return std::format("{} : plus de {} niveaux de IF / LOOP imbriques", where, kMaxNesting);
+                    }
+                    open.push_back({sop::If, i});
+                } else if (std::none_of(open.begin(), open.end(), [](const Open& o) { return o.op == sop::Loop; })) {
+                    return std::format("instruction {} : BREAK hors de toute boucle", i);
+                }
+                break;
+            case Form::Loop:
+                if (in.imm < 1 || in.imm > kMaxLoopIterations) {
+                    return std::format("{} : au plus {} iterations (1 a {})", where, in.imm, kMaxLoopIterations);
+                }
+                if (depth() >= static_cast<long>(kMaxNesting)) {
+                    return std::format("{} : plus de {} niveaux de IF / LOOP imbriques", where, kMaxNesting);
+                }
+                open.push_back({sop::Loop, i});
+                break;
+        }
+        if (in.op == sop::Else || in.op == sop::EndIf || in.op == sop::EndLoop) {
+            const bool ok = !open.empty() && (in.op == sop::EndLoop ? open.back().op == sop::Loop
+                                                                    : (open.back().op == sop::If ||
+                                                                       (in.op == sop::EndIf && open.back().op == sop::Else)));
+            if (!ok) {
+                const char* expected = in.op == sop::EndLoop ? "LOOP" : "IF";
+                if (!open.empty() && open.back().op == sop::Rep) {
+                    return std::format("instruction {} : {} sans {} dans le bloc REP de l'instruction {}", i,
+                                       shaderOpcodeName(in.op), expected, open.back().at);
+                }
+                return std::format("instruction {} : {} sans {}", i, shaderOpcodeName(in.op), expected);
+            }
+            if (in.op == sop::Else) {
+                open.back().op = sop::Else;
+            } else {
+                open.pop_back();
+            }
+            out.controlFlow = true;
         }
         if (in.op == sop::EndRep) {
             if (!inRep) return std::format("instruction {} : ENDREP sans REP", i);
+            if (open.back().op != sop::Rep) {
+                return std::format("instruction {} : ENDREP alors que le {} de l'instruction {} n'est pas ferme", i,
+                                   open.back().op == sop::Loop ? "LOOP" : "IF", open.back().at);
+            }
+            open.pop_back();
             for (uint32_t k = 0; k < repCount; ++k) {
                 for (const Instruction& b : body) {
                     if (std::string e = append(b); !e.empty()) return e;
@@ -164,13 +224,64 @@ std::string buildShaderProgram(std::span<const uint32_t> words, ShaderProgram& o
         }
     }
     if (inRep) return std::format("REP de l'instruction {} sans ENDREP", repAt);
+    if (!open.empty()) {
+        return std::format("{} de l'instruction {} sans {}", open.back().op == sop::Loop ? "LOOP" : "IF", open.back().at,
+                           open.back().op == sop::Loop ? "ENDLOOP" : "ENDIF");
+    }
+    // Jump targets on the unrolled code (balanced by the checks above) and worst case.
+    out.target.assign(out.code.size(), 0);
+    {
+        std::vector<uint32_t> stack;        // indices of open IF / LOOP
+        std::vector<uint64_t> multiplier = {1};
+        std::vector<std::vector<uint32_t>> breaks;  // per open loop
+        for (uint32_t k = 0; k < out.code.size(); ++k) {
+            const Instruction& in = out.code[k];
+            out.worstCase += multiplier.back();
+            switch (in.op) {
+                case sop::If: stack.push_back(k); break;
+                case sop::Else:
+                    out.target[stack.back()] = k + 1;
+                    stack.back() = k;
+                    break;
+                case sop::EndIf:
+                    out.target[stack.back()] = k;
+                    stack.pop_back();
+                    break;
+                case sop::Loop:
+                    stack.push_back(k);
+                    breaks.emplace_back();
+                    multiplier.push_back(std::min<uint64_t>(multiplier.back() * in.imm, kMaxDynamicInstructions + 1));
+                    break;
+                case sop::Break: breaks.back().push_back(k); break;
+                case sop::EndLoop:
+                    out.target[stack.back()] = k;
+                    out.target[k] = stack.back();
+                    for (uint32_t b : breaks.back()) out.target[b] = k;
+                    breaks.pop_back();
+                    stack.pop_back();
+                    multiplier.pop_back();
+                    break;
+                default: break;
+            }
+            if (out.worstCase > kMaxDynamicInstructions) break;
+        }
+        if (out.worstCase > kMaxDynamicInstructions) {
+            return std::format("programme trop couteux : plus de {} instructions executees par pixel dans le pire cas",
+                               kMaxDynamicInstructions);
+        }
+    }
     // Float inputs r4..r9 read before being written make the program a float one.
+    // Only writes outside IF / LOOP are certain to happen: conservative.
     std::array<bool, kShaderRegisters> written{};
     auto read = [&](uint8_t r) {
         if (r >= 4 && r <= 9 && !written[r]) out.usesFloat = true;
     };
+    int level = 0;
     for (const Instruction& in : out.code) {
+        if (in.op == sop::If || in.op == sop::Loop) ++level;
+        if (in.op == sop::EndIf || in.op == sop::EndLoop) --level;
         switch (formOf(in.op)) {
+            case Form::Cond: read(in.a); break;
             case Form::Unary: read(in.a); break;
             case Form::Binary:
                 read(in.a);
@@ -188,9 +299,11 @@ std::string buildShaderProgram(std::span<const uint32_t> words, ShaderProgram& o
                 break;
             default: break;
         }
+        if (level > 0) continue;
         if (in.op == sop::Unpf) {
             for (uint8_t k = 0; k < 4; ++k) written[in.d + k] = true;
-        } else if (formOf(in.op) != Form::Out && formOf(in.op) != Form::OutF && formOf(in.op) != Form::None) {
+        } else if (formOf(in.op) != Form::Out && formOf(in.op) != Form::OutF && formOf(in.op) != Form::None &&
+                   formOf(in.op) != Form::Cond && formOf(in.op) != Form::Loop) {
             written[in.d] = true;
         }
     }
@@ -220,7 +333,35 @@ ShaderResult runShader(const ShaderProgram& p, const ShaderPixel& in, const Shad
         if (w == 0 || h == 0) return 0;
         return textures.texel(slot, x % w, y % h);
     };
-    for (const Instruction& i : p.code) {
+    std::array<uint32_t, kMaxNesting> counters{};  // iterations of the open loops
+    unsigned loops = 0;
+    for (std::size_t pc = 0; pc < p.code.size(); ++pc) {
+        const Instruction& i = p.code[pc];
+        switch (i.op) {  // control flow
+            case sop::If:
+                if (r[i.a] == 0) pc = p.target[pc] - 1;  // to the ELSE part or the ENDIF
+                continue;
+            case sop::Else: pc = p.target[pc] - 1; continue;  // end of the IF part
+            case sop::EndIf: continue;
+            case sop::Loop:
+                counters[loops++] = 0;
+                if (i.imm == 0) pc = p.target[pc];
+                continue;
+            case sop::Break:
+                if (r[i.a] != 0) {
+                    --loops;
+                    pc = p.target[pc];  // past the ENDLOOP (loop's own increment skipped)
+                }
+                continue;
+            case sop::EndLoop:
+                if (++counters[loops - 1] < p.code[p.target[pc]].imm) {
+                    pc = p.target[pc];  // next iteration: the body follows the LOOP
+                } else {
+                    --loops;
+                }
+                continue;
+            default: break;
+        }
         const uint32_t a = r[i.a];
         const uint32_t b = i.b == kImmediateOperand ? i.imm : r[i.b & 31];
         uint32_t& d = r[i.d & 31];

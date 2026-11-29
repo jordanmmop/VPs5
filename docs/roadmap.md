@@ -98,29 +98,39 @@ les GPU réels restent à vérifier, ce que permet `--gpu compare`.
 Détails : [gpu-shaders.md](gpu-shaders.md). Débit sur llvmpipe : 118 M pixels/s pour un programme de
 286 instructions contre 1,6 M pixels/s pour l'interprète de référence.
 
-## Étape 0.10 — prochaine étape proposée : flot de contrôle et première ISA publique réelle
+## Étape 0.10 — flot de contrôle et première ISA publique réelle (faite)
 
-Toujours sans aucune donnée de la PS5, en se rapprochant d'un vrai GPU :
+| Objectif | Statut | Vérification |
+|---|---|---|
+| Branches et boucles dans les shaders du projet, traduites en flot de contrôle SPIR-V | fait | IF / ELSE / LOOP / BREAK structurés, pire cas borné ; `OpSelectionMerge` / `OpLoopMerge` ; programmes aléatoires avec branches identiques à Vulkan ; une erreur de dominance trouvée et corrigée |
+| Sous-ensemble de l'ISA RDNA 2 publiée par AMD (gfx1030), sur des shaders écrits pour le projet et compilés par le backend AMDGPU libre de LLVM | fait | 257 instructions ; 7 shaders en LLVM IR (boucles divergentes, textures, FMA, racine corrigée) ; ce ne sont pas des shaders PS5 |
+| Décodage comparé à `llvm-objdump` | fait | 3 387 instructions aux opérandes variés + 249 des shaders : texte identique ; 15 encodages hors sous-ensemble refusés |
+| Interprétation (registres scalaires et vectoriels, masque EXEC) et traduction en SPIR-V | fait | interprète par vagues de 32 voies identique au modèle de la source des 7 shaders ; vagues de 1, 7 et 32 voies identiques ; Vulkan identique à l'interprète (shaders compilés et programmes aléatoires du sous-ensemble) ; conversion UNORM et FMA rendues exactes, signe des zéros mesuré |
 
-1. **Branches et boucles** dans les shaders du projet, traduites en flot de contrôle structuré SPIR-V
-   (prérequis de tout code de GPU réel), comparées comme en 0.9.
-2. **Sous-ensemble de l'ISA RDNA 2 publiée par AMD** (cible `gfx1030`) : shaders écrits pour le projet,
-   compilés par le backend AMDGPU libre de LLVM, décodés (comparés à `llvm-objdump`), interprétés (registres
-   scalaires et vectoriels, masque EXEC) et traduits en SPIR-V. Ce ne sont **pas** des shaders de la PS5, dont
-   le GPU est une variante non documentée publiquement.
-3. *Critères* : décodage identique à `llvm-objdump` ; images comparées pixel à pixel entre l'interprète
-   RDNA 2, la traduction SPIR-V et le même shader en PVS ou GLSL ; refus explicite de toute instruction hors
-   du sous-ensemble ; débit mesuré.
+Détails : [gpu-rdna.md](gpu-rdna.md), [gpu-shaders.md](gpu-shaders.md). Sémantique RDNA 2 non vérifiée sur
+un vrai GPU ; comparaisons sur llvmpipe.
+
+## Étape 0.11 — prochaine étape proposée : calcul et mémoire sur le sous-ensemble RDNA 2
+
+Toujours sur des programmes écrits pour le projet et compilés par LLVM, sans donnée de la PS5 :
+
+1. **Shaders de calcul** (dispatch de groupes de vagues) écrits en OpenCL C ou en LLVM IR, avec la
+   **mémoire** (tampons lus et écrits : chargements scalaires et vectoriels), la **mémoire partagée (LDS)**
+   et les **barrières**.
+2. **Opérations entre voies** (`v_readlane`, DPP, `v_mbcnt`, ballot) : exécution par vague complète dans
+   l'interprète ; dans la traduction, sous-groupes Vulkan de taille fixée quand le GPU le permet, refus
+   explicite sinon.
+3. *Critères* : décodage identique à `llvm-objdump` ; tampons de sortie comparés octet par octet entre
+   l'interprète et Vulkan et recalculés indépendamment à partir des sources ; refus testés ; débit mesuré.
 
 ## Étapes suivantes (ordre indicatif)
 - Code traduit : accès mémoire moins coûteux (registres de travail sans sauvegarde quand ils sont morts,
   contrôle de TLB allégé pour la pile), traduction plus rapide ; mesuré comme en 0.6 et 0.7.
-## Étapes suivantes (ordre indicatif)
 - ~~Couche HLE minimale (sortie console, temps, mémoire, threads)~~ et ~~multi-thread invité,
   synchronisation, ordonnancement~~ : faits en 0.5 pour les programmes de test (jusqu'à 8 cœurs invités).
 - ~~Processeur de commandes GPU expérimental~~ (0.8) et ~~shaders traduits en SPIR-V~~ (0.9, jeu
-  d'instructions inventé) ; recompilation de shaders RDNA 2 → SPIR-V sur des shaders produits par le projet
-  (proposée en 0.10).
+  d'instructions inventé) ; ~~recompilation de shaders RDNA 2 → SPIR-V~~ (0.10, shaders de pixels écrits
+  pour le projet) ; calcul et mémoire (proposés en 0.11).
 - Audio, stockage, puis compatibilité avec des homebrew dont la distribution est autorisée.
 
 La compatibilité avec des logiciels PS5 réels ne sera annoncée qu'avec des tests démontrant leur exécution.

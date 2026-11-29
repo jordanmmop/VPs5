@@ -3,6 +3,7 @@
 #include <array>
 #include <span>
 #include <chrono>
+#include <functional>
 #include <cstring>
 #include <format>
 #include <stdexcept>
@@ -24,6 +25,7 @@
 #include "gpu/shaders/generated/triangle_smooth.frag.h"
 #include "gpu/shaders/generated/program.vert.h"
 #include "gpu/SpirvShader.h"
+#include "gpu/rdna/RdnaShader.h"
 #endif
 
 namespace ps5v::gpu {
@@ -44,7 +46,9 @@ void VulkanGpu::upload(unsigned, const Rect&, std::span<const uint8_t>) {}
 void VulkanGpu::download(unsigned, const Rect&, std::span<uint8_t>) {}
 void VulkanGpu::draw(unsigned, std::span<const Vertex>, Shading) {}
 void VulkanGpu::loadProgram(unsigned, const ShaderProgram&) {}
+void VulkanGpu::loadRdnaProgram(unsigned, const RdnaProgram&) {}
 double VulkanGpu::translationSeconds() const { return 0; }
+bool VulkanGpu::exactFma() const { return false; }
 void VulkanGpu::drawProgram(const ProgramDraw&, std::span<const Vertex>) {}
 void VulkanGpu::finish() {}
 std::vector<uint8_t> VulkanGpu::image(unsigned) { return {}; }
@@ -146,6 +150,9 @@ struct VulkanGpu::Impl {
     std::array<VkPipeline, kMaxPrograms> programs{};
     std::array<uint64_t, kMaxPrograms> programHash{};
     double translateSeconds = 0;
+    bool float64 = false;  // shaderFloat64 enabled
+    // Translates (PVS or RDNA 2) and installs the pipeline of program `id`, unless already there.
+    void install(unsigned id, uint64_t hash, const std::function<std::vector<uint32_t>()>& translate);
     struct Dummy {  // 1x1 transparent black image bound to empty texture slots
         VkImage image = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
@@ -240,6 +247,7 @@ struct VulkanGpu::Impl {
         getMemoryProperties =
             reinterpret_cast<PFN_vkGetPhysicalDeviceMemoryProperties>(load("vkGetPhysicalDeviceMemoryProperties"));
         auto createDevice = reinterpret_cast<PFN_vkCreateDevice>(load("vkCreateDevice"));
+        auto features = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures>(load("vkGetPhysicalDeviceFeatures"));
         auto getDeviceProcAddr = reinterpret_cast<PFN_vkGetDeviceProcAddr>(load("vkGetDeviceProcAddr"));
         if (!destroyInstance || !enumerate || !properties || !queues || !getMemoryProperties || !createDevice ||
             !getDeviceProcAddr) {
@@ -304,6 +312,14 @@ struct VulkanGpu::Impl {
         auto dci = vk<VkDeviceCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO);
         dci.queueCreateInfoCount = 1;
         dci.pQueueCreateInfos = &qci;
+        // Doubles, when available: exact fused multiply-add of the RDNA 2 translation (v0.10).
+        VkPhysicalDeviceFeatures available{}, enabled{};
+        if (features) features(physical, &available);
+        if (available.shaderFloat64 && !std::getenv("PS5V_GPU_NO_FLOAT64")) {
+            enabled.shaderFloat64 = VK_TRUE;
+            float64 = true;
+        }
+        dci.pEnabledFeatures = &enabled;
         if (createDevice(physical, &dci, nullptr, &device) != VK_SUCCESS) return "creation du peripherique Vulkan impossible";
 #define PS5V_LOAD(fn)                                                                               \
     fn = reinterpret_cast<PFN_vk##fn>(getDeviceProcAddr(device, "vk" #fn));                        \
@@ -750,13 +766,22 @@ void VulkanGpu::draw(unsigned id, std::span<const Vertex> vertices, Shading shad
 }
 
 void VulkanGpu::loadProgram(unsigned id, const ShaderProgram& program) {
-    Impl& v = *impl_;
-    if (v.programs[id] && v.programHash[id] == program.hash) return;  // same code: keep the pipeline
+    impl_->install(id, program.hash, [&] { return translateToSpirv(program); });
+}
+
+void VulkanGpu::loadRdnaProgram(unsigned id, const RdnaProgram& program) {
+    impl_->install(id, program.hash ^ 0x5244'4E41'5244'4E41ULL ^ (impl_->float64 ? 1U : 0U),
+                   [&] { return translateRdnaToSpirv(program, impl_->float64); });
+}
+
+void VulkanGpu::Impl::install(unsigned id, uint64_t hash, const std::function<std::vector<uint32_t>()>& translate) {
+    Impl& v = *this;
+    if (v.programs[id] && v.programHash[id] == hash) return;  // same code: keep the pipeline
     v.flush();  // the previous pipeline may still be used by the batch
     if (v.programs[id]) v.DestroyPipeline(v.device, v.programs[id], nullptr);
     v.programs[id] = VK_NULL_HANDLE;
     const auto t0 = std::chrono::steady_clock::now();
-    const std::vector<uint32_t> spirv = translateToSpirv(program);
+    const std::vector<uint32_t> spirv = translate();
     const VkShaderModule fs = v.shader(spirv.data(), spirv.size() * 4);
     const VkVertexInputBindingDescription binding{0, 16, VK_VERTEX_INPUT_RATE_VERTEX};
     const std::array<VkVertexInputAttributeDescription, 3> attrs = {
@@ -770,7 +795,7 @@ void VulkanGpu::loadProgram(unsigned id, const ShaderProgram& program) {
         throw;
     }
     v.DestroyShaderModule(v.device, fs, nullptr);
-    v.programHash[id] = program.hash;
+    v.programHash[id] = hash;
     v.translateSeconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 }
 
@@ -831,6 +856,7 @@ void VulkanGpu::drawProgram(const ProgramDraw& d, std::span<const Vertex> vertic
 }
 
 double VulkanGpu::translationSeconds() const { return impl_->translateSeconds; }
+bool VulkanGpu::exactFma() const { return impl_->float64; }
 
 void VulkanGpu::finish() { impl_->flush(); }
 

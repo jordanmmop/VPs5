@@ -229,7 +229,26 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                 onBackends([&](Backend& b) { b.loadProgram(id, program); });
                 programs_[id] = std::move(program);
                 programLoaded_[id] = true;
+                programRdna_[id] = false;
                 ++report_.programsLoaded;
+                break;
+            }
+            case op::LoadRdna: {
+                if (n < 3) return fail(kErrInvalid, std::format("{} : numero, options et au moins un mot de code attendus", name));
+                const uint32_t id = p[0], flags = p[1];
+                if (id >= kMaxPrograms) return fail(kErrInvalid, std::format("{} : programme {} hors limites (0 a {})", name, id, kMaxPrograms - 1));
+                if (flags & ~0xFF01U) return fail(kErrInvalid, std::format("{} : options 0x{:X} inconnues", name, flags));
+                RdnaProgram program;
+                if (std::string why = buildRdnaProgram(std::span<const uint32_t>(p + 2, n - 2), flags, program); !why.empty()) {
+                    return fail(kErrInvalid, std::format("{} {} refuse : {}", name, id, why));
+                }
+                onBackends([&](Backend& b) { b.loadRdnaProgram(id, program); });
+                report_.rdnaInstructions += program.code.size();
+                rdnaPrograms_[id] = std::move(program);
+                programLoaded_[id] = true;
+                programRdna_[id] = true;
+                ++report_.programsLoaded;
+                ++report_.rdnaProgramsLoaded;
                 break;
             }
             case op::DrawProgram: {
@@ -252,7 +271,7 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                     if (t == d.surface) {
                         return fail(kErrInvalid, std::format("{} : la surface {} serait lue (texture {}) et dessinee a la fois", name, t, k));
                     }
-                    if (programs_[d.program].textureMask & (1U << k)) {
+                    if (programRdna_[d.program] || (programs_[d.program].textureMask & (1U << k))) {
                         texturesInexact = texturesInexact || surfaces_[t].smooth || surfaces_[t].floats;
                     }
                 }
@@ -272,7 +291,8 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                 }
                 onBackends([&](Backend& b) { b.drawProgram(d, v); });
                 // Float results (and anything sampled from an inexact surface) are compared with a measured tolerance.
-                surfaces_[d.surface].floats = surfaces_[d.surface].floats || programs_[d.program].usesFloat || texturesInexact;
+                const bool usesFloat = programRdna_[d.program] ? rdnaPrograms_[d.program].usesFloat : programs_[d.program].usesFloat;
+                surfaces_[d.surface].floats = surfaces_[d.surface].floats || usesFloat || texturesInexact;
                 ++report_.programDraws;
                 report_.shadedTriangles += count / 3;
                 break;
@@ -284,7 +304,7 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                 break;
             }
             default:
-                return fail(kErrInvalid, std::format("opcode 0x{:02X} inconnu (format PVG : 0x00 a 0x09)", opcode));
+                return fail(kErrInvalid, std::format("opcode 0x{:02X} inconnu (format PVG : 0x00 a 0x0A)", opcode));
         }
         ++report_.packets;
         at += 1 + n;
@@ -355,7 +375,10 @@ void CommandProcessor::compareAll() {
 
 GpuReport CommandProcessor::report() {
     std::lock_guard lock(mutex_);
-    if (vulkan_) report_.translationSeconds = vulkan_->translationSeconds();
+    if (vulkan_) {
+        report_.translationSeconds = vulkan_->translationSeconds();
+        report_.exactFma = vulkan_->exactFma();
+    }
     if (report_.surfaces.empty()) {
         for (unsigned id = 0; id < kMaxSurfaces; ++id) {
             if (surfaces_[id].exists) {
