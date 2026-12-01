@@ -110,18 +110,28 @@ Détails : [gpu-shaders.md](gpu-shaders.md). Débit sur llvmpipe : 118 M pixels/
 Détails : [gpu-rdna.md](gpu-rdna.md), [gpu-shaders.md](gpu-shaders.md). Sémantique RDNA 2 non vérifiée sur
 un vrai GPU ; comparaisons sur llvmpipe.
 
-## Étape 0.11 — prochaine étape proposée : calcul et mémoire sur le sous-ensemble RDNA 2
+## Étape 0.11 — calcul et mémoire sur le sous-ensemble RDNA 2 (faite)
 
-Toujours sur des programmes écrits pour le projet et compilés par LLVM, sans donnée de la PS5 :
+| Objectif | Statut | Vérification |
+|---|---|---|
+| Shaders de calcul (groupes de vagues) en LLVM IR, avec tampons (chargements scalaires et vectoriels, écritures, atomiques), LDS et barrières | fait | 6 shaders écrits pour le projet (réduction, somme préfixe, transposition, histogramme, opérations de vague, équation de la chaleur) ; interprète identique aux modèles de leurs sources ; barrières vérifiées (les retirer fausse le résultat) |
+| Opérations entre voies (`v_readlane`, DPP, `v_mbcnt`, ballot, `v_permlane`, `ds_bpermute`, `ds_swizzle`) | fait, avec une limite | vague complète dans l'interprète ; dans la traduction, votes et échanges en mémoire partagée pour un groupe d'une vague ; groupes de plusieurs vagues refusés : llvmpipe n'a pas de sous-groupes de 32, donc la voie « sous-groupes » n'est pas écrite faute de pouvoir la vérifier |
+| Décodage identique à `llvm-objdump` | fait | 4 586 instructions du sous-ensemble étendu + 462 des 13 shaders ; 24 encodages refusés |
+| Tampons comparés entre l'interprète et Vulkan et recalculés à partir des sources ; refus testés ; débit mesuré | fait | 87 396 mots identiques (6 shaders) ; programmes aléatoires en vagues identiques ; programme x86 `compute` identique au calcul Python (222 096 mots en mode `compare`) ; 1,1 à 7 M fils/s pour l'interprète, 12 à 49 M fils/s pour Vulkan (llvmpipe) |
 
-1. **Shaders de calcul** (dispatch de groupes de vagues) écrits en OpenCL C ou en LLVM IR, avec la
-   **mémoire** (tampons lus et écrits : chargements scalaires et vectoriels), la **mémoire partagée (LDS)**
-   et les **barrières**.
-2. **Opérations entre voies** (`v_readlane`, DPP, `v_mbcnt`, ballot) : exécution par vague complète dans
-   l'interprète ; dans la traduction, sous-groupes Vulkan de taille fixée quand le GPU le permet, refus
-   explicite sinon.
-3. *Critères* : décodage identique à `llvm-objdump` ; tampons de sortie comparés octet par octet entre
-   l'interprète et Vulkan et recalculés indépendamment à partir des sources ; refus testés ; débit mesuré.
+Détails : [gpu-rdna.md](gpu-rdna.md) §9. Sémantique non vérifiée sur un vrai GPU RDNA 2.
+
+## Étape 0.12 — prochaine étape proposée : pipeline graphique RDNA 2 complet
+
+Toujours sur des shaders écrits pour le projet et compilés par LLVM, sans donnée de la PS5 :
+
+1. **Shaders de sommets** RDNA 2 (`amdgpu_vs`) : lecture des sommets dans des tampons, **exports** de position
+   et de paramètres (`exp pos0`, `exp param*`), au lieu des positions fixées par les paquets.
+2. **Interpolation** des paramètres dans les shaders de pixels par les instructions d'interpolation
+   (`v_interp_p1_f32` / `v_interp_p2_f32`, M0) et **exports** de couleur (`exp mrt0`), qui remplacent la
+   convention de sortie du projet.
+3. *Critères* : décodage identique à `llvm-objdump` ; images de l'interprète comparées pixel à pixel à
+   Vulkan et recalculées indépendamment à partir des sources ; écart d'interpolation mesuré ; refus testés.
 
 ## Étapes suivantes (ordre indicatif)
 - Code traduit : accès mémoire moins coûteux (registres de travail sans sauvegarde quand ils sont morts,
@@ -130,7 +140,7 @@ Toujours sur des programmes écrits pour le projet et compilés par LLVM, sans d
   synchronisation, ordonnancement~~ : faits en 0.5 pour les programmes de test (jusqu'à 8 cœurs invités).
 - ~~Processeur de commandes GPU expérimental~~ (0.8) et ~~shaders traduits en SPIR-V~~ (0.9, jeu
   d'instructions inventé) ; ~~recompilation de shaders RDNA 2 → SPIR-V~~ (0.10, shaders de pixels écrits
-  pour le projet) ; calcul et mémoire (proposés en 0.11).
+  pour le projet) ; ~~calcul et mémoire~~ (0.11) ; pipeline graphique complet (proposé en 0.12).
 - Audio, stockage, puis compatibilité avec des homebrew dont la distribution est autorisée.
 
 La compatibilité avec des logiciels PS5 réels ne sera annoncée qu'avec des tests démontrant leur exécution.

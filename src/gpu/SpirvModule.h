@@ -40,12 +40,18 @@ inline constexpr uint32_t ExtInstImport = 11, ExtInst = 12, MemoryModel = 14, En
                    LogicalAnd = 167, LogicalNot = 168, UGreaterThan = 172, SGreaterThan = 173, UGreaterThanEqual = 174,
                    SGreaterThanEqual = 175, ULessThanEqual = 178, SLessThanEqual = 179, FOrdNotEqual = 182,
                    FOrdLessThanEqual = 188, FOrdGreaterThanEqual = 190, Not = 200, BitReverse = 204, BitCount = 205,
-                   ConstantComposite = 44, FConvert = 115, LogicalEqual = 164;
+                   ConstantComposite = 44, FConvert = 115, LogicalEqual = 164,
+                   // compute shaders (v0.11)
+                   ImageTexelPointer = 60, ImageRead = 98, ImageWrite = 99, ControlBarrier = 224, AtomicIAdd = 234,
+                   AtomicISub = 235, AtomicSMin = 236, AtomicUMin = 237, AtomicSMax = 238, AtomicUMax = 239, AtomicAnd = 240,
+                   AtomicOr = 241, AtomicXor = 242;
 }
 inline constexpr uint32_t kDecBlock = 2, kDecArrayStride = 6, kDecBuiltIn = 11, kDecFlat = 14, kDecLocation = 30,
                    kDecBinding = 33, kDecDescriptorSet = 34, kDecOffset = 35, kDecNoContraction = 42;
-inline constexpr uint32_t kBuiltInFragCoord = 15;
-inline constexpr uint32_t kUniformConstant = 0, kInput = 1, kOutput = 3, kPrivate = 6, kFunction = 7, kPushConstant = 9;
+inline constexpr uint32_t kBuiltInFragCoord = 15, kBuiltInWorkgroupId = 26, kBuiltInLocalInvocationId = 27,
+                          kBuiltInLocalInvocationIndex = 29;
+inline constexpr uint32_t kUniformConstant = 0, kInput = 1, kOutput = 3, kWorkgroup = 4, kPrivate = 6, kFunction = 7,
+                          kPushConstant = 9, kImageStorage = 11;
 inline constexpr uint32_t kGlslRoundEven = 2, kGlslFloor = 8, kGlslSqrt = 31, kGlslTrunc = 3, kGlslCeil = 9,
                           kGlslInverseSqrt = 32, kGlslFma = 50, kGlslFindILsb = 73, kGlslFindUMsb = 75;
 
@@ -141,7 +147,18 @@ public:
         return op(Op::Load, tUint, {ptr});
     }
 
+    uint32_t variable(uint32_t ptrType, uint32_t storage) {
+        const uint32_t v = m_.id();
+        Module::emit(m_.globals, Op::Variable, {ptrType, v, storage});
+        return v;
+    }
+
+    // Header, types and push constants of every shader, then the fragment interface.
     void declare() {
+        declareCommon();
+        declareFragment();
+    }
+    void declareCommon() {
         std::vector<uint32_t>& h = m_.header;
         Module::emit(h, Op::Capability, {1});  // Shader
         glsl = m_.id();
@@ -188,12 +205,9 @@ public:
         Module::emit(g, Op::TypePointer, {tPtrPcUint, kPushConstant, tUint});
         tPtrFnUint = m_.id();
         Module::emit(g, Op::TypePointer, {tPtrFnUint, kFunction, tUint});
-
-        auto variable = [&](uint32_t ptrType, uint32_t storage) {
-            const uint32_t v = m_.id();
-            Module::emit(g, Op::Variable, {ptrType, v, storage});
-            return v;
-        };
+        vPush = variable(tPtrPc, kPushConstant);
+    }
+    void declareFragment() {
         vFragCoord = variable(tPtrInV4, kInput);
         Module::emit(m_.decorations, Op::Decorate, {vFragCoord, kDecBuiltIn, kBuiltInFragCoord});
         vFlat = variable(tPtrInUint, kInput);
@@ -206,7 +220,6 @@ public:
         Module::emit(m_.decorations, Op::Decorate, {vTriangle, kDecFlat});
         vOut = variable(tPtrOutV4, kOutput);
         Module::emit(m_.decorations, Op::Decorate, {vOut, kDecLocation, 0});
-        vPush = variable(tPtrPc, kPushConstant);
         for (unsigned s = 0; s < kTextureSlots; ++s) {
             vTex[s] = variable(tPtrImage, kUniformConstant);
             Module::emit(m_.decorations, Op::Decorate, {vTex[s], kDecDescriptorSet, 0});

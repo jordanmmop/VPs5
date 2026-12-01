@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstring>
 #include <format>
 
 #include "gpu/rdna/RdnaShader.h"
@@ -145,6 +146,34 @@ uint32_t bfe(uint32_t v, uint32_t offset, uint32_t width, bool sign) {
     return r;
 }
 
+// Read-modify-write of buffer and LDS atomics.
+uint32_t atomicResult(Op op, uint32_t old, uint32_t v) {
+    switch (op) {
+        case Op::BUFFER_ATOMIC_ADD: case Op::DS_ADD_U32: case Op::DS_ADD_RTN_U32: return old + v;
+        case Op::BUFFER_ATOMIC_SUB: case Op::DS_SUB_U32: case Op::DS_SUB_RTN_U32: return old - v;
+        case Op::BUFFER_ATOMIC_SMIN: case Op::DS_MIN_I32: case Op::DS_MIN_RTN_I32: return static_cast<uint32_t>(std::min(s32(old), s32(v)));
+        case Op::BUFFER_ATOMIC_SMAX: case Op::DS_MAX_I32: case Op::DS_MAX_RTN_I32: return static_cast<uint32_t>(std::max(s32(old), s32(v)));
+        case Op::BUFFER_ATOMIC_UMIN: case Op::DS_MIN_U32: case Op::DS_MIN_RTN_U32: return std::min(old, v);
+        case Op::BUFFER_ATOMIC_UMAX: case Op::DS_MAX_U32: case Op::DS_MAX_RTN_U32: return std::max(old, v);
+        case Op::BUFFER_ATOMIC_AND: case Op::DS_AND_B32: case Op::DS_AND_RTN_B32: return old & v;
+        case Op::BUFFER_ATOMIC_OR: case Op::DS_OR_B32: case Op::DS_OR_RTN_B32: return old | v;
+        default: return old ^ v;  // xor
+    }
+}
+
+// DPP16 source lane of lane l (-1: outside the row), RDNA 2 controls (rows of 16 lanes).
+int dppSource(uint16_t c, unsigned l) {
+    const unsigned row = l & ~15U, i = l & 15U, n = c & 0xFU;
+    if (c <= 0xFF) return static_cast<int>((l & ~3U) + ((c >> (2 * (l & 3))) & 3));  // quad_perm
+    if (c <= 0x10F) return i + n <= 15 ? static_cast<int>(l + n) : -1;                // row_shl: reads lane + n
+    if (c <= 0x11F) return i >= n ? static_cast<int>(l - n) : -1;                     // row_shr: reads lane - n
+    if (c <= 0x12F) return static_cast<int>(row + ((i - n) & 15U));                   // row_ror
+    if (c == 0x140) return static_cast<int>(row + 15 - i);                            // row_mirror
+    if (c == 0x141) return static_cast<int>((l & ~7U) + 7 - (l & 7U));                // row_half_mirror
+    if (c <= 0x15F) return static_cast<int>(row + n);                                 // row_share
+    return static_cast<int>(row + (i ^ n));                                           // row_xmask
+}
+
 struct Wave {
     std::array<uint32_t, 128> s{};  // SGPR space (106 vcc_lo, 107 vcc_hi, 124 m0, 125 null, 126 exec_lo, 127 exec_hi)
     bool scc = false;
@@ -168,6 +197,14 @@ std::string buildRdnaProgram(std::span<const uint32_t> words, uint32_t flags, Rd
     out.words.assign(words.begin(), words.end());
     out.packedOutput = flags & kRdnaPackedOutput;
     out.floatMode = static_cast<uint8_t>(flags >> 8);
+    out.compute = flags & kRdnaCompute;
+    out.ldsBytes = ((flags >> 16) & 0xFF) * 512;
+    if (flags >> 24) return std::format("drapeaux de programme RDNA 2 inconnus (0x{:08X})", flags);
+    if (!out.compute && out.ldsBytes) return "LDS demandee pour un shader de pixels";
+    if (out.compute && out.packedOutput) return "sortie empaquetee demandee pour un shader de calcul";
+    if (out.ldsBytes > kRdnaMaxLdsBytes) {
+        return std::format("LDS de {} octets (au plus {} dans ce projet)", out.ldsBytes, kRdnaMaxLdsBytes);
+    }
     if (out.floatMode & 0x3) return std::format("mode d'arrondi f32 {} non pris en charge (seul l'arrondi au plus proche)", out.floatMode & 3);
     const uint32_t end = static_cast<uint32_t>(words.size() * 4);
     unsigned vmax = 8;
@@ -185,6 +222,16 @@ std::string buildRdnaProgram(std::span<const uint32_t> words, uint32_t flags, Rd
         if (in.op == Op::V_MAD_I64_I32 && in.sdst.code != reg::Null) {
             return where + " : retenue de v_mad_i64_i32 non prise en charge";
         }
+        const Format f = info(in).format;
+        const bool crossDs = in.op == Op::DS_BPERMUTE_B32 || in.op == Op::DS_SWIZZLE_B32;
+        const bool memory = f == Format::SMEM || f == Format::MUBUF || (f == Format::DS && !crossDs);
+        if (!out.compute && (memory || in.op == Op::S_BARRIER || (isCrossLane(in) && in.op != Op::V_READFIRSTLANE_B32))) {
+            return where + " : memoire, barriere et operations entre voies reservees aux shaders de calcul";
+        }
+        if (out.compute && in.op == Op::IMAGE_LOAD) return where + " : image_load reserve aux shaders de pixels";
+        if (f == Format::DS && !crossDs && out.ldsBytes == 0) return where + " : acces a la LDS sans LDS allouee";
+        out.crossLane = out.crossLane || isCrossLane(in);
+        out.barrier = out.barrier || in.op == Op::S_BARRIER;
         auto see = [&](const Operand& o) {
             if (o.isVgpr()) vmax = std::max(vmax, static_cast<unsigned>(o.code - reg::Vgpr0 + o.count));
         };
@@ -206,33 +253,37 @@ std::string buildRdnaProgram(std::span<const uint32_t> words, uint32_t flags, Rd
     return {};
 }
 
-std::string runRdnaWave(const RdnaProgram& p, std::span<const ShaderPixel> pixels, const ShaderTextures& textures,
-                        std::span<uint32_t> colours) {
-    const unsigned lanes = static_cast<unsigned>(std::min<std::size_t>(pixels.size(), 32));
+namespace {
+
+// What the instructions reach outside the registers.
+struct Env {
+    const ShaderTextures* textures = nullptr;  // pixel shaders
+    std::span<const RdnaBuffer> buffers;        // compute shaders
+    std::vector<uint32_t>* lds = nullptr;       // LDS of the group
+};
+
+struct WaveRun {
     Wave w;
-    w.v.assign(std::size_t{p.vgprs} * 32, 0);
-    for (unsigned k = 0; k < kTextureSlots; ++k) {
-        w.s[8 * k] = k;
-        w.s[8 * k + 1] = textures.width[k];
-        w.s[8 * k + 2] = textures.height[k];
-    }
-    for (unsigned k = 0; k < 8; ++k) w.s[32 + k] = pixels.empty() ? 0 : pixels[0].constants[k];
-    w.s[reg::ExecLo] = lanes == 32 ? 0xFFFFFFFFU : (1U << lanes) - 1;
-    for (unsigned l = 0; l < lanes; ++l) {
-        const ShaderPixel& px = pixels[l];
-        w.vr(0, l) = px.x;
-        w.vr(1, l) = px.y;
-        w.vr(2, l) = px.triangle;
-        w.vr(3, l) = px.flat;
-        for (unsigned k = 0; k < 4; ++k) w.vr(4 + k, l) = u(px.smooth[k]);
-    }
+    std::size_t pc = 0;
+    uint64_t steps = 0;
+    bool done = false;
+};
+
+// Runs a wave until its end (done) or an s_barrier (pc after it). Empty string, or why it stopped.
+std::string runUntilBarrier(const RdnaProgram& p, WaveRun& run, const Env& env) {
+    Wave& w = run.w;
+    std::size_t& pc = run.pc;
+    uint64_t& steps = run.steps;
     const bool flushIn = p.flushInputs(), flushOut = p.flushOutputs();
 
     auto sread = [&](const rdna::Instruction& in, const Operand& o) -> uint32_t {
         if (o.code < 128) return o.code == reg::Null ? 0 : w.s[o.code];
         return inlineValue(o.code, in.literal);
     };
+    // DPP16: values of source 0 fetched from other lanes (set for one instruction).
+    const std::array<uint32_t, 32>* dppValues = nullptr;
     auto vread = [&](const rdna::Instruction& in, const Operand& o, unsigned l) -> uint32_t {
+        if (dppValues && &o == &in.src[0]) return (*dppValues)[l];
         return o.isVgpr() ? w.vr(o.code - reg::Vgpr0, l) : sread(in, o);
     };
     auto vread64 = [&](const rdna::Instruction& in, const Operand& o, unsigned l) -> uint64_t {
@@ -262,12 +313,22 @@ std::string runRdnaWave(const RdnaProgram& p, std::span<const ShaderPixel> pixel
     };
     auto texel = [&](uint32_t slot, uint32_t wd, uint32_t ht, uint32_t x, uint32_t y) -> uint32_t {
         // Outside the descriptor's size, or outside the real texture (descriptor rewritten by the program): 0.
-        if (slot >= kTextureSlots || x >= wd || y >= ht || x >= textures.width[slot] || y >= textures.height[slot]) return 0;
-        return textures.texel(slot, x, y);
+        const ShaderTextures* t = env.textures;
+        if (!t || slot >= kTextureSlots || x >= wd || y >= ht || x >= t->width[slot] || y >= t->height[slot]) return 0;
+        return t->texel(slot, x, y);
     };
 
-    uint64_t steps = 0;
-    std::size_t pc = 0;
+    // Buffer word at byte address a of the buffer of the descriptor (slot, num_records), or null.
+    auto bufferWord = [&](uint32_t slot, uint32_t records, uint64_t a) -> uint8_t* {
+        if (slot >= env.buffers.size()) return nullptr;
+        const std::span<uint8_t> b = env.buffers[slot].bytes;
+        if (a + 4 > records || a + 4 > b.size()) return nullptr;
+        return b.data() + a;
+    };
+    auto ldsWord = [&](uint64_t a) -> uint32_t* {
+        if (!env.lds || a + 4 > env.lds->size() * 4) return nullptr;
+        return &(*env.lds)[a / 4];
+    };
     while (pc < p.code.size()) {
         if (++steps > kRdnaMaxWaveSteps) {
             return std::format("vague arretee apres {} instructions (boucle sans fin ?)", kRdnaMaxWaveSteps);
@@ -282,6 +343,7 @@ std::string runRdnaWave(const RdnaProgram& p, std::span<const ShaderPixel> pixel
                 switch (in.op) {
                     case Op::S_ENDPGM:
                     case Op::S_CODE_END: pc = p.code.size(); continue;
+                    case Op::S_BARRIER: return {};  // the caller resumes the wave after the barrier
                     case Op::S_BRANCH: take = true; break;
                     case Op::S_CBRANCH_SCC0: take = !w.scc; break;
                     case Op::S_CBRANCH_SCC1: take = w.scc; break;
@@ -308,6 +370,10 @@ std::string runRdnaWave(const RdnaProgram& p, std::span<const ShaderPixel> pixel
                         break;
                     }
                     case Op::S_MULK_I32: swrite(in.dst.code, d * k); break;
+                    case Op::S_WAITCNT_VSCNT:
+                    case Op::S_WAITCNT_VMCNT:
+                    case Op::S_WAITCNT_EXPCNT:
+                    case Op::S_WAITCNT_LGKMCNT: break;  // memory completes in order here
                     default: {  // s_cmpk_*
                         const std::string_view c = condition(in.op);
                         const bool sign = std::string_view(oi.name).ends_with("i32");
@@ -485,10 +551,155 @@ std::string runRdnaWave(const RdnaProgram& p, std::span<const ShaderPixel> pixel
                 }
                 continue;
             }
+            case Format::SMEM: {  // s_buffer_load_dword*: the address's 2 low bits are ignored
+                const unsigned rs = in.resource;
+                const uint32_t base = (in.soffset == reg::Null ? 0 : sread(in, Operand{in.soffset})) + in.memOffset;
+                for (unsigned k = 0; k < in.dst.count; ++k) {
+                    const uint8_t* m = bufferWord(w.s[rs], w.s[rs + 2], uint64_t{base & ~3U} + 4 * k);
+                    uint32_t v = 0;
+                    if (m) std::memcpy(&v, m, 4);
+                    swrite(static_cast<uint16_t>(in.dst.code + k), v);
+                }
+                continue;
+            }
+            case Format::MUBUF: {
+                if (in.op == Op::BUFFER_GL0_INV || in.op == Op::BUFFER_GL1_INV) continue;  // caches: nothing here
+                const unsigned rs = in.resource;
+                const uint32_t slot = w.s[rs], records = w.s[rs + 2], so = sread(in, Operand{in.soffset});
+                const bool store = isMemoryStore(in.op), atomic = isBufferAtomic(in.op);
+                const unsigned n = memoryDwords(in.op);
+                const unsigned data = (store ? in.src[0].code : in.dst.code) - reg::Vgpr0;
+                const unsigned vaddr = in.src[in.sources - 1].code - reg::Vgpr0;
+                for (unsigned l = 0; l < 32; ++l) {
+                    if (!((exec >> l) & 1)) continue;
+                    const uint64_t a = uint64_t{so} + in.memOffset + (in.offen ? w.vr(vaddr, l) : 0);
+                    if (a & 3) {
+                        return std::format("octet 0x{:X} : acces au tampon non aligne (adresse {}), non pris en charge",
+                                           in.offset, a);
+                    }
+                    for (unsigned k = 0; k < n; ++k) {
+                        uint8_t* m = bufferWord(slot, records, a + 4 * k);
+                        if (atomic) {
+                            uint32_t old = 0;
+                            if (m) {
+                                std::memcpy(&old, m, 4);
+                                const uint32_t v = atomicResult(in.op, old, w.vr(data, l));
+                                std::memcpy(m, &v, 4);
+                            }
+                            if (in.glc) w.vr(data, l) = old;  // glc: the value before the operation
+                        } else if (store) {
+                            if (m) std::memcpy(m, &w.vr(data + k, l), 4);
+                        } else {
+                            uint32_t v = 0;
+                            if (m) std::memcpy(&v, m, 4);
+                            w.vr(data + k, l) = v;
+                        }
+                    }
+                }
+                continue;
+            }
+            case Format::DS: {
+                const unsigned vd = in.dst.code - reg::Vgpr0;
+                if (in.op == Op::DS_BPERMUTE_B32 || in.op == Op::DS_SWIZZLE_B32) {
+                    // Cross-lane through the LDS hardware: lane l reads lane j; an inactive lane j gives 0.
+                    const bool bperm = in.op == Op::DS_BPERMUTE_B32;
+                    const unsigned src = (bperm ? in.src[1] : in.src[0]).code - reg::Vgpr0, ra = in.src[0].code - reg::Vgpr0;
+                    std::array<uint32_t, 32> vals{}, sel{};
+                    for (unsigned l = 0; l < 32; ++l) {
+                        vals[l] = w.vr(src, l);
+                        if (bperm) {
+                            sel[l] = ((w.vr(ra, l) + in.memOffset) >> 2) & 31;
+                        } else if (in.memOffset & 0x8000) {  // quad permutation
+                            sel[l] = (l & ~3U) + ((in.memOffset >> (2 * (l & 3))) & 3);
+                        } else {  // bit masks: ((l & and) | or) ^ xor
+                            const uint32_t m = in.memOffset;
+                            sel[l] = (((l & m) & 0x1F) | ((m >> 5) & 0x1F)) ^ ((m >> 10) & 0x1F);
+                        }
+                    }
+                    for (unsigned l = 0; l < 32; ++l) {
+                        if ((exec >> l) & 1) w.vr(vd, l) = ((exec >> sel[l]) & 1) ? vals[sel[l]] : 0;
+                    }
+                    continue;
+                }
+                const unsigned ra = in.src[0].code - reg::Vgpr0;
+                for (unsigned l = 0; l < 32; ++l) {
+                    if (!((exec >> l) & 1)) continue;
+                    const uint64_t base = w.vr(ra, l);
+                    const bool two = in.op == Op::DS_WRITE2_B32 || in.op == Op::DS_READ2_B32;
+                    const uint64_t a0 = two ? base + 4 * (in.memOffset & 0xFF) : base + in.memOffset;
+                    const uint64_t a1 = two ? base + 4 * uint64_t{in.offset1} : a0 + 4;
+                    if ((a0 | a1) & 3) {
+                        return std::format("octet 0x{:X} : acces a la LDS non aligne (adresse {}), non pris en charge",
+                                           in.offset, a0);
+                    }
+                    auto load = [&](uint64_t a) {
+                        const uint32_t* m = ldsWord(a);
+                        return m ? *m : 0U;
+                    };
+                    auto store = [&](uint64_t a, uint32_t v) {
+                        if (uint32_t* m = ldsWord(a)) *m = v;
+                    };
+                    switch (in.op) {
+                        case Op::DS_WRITE_B32: store(a0, w.vr(in.src[1].code - reg::Vgpr0, l)); break;
+                        case Op::DS_WRITE_B64:
+                        case Op::DS_WRITE2_B32: {
+                            const uint32_t x = w.vr(in.src[1].code - reg::Vgpr0, l);
+                            const uint32_t y = in.op == Op::DS_WRITE_B64 ? w.vr(in.src[1].code - reg::Vgpr0 + 1, l)
+                                                                          : w.vr(in.src[2].code - reg::Vgpr0, l);
+                            store(a0, x);
+                            store(a1, y);
+                            break;
+                        }
+                        case Op::DS_READ_B32: w.vr(vd, l) = load(a0); break;
+                        case Op::DS_READ_B64:
+                        case Op::DS_READ2_B32: {
+                            const uint32_t x = load(a0), y = load(a1);
+                            w.vr(vd, l) = x;
+                            w.vr(vd + 1, l) = y;
+                            break;
+                        }
+                        default: {  // atomics, in lane order
+                            const uint32_t old = load(a0);
+                            if (ldsWord(a0)) store(a0, atomicResult(in.op, old, w.vr(in.src[1].code - reg::Vgpr0, l)));
+                            if (returnsValue(in.op)) w.vr(vd, l) = old;
+                            break;
+                        }
+                    }
+                }
+                continue;
+            }
             default: break;
         }
         // Vector instructions: per active lane.
         if (in.op == Op::V_NOP) continue;
+        if (in.op == Op::V_READLANE_B32) {  // any lane, whatever EXEC
+            swrite(in.dst.code, w.vr(in.src[0].code - reg::Vgpr0, sread(in, in.src[1]) & 31));
+            continue;
+        }
+        if (in.op == Op::V_WRITELANE_B32) {
+            w.vr(in.dst.code - reg::Vgpr0, sread(in, in.src[1]) & 31) = sread(in, in.src[0]);
+            continue;
+        }
+        if (in.op == Op::V_PERMLANE16_B32 || in.op == Op::V_PERMLANEX16_B32) {
+            // Lane i of a row reads lane sel[i] of its row (permlane16) or of the other row (permlanex16);
+            // an inactive source lane without fi: 0 with bound_ctrl, else the lane keeps its value.
+            const uint64_t sel = uint64_t{sread(in, in.src[1])} | uint64_t{sread(in, in.src[2])} << 32;
+            const unsigned r0 = in.src[0].code - reg::Vgpr0, vd = in.dst.code - reg::Vgpr0;
+            const bool fi = in.opsel & 1, bc = (in.opsel >> 1) & 1;
+            std::array<uint32_t, 32> vals{};
+            for (unsigned l = 0; l < 32; ++l) vals[l] = w.vr(r0, l);
+            for (unsigned l = 0; l < 32; ++l) {
+                if (!((exec >> l) & 1)) continue;
+                const unsigned row = in.op == Op::V_PERMLANEX16_B32 ? (l & 16U) ^ 16U : l & 16U;
+                const unsigned src = row + static_cast<unsigned>((sel >> (4 * (l & 15))) & 0xF);
+                if (((exec >> src) & 1) || fi) {
+                    w.vr(vd, l) = vals[src];
+                } else if (bc) {
+                    w.vr(vd, l) = 0;
+                }
+            }
+            continue;
+        }
         if (in.op == Op::V_READFIRSTLANE_B32) {
             const unsigned l = exec == 0 ? 0 : static_cast<unsigned>(std::countr_zero(exec));
             swrite(in.dst.code, w.vr(in.src[0].code - reg::Vgpr0, l));
@@ -523,8 +734,23 @@ std::string runRdnaWave(const RdnaProgram& p, std::span<const ShaderPixel> pixel
         }
         const unsigned vd = in.dst.code - reg::Vgpr0;
         uint32_t carry = 0;
+        // DPP16: source 0 from another lane of the row; lanes disabled by the row / bank masks, or whose
+        // source is invalid without bound_ctrl, do not execute.
+        std::array<uint32_t, 32> dpp{};
+        uint32_t dppOn = 0xFFFFFFFFU;
+        if (in.dpp) {
+            const unsigned r0 = in.src[0].code - reg::Vgpr0;
+            for (unsigned l = 0; l < 32; ++l) {
+                const int src = dppSource(in.dppCtrl, l);
+                const bool valid = src >= 0 && (((exec >> src) & 1) || in.fetchInactive);
+                const bool enabled = ((in.rowMask >> (l >> 4)) & 1) && ((in.bankMask >> ((l >> 2) & 3)) & 1);
+                if (!enabled || (!valid && !in.boundCtrl)) dppOn &= ~(1U << l);
+                dpp[l] = valid ? w.vr(r0, static_cast<unsigned>(src)) : 0;
+            }
+            dppValues = &dpp;
+        }
         for (unsigned l = 0; l < 32; ++l) {
-            if (!((exec >> l) & 1)) continue;
+            if (!((exec >> l) & 1) || !((dppOn >> l) & 1)) continue;
             auto a = [&] { return vread(in, in.src[0], l); };
             auto b = [&] { return vread(in, in.src[1], l); };
             auto c = [&] { return vread(in, in.src[2], l); };
@@ -663,12 +889,46 @@ std::string runRdnaWave(const RdnaProgram& p, std::span<const ShaderPixel> pixel
                 case Op::V_AND_OR_B32: d = (a() & b()) | c(); break;
                 case Op::V_OR3_B32: d = a() | b() | c(); break;
                 case Op::V_XOR3_B32: d = a() ^ b() ^ c(); break;
+                case Op::V_MBCNT_LO_U32_B32: d = static_cast<uint32_t>(std::popcount(a() & ((1U << l) - 1))) + b(); break;
+                case Op::V_MBCNT_HI_U32_B32: d = b(); break;  // wave32: no lane above 31
                 default: return std::format("octet 0x{:X} : {} non interprete", in.offset, oi.name);
             }
             w.vr(vd, l) = d;
         }
+        dppValues = nullptr;
         if (writesCarry(in.op)) swrite(in.sdst.code, carry);  // bits of inactive lanes: 0
     }
+    run.done = true;
+    return {};
+}
+
+}  // namespace
+
+std::string runRdnaWave(const RdnaProgram& p, std::span<const ShaderPixel> pixels, const ShaderTextures& textures,
+                        std::span<uint32_t> colours) {
+    const unsigned lanes = static_cast<unsigned>(std::min<std::size_t>(pixels.size(), 32));
+    WaveRun run;
+    Wave& w = run.w;
+    w.v.assign(std::size_t{p.vgprs} * 32, 0);
+    for (unsigned k = 0; k < kTextureSlots; ++k) {
+        w.s[8 * k] = k;
+        w.s[8 * k + 1] = textures.width[k];
+        w.s[8 * k + 2] = textures.height[k];
+    }
+    for (unsigned k = 0; k < 8; ++k) w.s[32 + k] = pixels.empty() ? 0 : pixels[0].constants[k];
+    w.s[reg::ExecLo] = lanes == 32 ? 0xFFFFFFFFU : (1U << lanes) - 1;
+    for (unsigned l = 0; l < lanes; ++l) {
+        const ShaderPixel& px = pixels[l];
+        w.vr(0, l) = px.x;
+        w.vr(1, l) = px.y;
+        w.vr(2, l) = px.triangle;
+        w.vr(3, l) = px.flat;
+        for (unsigned k = 0; k < 4; ++k) w.vr(4 + k, l) = u(px.smooth[k]);
+    }
+    Env env;
+    env.textures = &textures;
+    if (std::string e = runUntilBarrier(p, run, env); !e.empty()) return e;
+    if (!run.done) return "s_barrier dans un shader de pixels";
     // Epilog of the project: packed colour in v0, or v0..v3 converted like OUTF.
     for (unsigned l = 0; l < lanes; ++l) {
         if (p.packedOutput) {
@@ -683,6 +943,48 @@ std::string runRdnaWave(const RdnaProgram& p, std::span<const ShaderPixel> pixel
             c |= static_cast<uint32_t>(std::nearbyint(v * 255.0F)) << (8 * k);
         }
         colours[l] = c;
+    }
+    return {};
+}
+
+std::string runRdnaGroup(const RdnaProgram& p, const std::array<uint32_t, 3>& groupId,
+                         const std::array<uint32_t, 3>& groupSize, std::span<const RdnaBuffer> buffers) {
+    if (!p.compute) return "programme RDNA 2 de pixels lance comme programme de calcul";
+    const uint64_t threads = uint64_t{groupSize[0]} * groupSize[1] * groupSize[2];
+    if (threads == 0 || threads > kRdnaMaxGroupThreads) {
+        return std::format("groupe de {} fils (1 a {})", threads, kRdnaMaxGroupThreads);
+    }
+    std::vector<uint32_t> lds(p.ldsBytes / 4, 0);
+    Env env;
+    env.buffers = buffers;
+    env.lds = &lds;
+    const unsigned waves = static_cast<unsigned>((threads + 31) / 32);
+    std::vector<WaveRun> runs(waves);
+    for (unsigned k = 0; k < waves; ++k) {
+        Wave& w = runs[k].w;
+        w.v.assign(std::size_t{p.vgprs} * 32, 0);
+        for (unsigned slot = 0; slot < kRdnaBufferSlots; ++slot) {
+            w.s[4 * slot] = slot;
+            w.s[4 * slot + 2] = slot < buffers.size() ? static_cast<uint32_t>(buffers[slot].bytes.size()) : 0;
+        }
+        for (unsigned d = 0; d < 3; ++d) w.s[16 + d] = groupId[d];
+        const unsigned lanes = static_cast<unsigned>(std::min<uint64_t>(32, threads - 32ULL * k));
+        w.s[reg::ExecLo] = lanes == 32 ? 0xFFFFFFFFU : (1U << lanes) - 1;
+        for (unsigned l = 0; l < lanes; ++l) {
+            const uint32_t t = 32 * k + l;
+            w.vr(0, l) = t % groupSize[0];
+            w.vr(1, l) = (t / groupSize[0]) % groupSize[1];
+            w.vr(2, l) = t / (groupSize[0] * groupSize[1]);
+        }
+    }
+    // Waves run in turn up to their next s_barrier; a wave that has ended no longer holds the barrier.
+    for (bool waiting = true; waiting;) {
+        waiting = false;
+        for (WaveRun& r : runs) {
+            if (r.done) continue;
+            if (std::string e = runUntilBarrier(p, r, env); !e.empty()) return e;
+            waiting = waiting || !r.done;
+        }
     }
     return {};
 }

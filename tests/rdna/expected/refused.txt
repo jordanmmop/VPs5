@@ -1,15 +1,24 @@
-000000  v_mbcnt_lo_u32_b32 v1, -1, 0
-000008  s_wqm_b32 exec_lo, exec_lo
-00000c  v_div_scale_f32 v1, vcc_lo, v2, v2, v3
-000014  v_fract_f32_e32 v1, v2
-000018  s_and_b64 exec, exec, s[2:3]
-00001c  global_load_dword v1, v[2:3], off
-000024  ds_read_b32 v1, v2
-00002c  s_load_dword s1, s[2:3], null
-000034  exp mrt0 v0, v1, v2, v3 done vm
-00003c  image_sample v[0:3], v[4:5], s[8:15], s[16:19] dmask:0xf dim:SQ_RSRC_IMG_2D
-000044  v_add_f16_e32 v1, v2, v3
-000048  v_pk_add_f16 v1, v2, v3
-000050  v_cndmask_b32_e64 v8, v1, v2, exec_lo/*Invalid register, operand has 'SReg_1_XEXEC' register class*/
-000058  v_mov_b32_dpp v1, v2 quad_perm:[1,0,3,2] row_mask:0xf bank_mask:0xf
-000060  v_add_f32_sdwa v1, v2, v3 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_1 src1_sel:DWORD
+000000  v_mov_b32_dpp v1, v2 dpp8:[7,6,5,4,3,2,1,0]
+000008  ds_permute_b32 v1, v2, v3
+000010  ds_swizzle_b32 v1, v2 offset:49443
+000018  buffer_load_dword v1, v0, s[0:3], 0 idxen
+000020  buffer_load_format_x v1, v0, s[0:3], 0 offen
+000028  buffer_load_ubyte v1, v0, s[0:3], 0 offen
+000030  ds_write_b32 v1, v2 gds
+000038  ds_read_u8 v1, v2
+000040  tbuffer_load_format_x v1, v0, s[0:3], 0 format:[BUF_FMT_32_FLOAT] offen
+000048  s_wqm_b32 exec_lo, exec_lo
+00004c  v_div_scale_f32 v1, vcc_lo, v2, v2, v3
+000054  v_fract_f32_e32 v1, v2
+000058  s_and_b64 exec, exec, s[2:3]
+00005c  global_load_dword v1, v[2:3], off
+000064  s_load_dword s1, s[2:3], null
+00006c  exp mrt0 v0, v1, v2, v3 done vm
+000074  image_sample v[0:3], v[4:5], s[8:15], s[16:19] dmask:0xf dim:SQ_RSRC_IMG_2D
+00007c  image_load v[4:8], v[8:9], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm tfe
+000084  image_load v[4:7], v[8:10], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D_ARRAY unorm
+00008c  v_add_f16_e32 v1, v2, v3
+000090  v_pk_add_f16 v1, v2, v3
+000098  v_cndmask_b32_e64 v8, v1, v2, exec_lo/*Invalid register, operand has 'SReg_1_XEXEC' register class*/
+0000a0  v_add_f32_sdwa v1, v2, v3 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_1 src1_sel:DWORD
+0000a8  v_mad_u32_u16 v1, v2, v3, v4 op_sel:[1,0,0,0]

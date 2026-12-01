@@ -656,6 +656,10 @@ int cmdX86Run(const Args& args) {
                                      g.mode == gpu::Mode::Reference ? ""
                                      : g.exactFma ? " ; multiplication-addition fusionnee traduite exactement (doubles)"
                                                   : " ; multiplication-addition fusionnee laissee a Fma (sans doubles)");
+            if (g.rdnaComputeLoaded) {
+                std::cerr << std::format("[gpu] RDNA 2, calcul : {} shader(s) de calcul charge(s), {} lancement(s), {} groupe(s)\n",
+                                         g.rdnaComputeLoaded, g.rdnaDispatches, g.rdnaGroups);
+            }
         }
         if (g.programsLoaded || g.frames) {
             std::cerr << std::format("[gpu] shaders : {} programme(s) charge(s), {} dessin(s) ({} triangles) ; {} image(s) "

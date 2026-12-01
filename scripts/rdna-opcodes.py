@@ -29,9 +29,10 @@ SOPC = """s_cmp_eq_i32 s_cmp_lg_i32 s_cmp_gt_i32 s_cmp_ge_i32 s_cmp_lt_i32 s_cmp
 s_cmp_gt_u32 s_cmp_ge_u32 s_cmp_lt_u32 s_cmp_le_u32 s_bitcmp0_b32 s_bitcmp1_b32""".split()
 SOPK = """s_movk_i32 s_cmovk_i32 s_cmpk_eq_i32 s_cmpk_lg_i32 s_cmpk_gt_i32 s_cmpk_ge_i32 s_cmpk_lt_i32 s_cmpk_le_i32
 s_cmpk_eq_u32 s_cmpk_lg_u32 s_cmpk_gt_u32 s_cmpk_ge_u32 s_cmpk_lt_u32 s_cmpk_le_u32 s_addk_i32 s_mulk_i32""".split()
+WAITK = "s_waitcnt_vscnt s_waitcnt_vmcnt s_waitcnt_expcnt s_waitcnt_lgkmcnt".split()  # SOPK, counters (v0.11)
 SOPP = {"s_nop": "0", "s_endpgm": "", "s_branch": "1", "s_cbranch_scc0": "1", "s_cbranch_scc1": "1",
         "s_cbranch_vccz": "1", "s_cbranch_vccnz": "1", "s_cbranch_execz": "1", "s_cbranch_execnz": "1",
-        "s_waitcnt": "0", "s_inst_prefetch": "0x1", "s_code_end": "", "s_clause": "0x1"}
+        "s_waitcnt": "0", "s_inst_prefetch": "0x1", "s_code_end": "", "s_clause": "0x1", "s_barrier": ""}
 VOP1 = """v_nop v_mov_b32 v_readfirstlane_b32 v_cvt_i32_f32 v_cvt_u32_f32 v_cvt_f32_i32 v_cvt_f32_u32
 v_cvt_f32_ubyte0 v_cvt_f32_ubyte1 v_cvt_f32_ubyte2 v_cvt_f32_ubyte3 v_trunc_f32 v_ceil_f32 v_rndne_f32
 v_floor_f32 v_rcp_f32 v_rcp_iflag_f32 v_rsq_f32 v_sqrt_f32 v_not_b32 v_bfrev_b32 v_ffbh_u32 v_ffbl_b32
@@ -55,7 +56,29 @@ for m in """v_fma_f32 v_mad_u32_u24 v_mad_i32_i24 v_bfe_u32 v_bfe_i32 v_bfi_b32 
 v_min3_u32 v_max3_f32 v_max3_i32 v_max3_u32 v_med3_f32 v_med3_i32 v_med3_u32 v_lshl_add_u32 v_add_lshl_u32
 v_add3_u32 v_lshl_or_b32 v_and_or_b32 v_or3_b32 v_xor3_b32""".split():
     VOP3[m] = "v1, v2, v3, v4"
+VOP3.update({  # cross-lane operations (v0.11)
+    "v_readlane_b32": "s1, v2, s3", "v_writelane_b32": "v1, s2, s3", "v_mbcnt_lo_u32_b32": "v1, s2, v3",
+    "v_mbcnt_hi_u32_b32": "v1, s2, v3", "v_permlane16_b32": "v1, v2, s3, s4", "v_permlanex16_b32": "v1, v2, s3, s4",
+})
 MIMG = {"image_load": "v[4:7], v[8:9], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm"}
+# Memory of compute shaders (v0.11): scalar loads from a buffer, buffers, LDS.
+SMEM = {"s_buffer_load_dword": "s1, s[8:11], 0x0", "s_buffer_load_dwordx2": "s[2:3], s[8:11], 0x0",
+        "s_buffer_load_dwordx4": "s[4:7], s[8:11], 0x0", "s_buffer_load_dwordx8": "s[8:15], s[0:3], 0x0",
+        "s_buffer_load_dwordx16": "s[16:31], s[0:3], 0x0"}
+ATOMICS = "add sub smin umin smax umax and or xor".split()
+MUBUF = {"buffer_load_dword": "v1, v0, s[0:3], 0 offen", "buffer_load_dwordx2": "v[1:2], v0, s[0:3], 0 offen",
+         "buffer_load_dwordx3": "v[1:3], v0, s[0:3], 0 offen", "buffer_load_dwordx4": "v[1:4], v0, s[0:3], 0 offen",
+         "buffer_store_dword": "v1, v0, s[0:3], 0 offen", "buffer_store_dwordx2": "v[1:2], v0, s[0:3], 0 offen",
+         "buffer_store_dwordx3": "v[1:3], v0, s[0:3], 0 offen", "buffer_store_dwordx4": "v[1:4], v0, s[0:3], 0 offen",
+         "buffer_gl0_inv": "", "buffer_gl1_inv": ""}
+MUBUF.update({f"buffer_atomic_{a}": "v1, v0, s[0:3], 0 offen" for a in ATOMICS})
+DS = {"ds_write_b32": "v1, v2", "ds_write_b64": "v1, v[2:3]", "ds_write2_b32": "v1, v2, v3", "ds_read_b32": "v1, v2",
+      "ds_read_b64": "v[1:2], v2", "ds_read2_b32": "v[1:2], v3", "ds_bpermute_b32": "v1, v2, v3",
+      "ds_swizzle_b32": "v1, v2"}
+for a in "add sub min_i32 max_i32 min_u32 max_u32 and or xor".split():
+    k = a if "_" in a else (a + "_u32" if a in ("add", "sub") else a + "_b32")
+    DS[f"ds_{k}"] = "v1, v2"
+    DS[f"ds_{k.replace('_', '_rtn_', 1)}"] = "v1, v2, v3"
 
 
 def assemble(lines):
@@ -86,6 +109,8 @@ def opcode(fmt, w):
         "SOPP": (w0 >> 23 == 0x17F, (w0 >> 16) & 0x7F), "VOP1": (w0 >> 25 == 0x3F, (w0 >> 9) & 0xFF),
         "VOPC": (w0 >> 25 == 0x3E, (w0 >> 17) & 0xFF), "VOP2": (w0 >> 31 == 0, (w0 >> 25) & 0x3F),
         "VOP3": (w0 >> 26 == 0x35, (w0 >> 16) & 0x3FF), "MIMG": (w0 >> 26 == 0x3C, (w0 >> 18) & 0x7F),
+        "SMEM": (w0 >> 26 == 0x3D, (w0 >> 18) & 0xFF), "MUBUF": (w0 >> 26 == 0x38, (w0 >> 18) & 0x7F),
+        "DS": (w0 >> 26 == 0x36, (w0 >> 18) & 0xFF),
     }
     ok, op = checks[fmt]
     if not ok:
@@ -108,6 +133,7 @@ def main():
     table("SOP1", SOP1, lambda n: "s1, s2")
     table("SOPC", SOPC, lambda n: "s1, s2")
     table("SOPK", SOPK, lambda n: "s1, 0x1234")
+    table("SOPK", WAITK, lambda n: "null, 0x0")
     table("SOPP", list(SOPP), lambda n: SOPP[n])
     def vop1(n):
         return "" if n == "v_nop" else ("s1, v2" if n == "v_readfirstlane_b32" else "v1, v2")
@@ -127,6 +153,9 @@ def main():
           lambda n: "v1, v2" if "cmpx" in n else "s4, v1, v2", "_e32")
     table("VOP3", list(VOP3), lambda n: VOP3[n])
     table("MIMG", list(MIMG), lambda n: MIMG[n])
+    table("SMEM", list(SMEM), lambda n: SMEM[n])
+    table("MUBUF", list(MUBUF), lambda n: MUBUF[n])
+    table("DS", list(DS), lambda n: DS[n])
 
     # The _e32 suffix was part of the assembled mnemonic for VOP1 / VOP2 / VOPC: names are stored without it.
     out = [

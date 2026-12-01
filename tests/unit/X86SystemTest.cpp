@@ -274,12 +274,13 @@ TEST(X86JitTest, TranslatedCodeGivesExactlyTheInterpreterResults) {
                           {"heap", 0},     {"tls", 0},       {"threads", 0},     {"syscalls", 0}, {"deadlock", 0},
                           {"threadfault", 0}, {"spin", 1'234'567}, {"benchmark", 0}, {"parallel", 0},
                           {"vector", 0},   {"calls", 0},     {"gpu", 0},         {"shaders", 0},
-                          {"rdna", 0}};
+                          {"rdna", 0},     {"compute", 0}};
     // Programs whose blocks run often enough to be translated (simd: vector
     // code, left to the interpreter; the others run most blocks only once).
     const std::set<std::string> translatedAtThreshold2 = {"fibonacci", "heap", "tls",       "threads",
                                                           "syscalls",  "spin", "benchmark", "parallel",
-                                                          "vector",    "calls",  "gpu",       "shaders", "rdna"};
+                                                          "vector",    "calls",  "gpu",       "shaders", "rdna",
+                                                          "compute"};
     for (const Case& c : cases) {
         for (const char* kind : {"static", "pie"}) {
             const std::string name = std::string(c.program) + "-" + kind;
@@ -531,6 +532,21 @@ const char* const kRdnaOutput =
     "instruction hors du sous-ensemble : -22\n"
     "branchement hors du programme : -22\n"
     "options inconnues : -22\n";
+// Output of the x86-64 program compute (v0.11), recomputed by scripts/x86-test-outputs.py compute from the
+// LLVM IR sources of tests/rdna/cs_*.ll.
+const char* const kComputeOutput =
+    "creation et chargement : 0\n"
+    "reduction (64 groupes x 64 mots) : 10449311897093741614\n"
+    "somme prefixe (32 groupes x 128 mots) : 3842798866503664198\n"
+    "transposition 64 x 64 : 10531465222555155537\n"
+    "histogramme (256 classes) : 2362222677940100547\n"
+    "operations de vague (24 x 32 voies) : 2768889014481436498\n"
+    "valeurs impaires tassees : 11501420776556893648\n"
+    "chaleur (40 pas, 1024 flottants) : 564963068220644486\n"
+    "operations entre voies dans un groupe de 2 vagues : -22\n"
+    "groupe de 2048 fils : -22\n"
+    "shader de calcul charge comme shader de pixels : -22\n"
+    "shader de calcul dessine : -22\n";
 }  // namespace
 
 TEST(X86RdnaTest, ProgramsGiveTheExpectedImagesInEveryMode) {
@@ -555,7 +571,7 @@ TEST(X86RdnaTest, ProgramsGiveTheExpectedImagesInEveryMode) {
                 EXPECT_EQ(g.rejected, 3U);
                 EXPECT_EQ(g.frames, 25U);
                 ASSERT_EQ(g.errors.size(), 3U);
-                EXPECT_NE(g.errors[0].find("hors du sous-ensemble"), std::string::npos);
+                EXPECT_NE(g.errors[0].find("reservees aux shaders de calcul"), std::string::npos);
                 EXPECT_NE(g.errors[1].find("branchement hors du programme"), std::string::npos);
                 EXPECT_NE(g.errors[2].find("options 0x2 inconnues"), std::string::npos);
             }
@@ -578,6 +594,51 @@ TEST(X86RdnaTest, VulkanImagesMatchTheReference) {
         EXPECT_EQ(g.differingPixels, 0U) << kind << " (shaders flottants compris, mesure)";
         std::cout << std::format("[ rdna ] programme rdna-{} : {} pixels compares, {} differents\n", kind, g.comparedPixels,
                                  g.differingPixels);
+    }
+}
+
+TEST(X86ComputeTest, ComputeShadersGiveTheExpectedBuffersInEveryMode) {
+    for (const char* kind : {"static", "pie"}) {
+        for (const auto& [m, jit] : {std::pair<Mode, bool>{kModes[0], false}, {kModes[2], true}}) {
+            auto processor = gpu::CommandProcessor::create(gpu::Mode::Reference).value();
+            SystemConfig cfg;
+            cfg.cores = 4;
+            cfg.parallel = m.parallel;
+            cfg.lockstep = m.lockstep;
+            cfg.quantum = 997;
+            cfg.jit.enabled = jit;
+            cfg.gpu = processor.get();
+            auto r = runSystem(load(std::string("compute-") + kind), cfg);
+            ASSERT_TRUE(r);
+            EXPECT_EQ(r.value().stop.reason, StopReason::Exited) << r.value().stop.message;
+            EXPECT_EQ(r.value().output, kComputeOutput) << kind << " " << m.name << " jit " << jit;
+            const gpu::GpuReport g = processor->report();
+            EXPECT_EQ(g.rdnaComputeLoaded, 6U);
+            EXPECT_EQ(g.rdnaDispatches, 45U);
+            EXPECT_EQ(g.rejected, 4U);
+            ASSERT_EQ(g.errors.size(), 4U);
+            EXPECT_NE(g.errors[0].find("operations entre voies dans un groupe de 64 fils"), std::string::npos);
+            EXPECT_NE(g.errors[1].find("groupe de 2048 fils"), std::string::npos);
+            EXPECT_NE(g.errors[2].find("reservees aux shaders de calcul"), std::string::npos);
+            EXPECT_NE(g.errors[3].find("est un shader de calcul"), std::string::npos);
+        }
+    }
+}
+
+TEST(X86ComputeTest, VulkanBuffersMatchTheReference) {
+    if (auto v = gpu::VulkanGpu::create(); !v) GTEST_SKIP() << v.error();
+    for (const char* kind : {"static", "pie"}) {
+        auto processor = gpu::CommandProcessor::create(gpu::Mode::Compare).value();
+        SystemConfig cfg;
+        cfg.cores = 2;
+        cfg.gpu = processor.get();
+        auto r = runSystem(load(std::string("compute-") + kind), cfg);
+        ASSERT_TRUE(r);
+        EXPECT_EQ(r.value().output, kComputeOutput) << kind;
+        const gpu::GpuReport g = processor->report();
+        EXPECT_EQ(g.differingPixels, 0U) << kind;
+        std::cout << std::format("[ rdna ] programme compute-{} : {} mots compares (Vulkan / reference), {} differents\n", kind,
+                                 g.comparedPixels, g.differingPixels);
     }
 }
 

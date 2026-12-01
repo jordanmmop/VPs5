@@ -251,6 +251,71 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                 ++report_.rdnaProgramsLoaded;
                 break;
             }
+            case op::LoadRdnaCs: {  // compute shader (v0.11)
+                if (n < 3) return fail(kErrInvalid, std::format("{} : numero, options et au moins un mot de code attendus", name));
+                const uint32_t id = p[0], flags = p[1];
+                if (id >= kMaxPrograms) return fail(kErrInvalid, std::format("{} : programme {} hors limites (0 a {})", name, id, kMaxPrograms - 1));
+                if (flags & ~0xFFFF00U) return fail(kErrInvalid, std::format("{} : options 0x{:X} inconnues", name, flags));
+                RdnaProgram program;
+                if (std::string why = buildRdnaProgram(std::span<const uint32_t>(p + 2, n - 2), flags | kRdnaCompute, program);
+                    !why.empty()) {
+                    return fail(kErrInvalid, std::format("{} {} refuse : {}", name, id, why));
+                }
+                onBackends([&](Backend& b) { b.loadRdnaProgram(id, program); });
+                report_.rdnaInstructions += program.code.size();
+                rdnaPrograms_[id] = std::move(program);
+                programLoaded_[id] = true;
+                programRdna_[id] = true;
+                ++report_.programsLoaded;
+                ++report_.rdnaProgramsLoaded;
+                ++report_.rdnaComputeLoaded;
+                break;
+            }
+            case op::DispatchRdna: {
+                if (!expect(11)) return fail(kErrInvalid, std::format("{} : 11 mots attendus, {} recus", name, n));
+                RdnaDispatch d;
+                d.program = p[0];
+                for (unsigned k = 0; k < 3; ++k) {
+                    d.groups[k] = p[1 + k];
+                    d.size[k] = p[4 + k];
+                }
+                for (unsigned k = 0; k < 4; ++k) d.buffers[k] = p[7 + k];
+                if (d.program >= kMaxPrograms || !programLoaded_[d.program] || !programRdna_[d.program] ||
+                    !rdnaPrograms_[d.program].compute) {
+                    return fail(kErrInvalid, std::format("{} : programme {} : aucun shader de calcul RDNA 2 charge", name, d.program));
+                }
+                const RdnaProgram& prog = rdnaPrograms_[d.program];
+                uint64_t threads = 1, total = 1;
+                for (unsigned k = 0; k < 3; ++k) {
+                    if (d.groups[k] == 0 || d.groups[k] > kMaxDispatchGroups) {
+                        return fail(kErrInvalid, std::format("{} : {} groupes en {} (1 a {})", name, d.groups[k], "xyz"[k], kMaxDispatchGroups));
+                    }
+                    threads *= d.size[k];
+                    total *= d.groups[k];
+                }
+                if (threads == 0 || threads > kRdnaMaxGroupThreads) {
+                    return fail(kErrInvalid, std::format("{} : groupe de {} fils (1 a {})", name, threads, kRdnaMaxGroupThreads));
+                }
+                if (total * threads > kMaxDispatchThreads) {
+                    return fail(kErrInvalid, std::format("{} : {} fils au total (au plus {})", name, total * threads, kMaxDispatchThreads));
+                }
+                if (prog.crossLane && threads > 32) {
+                    return fail(kErrInvalid, std::format("{} : operations entre voies dans un groupe de {} fils : prises en charge "
+                                                         "pour un groupe d'une seule vague (32 fils au plus)", name, threads));
+                }
+                for (unsigned k = 0; k < 4; ++k) {
+                    if (d.buffers[k] != kNoBuffer && !surfaceOk(d.buffers[k])) {
+                        return fail(kErrInvalid, std::format("{} : tampon {} : surface {} inexistante", name, k, d.buffers[k]));
+                    }
+                }
+                onBackends([&](Backend& b) { b.dispatchRdna(d); });
+                for (unsigned k = 0; k < 4; ++k) {
+                    if (d.buffers[k] != kNoBuffer && prog.usesFloat) surfaces_[d.buffers[k]].floats = true;
+                }
+                ++report_.rdnaDispatches;
+                report_.rdnaGroups += total;
+                break;
+            }
             case op::DrawProgram: {
                 if (!expect(17)) return fail(kErrInvalid, std::format("{} : 17 mots attendus, {} recus", name, n));
                 ProgramDraw d;
@@ -262,6 +327,9 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                 if (!surfaceOk(d.surface)) return fail(kErrInvalid, std::format("{} : surface {} inexistante", name, d.surface));
                 if (d.program >= kMaxPrograms || !programLoaded_[d.program]) {
                     return fail(kErrInvalid, std::format("{} : programme {} non charge", name, d.program));
+                }
+                if (programRdna_[d.program] && rdnaPrograms_[d.program].compute) {
+                    return fail(kErrInvalid, std::format("{} : le programme {} est un shader de calcul (DISPATCH_RDNA)", name, d.program));
                 }
                 bool texturesInexact = false;
                 for (unsigned k = 0; k < kTextureSlots; ++k) {
@@ -304,7 +372,7 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                 break;
             }
             default:
-                return fail(kErrInvalid, std::format("opcode 0x{:02X} inconnu (format PVG : 0x00 a 0x0A)", opcode));
+                return fail(kErrInvalid, std::format("opcode 0x{:02X} inconnu (format PVG : 0x00 a 0x0C)", opcode));
         }
         ++report_.packets;
         at += 1 + n;

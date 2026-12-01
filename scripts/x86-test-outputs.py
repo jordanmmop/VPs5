@@ -452,7 +452,9 @@ def shaders():
 
 
 # --- rdna (v0.10): PVS control flow, and the project's RDNA 2 shaders computed from their LLVM IR source ---
+import math
 import struct
+from fractions import Fraction
 
 
 def f32(x):
@@ -666,7 +668,103 @@ def rdna():
     return out
 
 
+def f32_round(q):
+    """Fraction -> nearest float32 (ties to even), denormals included: the exact fused multiply-add."""
+    if q == 0:
+        return 0.0
+    sign = -1.0 if q < 0 else 1.0
+    q = abs(q)
+    e = q.numerator.bit_length() - q.denominator.bit_length() - 24
+    while q / Fraction(2) ** e >= 2 ** 24:
+        e += 1
+    while q / Fraction(2) ** e < 2 ** 23:
+        e -= 1
+    e = max(e, -149)
+    m = q / Fraction(2) ** e
+    n = m.numerator // m.denominator
+    r = m - n
+    if r > Fraction(1, 2) or (r == Fraction(1, 2) and n % 2 == 1):
+        n += 1
+    return sign * n * 2.0 ** e
+
+
+def flush(x):
+    """FLOAT_MODE 0 of f32 (attribute denormal-fp-math-f32 preserve-sign): denormals -> 0 of the same sign."""
+    return x if x == 0 or abs(x) >= 2.0 ** -126 else math.copysign(0.0, x)
+
+
+def compute():
+    """The x86-64 program compute (v0.11), from the LLVM IR sources of tests/rdna/cs_*.ll."""
+    st = [0x5EED0C0DE11]
+    def nxt():
+        st[0] = (st[0] * 6364136223846793005 + 1442695040888963407) & M64
+        return st[0] >> 33
+    data = []
+    for _ in range(4096):
+        lo = nxt() & M32
+        hi = (nxt() << 17) & M32
+        data.append(lo ^ hi)
+    heat = [f32(f32(float(nxt() % 20001) / 100.0) - 100.0) for _ in range(1024)]
+    words = lambda w: fnv(struct.pack(f"<{len(w)}I", *w))
+    out = "creation et chargement : 0\n"
+    # cs_reduce: sum of the 64 words x k of each group.
+    red = [sum(data[g * 64 + t] * 37 for t in range(64)) & M32 for g in range(64)]
+    out += f"reduction (64 groupes x 64 mots) : {words(red)}\n"
+    scan = []
+    for g in range(32):
+        s = 0
+        for t in range(128):
+            s = (s + data[g * 128 + t]) & M32
+            scan.append(s)
+    out += f"somme prefixe (32 groupes x 128 mots) : {words(scan)}\n"
+    tr = [0] * 4096
+    for y in range(64):
+        for x in range(64):
+            tr[x * 64 + y] = data[y * 64 + x]
+    out += f"transposition 64 x 64 : {words(tr)}\n"
+    hist = [0] * 256
+    for w in data:
+        for b in range(4):
+            hist[(w >> (8 * b)) & 0xFF] += 1
+    out += f"histogramme (256 classes) : {words(hist)}\n"
+    out1, out2 = [0] * 3072, [0x55555555] * 768
+    for g in range(24):
+        v = data[g * 32:g * 32 + 32]
+        scanw, s, mask = [], 0, 0
+        for l in range(32):
+            s = (s + v[l]) & M32
+            scanw.append(s)
+            mask |= (v[l] & 1) << l
+        total, count = scanw[31], bin(mask).count("1")
+        for l in range(32):
+            rank = bin(mask & ((1 << l) - 1)).count("1")
+            mirror = v[(l & 16) + 15 - (l & 15)]
+            x2 = v[l ^ 16] ^ mirror ^ v[0]
+            out1[(g * 32 + l) * 4:(g * 32 + l) * 4 + 4] = [scanw[l], rank | count << 16, (v[l ^ 16] + v[31 - l]) & M32,
+                                                           total if l == 5 else x2]
+            if v[l] & 1:
+                out2[g * 32 + rank] = v[l]
+    out += f"operations de vague (24 x 32 voies) : {words(out1)}\n"
+    out += f"valeurs impaires tassees : {words(out2)}\n"
+    k = f32(0.2)
+    u = heat[:]
+    for _ in range(40):
+        v = u[:]
+        for i in range(1, 1023):
+            a, c, ui = flush(u[i - 1]), flush(u[i + 1]), flush(u[i])
+            u2 = flush(f32(ui * 2.0))
+            ac = flush(f32(a + c))
+            lap = flush(f32(ac - u2))
+            v[i] = flush(f32_round(Fraction(k) * Fraction(lap) + Fraction(ui)))
+        u = v
+    out += f"chaleur (40 pas, 1024 flottants) : {fnv(struct.pack('<1024f', *u))}\n"
+    out += ("operations entre voies dans un groupe de 2 vagues : -22\ngroupe de 2048 fils : -22\n"
+            "shader de calcul charge comme shader de pixels : -22\nshader de calcul dessine : -22\n")
+    return out
+
+
 if __name__ == "__main__":
-    which = sys.argv[1:] or ["vector", "calls", "gpu", "shaders", "rdna"]
+    which = sys.argv[1:] or ["vector", "calls", "gpu", "shaders", "rdna", "compute"]
     for name in which:
-        sys.stdout.write({"vector": vector, "calls": calls, "gpu": gpu, "shaders": shaders, "rdna": rdna}[name]())
+        sys.stdout.write({"vector": vector, "calls": calls, "gpu": gpu, "shaders": shaders, "rdna": rdna,
+                          "compute": compute}[name]())

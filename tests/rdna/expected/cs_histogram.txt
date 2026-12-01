@@ -1,0 +1,29 @@
+000000  s_lshl_b32 s8, s16, 8
+000004  v_lshlrev_b32_e32 v1, 2, v0
+000008  v_mov_b32_e32 v2, 0
+00000c  v_add_lshl_u32 v0, s8, v0, 2
+000014  v_mov_b32_e32 v5, 1
+000018  ds_write_b32 v1, v2
+000020  s_barrier
+000024  buffer_load_dword v0, v0, s[0:3], 0 offen
+00002c  s_mov_b32 s0, exec_lo
+000030  s_waitcnt vmcnt(0)
+000034  v_and_b32_e32 v2, 0xff, v0
+00003c  v_bfe_u32 v3, v0, 8, 8
+000044  v_bfe_u32 v4, v0, 16, 8
+00004c  v_lshrrev_b32_e32 v0, 24, v0
+000050  v_lshlrev_b32_e32 v2, 2, v2
+000054  v_lshlrev_b32_e32 v3, 2, v3
+000058  v_lshlrev_b32_e32 v4, 2, v4
+00005c  v_lshlrev_b32_e32 v0, 2, v0
+000060  ds_add_u32 v2, v5
+000068  ds_add_u32 v3, v5
+000070  ds_add_u32 v4, v5
+000078  ds_add_u32 v0, v5
+000080  s_barrier
+000084  ds_read_b32 v0, v1
+00008c  s_waitcnt lgkmcnt(0)
+000090  v_cmpx_ne_u32_e32 0, v0
+000094  s_cbranch_execz 2
+000098  buffer_atomic_add v0, v1, s[4:7], 0 offen
+0000a0  s_endpgm

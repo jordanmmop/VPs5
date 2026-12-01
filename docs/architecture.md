@@ -107,7 +107,11 @@ RDNA 2 (v0.10, [gpu-rdna.md](gpu-rdna.md)) : `gpu/rdna/RdnaDecoder.cpp` décode 
 (table d'opcodes `RdnaOpcodes.inc` produite par `scripts/rdna-opcodes.py` depuis `llvm-mc`) et le
 désassemble dans la syntaxe de `llvm-objdump` ; `RdnaInterpreter.cpp` l'exécute par vagues de 32 voies
 (référence, utilisée par `SoftwareGpu`) ; `RdnaSpirv.cpp` le traduit en SPIR-V, une voie par invocation,
-pour `VulkanGpu`. Le paquet `LOAD_RDNA` les charge comme les programmes PVS.
+pour `VulkanGpu`. Le paquet `LOAD_RDNA` les charge comme les programmes PVS. Shaders de calcul (v0.11) :
+`LOAD_RDNA_CS` et `DISPATCH_RDNA` ; `runRdnaGroup` exécute un groupe de vagues (barrières entre vagues,
+LDS, tampons sur les surfaces) ; `translateRdnaComputeToSpirv` produit un shader de calcul Vulkan par taille
+de groupe (modèle « voie » à phases séparées par des barrières, ou modèle « vague » avec votes et échanges
+en mémoire partagée), les surfaces étant liées comme images de stockage `R32_UINT`.
 
 ### Temps et événements (`emulator/scheduler`, `system/Machine`)
 L'horloge de référence est le compteur de cycles invité. `Machine::run(n)` exécute le CPU jusqu'au

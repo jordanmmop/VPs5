@@ -1,0 +1,36 @@
+000000  s_lshl_b32 s8, s16, 6
+000004  v_add_lshl_u32 v1, s8, v0, 2
+00000c  buffer_load_dword v1, v1, s[0:3], 0 offen
+000014  s_buffer_load_dword s0, s[12:15], null
+00001c  s_waitcnt vmcnt(0) lgkmcnt(0)
+000020  v_mul_lo_u32 v2, v1, s0
+000028  v_lshlrev_b32_e32 v1, 2, v0
+00002c  s_mov_b32 s0, 32
+000030  ds_write_b32 v1, v2
+000038  s_barrier
+00003c  s_branch 5
+000040  s_or_b32 exec_lo, exec_lo, s1
+000044  s_lshr_b32 s0, s0, 1
+000048  s_barrier
+00004c  s_cmp_lg_u32 s0, 0
+000050  s_cbranch_scc0 15
+000054  s_mov_b32 s1, exec_lo
+000058  v_cmpx_gt_u32_e64 s0, v0
+000060  s_cbranch_execz 65527
+000064  v_lshl_add_u32 v2, s0, 2, v1
+00006c  ds_read_b32 v3, v1
+000074  ds_read_b32 v2, v2
+00007c  s_waitcnt lgkmcnt(0)
+000080  v_add_nc_u32_e32 v2, v3, v2
+000084  ds_write_b32 v1, v2
+00008c  s_branch 65516
+000090  s_mov_b32 s0, exec_lo
+000094  v_cmpx_eq_u32_e32 0, v0
+000098  s_cbranch_execz 8
+00009c  v_mov_b32_e32 v0, 0
+0000a0  s_lshl_b32 s0, s16, 2
+0000a4  v_mov_b32_e32 v1, s0
+0000a8  ds_read_b32 v0, v0
+0000b0  s_waitcnt lgkmcnt(0)
+0000b4  buffer_store_dword v0, v1, s[4:7], 0 offen
+0000bc  s_endpgm

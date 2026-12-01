@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <format>
 #include <stdexcept>
 #include <string>
 
@@ -20,6 +21,8 @@ std::string_view opcodeName(uint8_t opcode) {
         case op::DrawProgram: return "DRAW_PROGRAM";
         case op::Present: return "PRESENT";
         case op::LoadRdna: return "LOAD_RDNA";
+        case op::LoadRdnaCs: return "LOAD_RDNA_CS";
+        case op::DispatchRdna: return "DISPATCH_RDNA";
         default: return "?";
     }
 }
@@ -187,6 +190,25 @@ void SoftwareGpu::drawProgram(const ProgramDraw& d, std::span<const Vertex> vert
             const ShaderResult r = runShader(program, in, textures);
             if (!r.discarded) std::memcpy(s.pixels.data() + (std::size_t{y} * s.width + x) * 4, &r.colour, 4);
         });
+    }
+}
+
+// Compute dispatch (v0.11): the interpreter runs every group in order (x fastest) on the bytes of the
+// bound surfaces.
+void SoftwareGpu::dispatchRdna(const RdnaDispatch& d) {
+    std::array<RdnaBuffer, kRdnaBufferSlots> buffers{};
+    for (unsigned k = 0; k < kRdnaBufferSlots; ++k) {
+        if (d.buffers[k] != kNoBuffer) buffers[k].bytes = std::span<uint8_t>(surfaces_[d.buffers[k]].pixels);
+    }
+    for (uint32_t z = 0; z < d.groups[2]; ++z) {
+        for (uint32_t y = 0; y < d.groups[1]; ++y) {
+            for (uint32_t x = 0; x < d.groups[0]; ++x) {
+                const std::string why = runRdnaGroup(rdna_[d.program], {x, y, z}, d.size, buffers);
+                if (!why.empty()) {
+                    throw std::runtime_error(std::format("programme RDNA 2 {} (groupe {}, {}, {}) : {}", d.program, x, y, z, why));
+                }
+            }
+        }
     }
 }
 

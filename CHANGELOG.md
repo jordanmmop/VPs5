@@ -2,6 +2,42 @@
 
 Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable).
 
+## [0.11.0] — 2026-12-01 — shaders de calcul RDNA 2 : mémoire, barrières, opérations entre voies
+
+### Ajouté
+- **Shaders de calcul RDNA 2 (gfx1030)** écrits pour le projet en LLVM IR (`tests/rdna/cs_*.ll`, `amdgpu_cs`)
+  et compilés par le backend AMDGPU libre de LLVM — ce ne sont pas des shaders PS5 :
+  - sous-ensemble porté à **318 instructions** : `s_buffer_load_*`, tampons bruts (`buffer_load` / `store` /
+    `atomic_*`), LDS (`ds_read` / `write` / `read2` / `write2` / atomiques), `s_barrier`, `s_waitcnt_*cnt`,
+    **DPP16**, `v_readlane`, `v_writelane`, `v_mbcnt_*`, `v_permlane(x)16`, `ds_bpermute_b32`,
+    `ds_swizzle_b32` ; tout le reste refusé avec sa raison (DPP8, SDWA, tampons indexés ou formatés, GDS,
+    mémoire par adresse...) ;
+  - **interprète** par groupes de vagues : barrières entre vagues, LDS, tampons sur les surfaces, opérations
+    entre voies sur la vague complète ;
+  - **traduction en shaders de calcul Vulkan** : modèle « voie » (une vague d'une voie par invocation, phases
+    séparées par des barrières en flot uniforme) et modèle « vague » (groupe d'une vague : votes et échanges
+    entre voies en mémoire partagée) ; surfaces liées comme images de stockage `R32_UINT`.
+- Paquets **`LOAD_RDNA_CS`** (`0x0B`) et **`DISPATCH_RDNA`** (`0x0C`) ; `ps5v-cli` affiche les lancements.
+- Programme de test x86-64 **`compute`** : 6 shaders de calcul, 45 lancements (dont 40 pas d'équation de la
+  chaleur dans une soumission), 4 refus ; sortie recalculée indépendamment par
+  `scripts/x86-test-outputs.py compute` à partir des sources LLVM IR (FMA exacte en fractions).
+
+### Mesuré (Vulkan = llvmpipe, Xeon 2,3 GHz, 4 threads)
+- Décodage identique à `llvm-objdump` : 4 586 instructions du sous-ensemble étendu + 462 des 13 shaders ;
+  24 encodages refusés.
+- 6 shaders de calcul : interprète identique aux modèles de leurs sources ; Vulkan identique à l'interprète
+  (87 396 mots) ; 1 000 programmes aléatoires par catégorie en vagues de calcul (192 000 voies chacune) identiques à Vulkan ; programme `compute` : 222 096 mots, 0 différent.
+- Débit : interprète 1,1 à 7 M fils/s, Vulkan 12 à 49 M fils/s.
+
+### Corrigé
+- Traduction de calcul : condition de la boucle de mise à 0 de la LDS placée après `OpLoopMerge` (SPIR-V
+  invalide, trouvé par `spirv-val`).
+- Générateur de programmes RDNA aléatoires : en mode calcul, les masques de voies sont repliés en entier
+  (le générateur de la v0.10 ne relisait que le bit de sa voie et ne pouvait pas voir une erreur de vote).
+
+### Non vérifié
+- Sémantique RDNA 2 sur un vrai GPU ; sous-groupes Vulkan de 32 voies (non écrits) ; GPU réels ; Windows.
+
 ## [0.10.0] — 2026-11-28 — branches et boucles des shaders, sous-ensemble de l'ISA RDNA 2
 
 ### Ajouté

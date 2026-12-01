@@ -2,7 +2,7 @@
 
 Projet expérimental dont l'objectif **à long terme** est l'émulation de la PlayStation 5 sous Windows 10/11.
 
-> **État réel (v0.10.0)** : aucun logiciel PS5 ne peut être exécuté. Cette version fournit l'infrastructure
+> **État réel (v0.11.0)** : aucun logiciel PS5 ne peut être exécuté. Cette version fournit l'infrastructure
 > d'émulation — mémoire virtuelle 64 bits, processeur pédagogique, interruptions, ordonnanceur, rendu
 > Vulkan, manettes, diagnostic, tests — validée sur une **machine expérimentale** inventée pour le projet
 > (processeur **PVX-1**), un **chargeur ELF64**, un **désassembleur x86-64** et un **interpréteur x86-64
@@ -13,7 +13,8 @@ Projet expérimental dont l'objectif **à long terme** est l'émulation de la Pl
 > **processeur de commandes graphiques expérimental** (format inventé pour le projet) exécuté par un rendu
 > logiciel de référence et par Vulkan, avec des **shaders de pixels programmables** (jeu d'instructions
 > inventé, avec branches et boucles, interprété et traduit en SPIR-V), un **sous-ensemble de l'ISA RDNA 2
-> publiée par AMD** (gfx1030) exécuté sur des shaders écrits pour le projet et compilés par LLVM, des
+> publiée par AMD** (gfx1030) exécuté sur des shaders de pixels et de **calcul** (tampons, mémoire partagée,
+> barrières, opérations entre voies) écrits pour le projet et compilés par LLVM, des
 > textures et un affichage dans la fenêtre, images comparées pixel à pixel. PVX-1 n'est **pas** le
 > processeur de la PS5, et aucun shader PS5 n'est utilisé.
 > L'inventaire honnête des fonctionnalités est dans l'application (page « Fonctionnalités »),
@@ -42,7 +43,8 @@ Projet expérimental dont l'objectif **à long terme** est l'émulation de la Pl
 | **Couche système x86-64** (mémoire dynamique, horloge, TLS, threads, futex) et **threads sur 1 à 8 cœurs** | Implémenté | sorties exactes sur toutes les configurations ; interblocage détecté |
 | **Processeur de commandes graphiques** (format PVG inventé : surfaces, effacer, copier, téléverser, relire, triangles ; référence logicielle exacte et Vulkan sans fenêtre) | Expérimental | images Vulkan et référence identiques pixel à pixel en aplat (52,8 M pixels, llvmpipe), écart ≤ 1 en interpolé ; sortie recalculée en Python |
 | **Shaders de pixels** (jeu d'instructions PVS inventé : entiers, flottants, textures, DISCARD, REP ; **branches et boucles** en v0.10) interprétés et **traduits en SPIR-V**, présentation dans la fenêtre | Expérimental | llvmpipe : chaque instruction identique bit à bit, programmes aléatoires identiques (entiers ; flottants sans division, racine ni interpolation), avec ou sans branches ; écart mesuré sinon ; sorties de `shaders` et `rdna` recalculées en Python |
-| **Sous-ensemble RDNA 2 (gfx1030)** : décodeur, interprète par vagues de 32 voies (EXEC, VCC, SCC), traduction en SPIR-V ; shaders écrits pour le projet, compilés par LLVM | Expérimental | décodage identique à `llvm-objdump` (3 636 instructions) ; 7 shaders identiques au modèle de leur source et à Vulkan ; programmes aléatoires du sous-ensemble identiques à Vulkan (llvmpipe) ; non vérifié sur un vrai GPU RDNA 2 |
+| **Sous-ensemble RDNA 2 (gfx1030)** : décodeur, interprète par vagues de 32 voies (EXEC, VCC, SCC), traduction en SPIR-V ; shaders écrits pour le projet, compilés par LLVM | Expérimental | décodage identique à `llvm-objdump` (4 586 + 462 instructions) ; 7 shaders identiques au modèle de leur source et à Vulkan ; programmes aléatoires du sous-ensemble identiques à Vulkan (llvmpipe) ; non vérifié sur un vrai GPU RDNA 2 |
+| **Shaders de calcul RDNA 2** (v0.11) : tampons, LDS, barrières, atomiques, DPP / `v_readlane` / `v_permlane` / ballot ; groupes de vagues ; traduits en shaders de calcul Vulkan (modèles « voie » et « vague ») | Expérimental | 6 shaders identiques au modèle de leur source et à Vulkan ; programmes aléatoires en vagues identiques à Vulkan ; programme `compute` recalculé en Python ; opérations entre voies limitées aux groupes d'une vague |
 | **Recompilation dynamique des blocs x86-64** (code hôte ré-encodé, vectoriel AVX2/FMA, division, cibles indirectes, TLB logicielle, blocs chaînés, W^X) | Expérimental | identique à l'interpréteur (programmes complets, mémoire comprise) ; 385 formes comparées au processeur réel ; ×29 sur `benchmark`, ×21 sur `vector` |
 | Exécution native des programmes de test (référence et mesures, sans isolation) | Expérimental | Linux ; chemin Windows compilé, non exécuté |
 | Logiciel PS5 : environnement système, GPU RDNA 2, audio, SSD | **Absent** | — |
@@ -177,6 +179,14 @@ gfx1030 de 7 shaders écrits pour le projet en LLVM IR et compilés par le backe
 build\windows-vs2022\bin\Release\ps5v-cli.exe x86run tests\x86\bin\rdna-static.elf --gpu compare --gpu-frames images
 ```
 
+Shaders de calcul RDNA 2 (v0.11, [docs/gpu-rdna.md](docs/gpu-rdna.md) §9) : le programme `compute` lance 6
+shaders de calcul écrits pour le projet (réduction, somme préfixe, transposition, histogramme, opérations de
+vague, équation de la chaleur) sur des surfaces vues comme des tampons :
+
+```powershell
+build\windows-vs2022\bin\Release\ps5v-cli.exe x86run tests\x86\bin\compute-static.elf --gpu compare
+```
+
 Programmes multi-threads sur plusieurs cœurs (détails et mesures : [docs/x86-system.md](docs/x86-system.md)) :
 
 ```powershell
@@ -258,7 +268,7 @@ scripts/            analyse d'environnement, compilation Windows, shaders, progr
 - [docs/x86-performance.md](docs/x86-performance.md) — profils, synchronisation, recompilation dynamique : mesures et décision
 - [docs/gpu-commands.md](docs/gpu-commands.md) — processeur de commandes graphiques : format, règles, Vulkan, comparaisons, mesures
 - [docs/gpu-shaders.md](docs/gpu-shaders.md) — shaders de pixels : jeu d'instructions PVS, branches et boucles, traduction SPIR-V, textures, affichage, écarts mesurés
-- [docs/gpu-rdna.md](docs/gpu-rdna.md) — sous-ensemble de l'ISA RDNA 2 (gfx1030) : décodage, interprète par vagues, traduction SPIR-V, validation
+- [docs/gpu-rdna.md](docs/gpu-rdna.md) — sous-ensemble de l'ISA RDNA 2 (gfx1030) : décodage, interprète par vagues, traduction SPIR-V, shaders de calcul (v0.11), validation
 - [docs/roadmap.md](docs/roadmap.md) — étapes, critères de validation, prochaine étape
 - [docs/limitations.md](docs/limitations.md) — limites actuelles et blocages
 - [docs/pvx1-isa.md](docs/pvx1-isa.md) — spécification du processeur pédagogique et de la machine

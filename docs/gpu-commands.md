@@ -34,6 +34,8 @@ qui suivent) puis ses mots.
 | `0x06` | DRAW | id, couleur (0 aplat, 1 interpolée), nombre, adresse (2 mots) | nombre / 3 triangles |
 | `0x07`–`0x09` | LOAD_PROGRAM, DRAW_PROGRAM, PRESENT | voir [gpu-shaders.md](gpu-shaders.md) | shaders de pixels, textures, présentation (v0.9) |
 | `0x0A` | LOAD_RDNA | numéro, options, code machine | programme en code RDNA 2 (gfx1030), voir [gpu-rdna.md](gpu-rdna.md) (v0.10) |
+| `0x0B` | LOAD_RDNA_CS | numéro, options (bits 15..8 : FLOAT_MODE, bits 23..16 : LDS en granules de 512 octets), code machine | shader de calcul RDNA 2, voir [gpu-rdna.md](gpu-rdna.md) §9 (v0.11) |
+| `0x0C` | DISPATCH_RDNA | programme, groupes x / y / z, fils par groupe x / y / z, tampons 0 à 3 (surface, ou `0xFFFFFFFF`) | lance un shader de calcul ; 1 à 1 024 fils par groupe, 1 à 65 535 groupes par dimension, 2²⁴ fils au plus ; opérations entre voies : groupe d'une seule vague (v0.11) |
 
 - Pixel et couleur : 4 octets R, G, B, A. Pas de mélange : les pixels sont remplacés.
 - Sommet (12 octets) : x, y en **virgule fixe 28.4** (1/16 de pixel, y vers le bas), dans [-2048, 2048)

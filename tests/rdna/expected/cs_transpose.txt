@@ -1,0 +1,24 @@
+000000  s_buffer_load_dwordx2 s[8:9], s[12:15], null
+000008  s_lshl_b32 s10, s17, 3
+00000c  v_lshl_add_u32 v4, v0, 3, v0
+000014  v_add_nc_u32_e32 v2, s10, v1
+000018  v_add_lshl_u32 v4, v4, v1, 2
+000020  s_waitcnt lgkmcnt(0)
+000024  v_mul_lo_u32 v2, v2, s8
+00002c  s_lshl_b32 s8, s16, 3
+000030  v_add_nc_u32_e32 v3, s8, v0
+000034  v_add_lshl_u32 v2, v2, v3, 2
+00003c  v_lshl_add_u32 v3, v1, 3, v1
+000044  v_add_nc_u32_e32 v1, s8, v1
+000048  buffer_load_dword v2, v2, s[0:3], 0 offen
+000050  v_add_lshl_u32 v3, v3, v0, 2
+000058  v_mul_lo_u32 v1, v1, s9
+000060  v_add_nc_u32_e32 v0, s10, v0
+000064  v_add_lshl_u32 v0, v1, v0, 2
+00006c  s_waitcnt vmcnt(0)
+000070  ds_write_b32 v3, v2
+000078  s_barrier
+00007c  ds_read_b32 v2, v4
+000084  s_waitcnt lgkmcnt(0)
+000088  buffer_store_dword v2, v0, s[4:7], 0 offen
+000090  s_endpgm

@@ -31,6 +31,7 @@ public:
     // Lanes per wave of the RDNA 2 programs (32 by default; 1..32, for the tests).
     void setRdnaWaveLanes(unsigned lanes) { rdnaLanes_ = std::clamp(lanes, 1U, 32U); }
     void drawProgram(const ProgramDraw& draw, std::span<const Vertex> vertices) override;
+    void dispatchRdna(const RdnaDispatch& dispatch) override;
     void finish() override {}
     [[nodiscard]] std::vector<uint8_t> image(unsigned id) override;
 

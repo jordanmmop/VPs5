@@ -70,10 +70,12 @@ TEST(RdnaDecoderTest, SubsetListingIsIdenticalToLlvmObjdump) {
 
 TEST(RdnaDecoderTest, ProjectShadersAreIdenticalToLlvmObjdump) {
     std::size_t compared = 0;
-    for (const char* name : {"pattern", "branches", "mandelbrot_int", "mandelbrot_float", "gcd", "blur", "shading"}) {
+    for (const char* name : {"pattern", "branches", "mandelbrot_int", "mandelbrot_float", "gcd", "blur", "shading", "cs_reduce",
+                             "cs_scan", "cs_transpose", "cs_histogram", "cs_wave", "cs_heat"}) {
         compareWithObjdump(name, compared);
     }
-    std::cout << std::format("[ rdna ] 7 shaders compiles par LLVM : {} instructions identiques a llvm-objdump\n", compared);
+    std::cout << std::format("[ rdna ] 13 shaders compiles par LLVM (7 de pixels, 6 de calcul) : {} instructions identiques a "
+                             "llvm-objdump\n", compared);
 }
 
 // Each instruction of tests/rdna/refused.s is outside the subset: decoding stops on it, with a reason.
@@ -504,6 +506,7 @@ struct RdnaGenerator {
     ps5v::gpu::test::Rng& rng;
     int category = 0;  // 0 integers, 1 floats (exact operations), 2 floats with rcp / rsq / sqrt
     Encoder e;
+    bool compute = false;  // compute shader (v0.11): no image_load
     std::array<char, 16> vkind{};      // v0..v15: 'i', 'f', 'x' (not read)
     std::array<char, 16> skind{};      // s40..s55: 'i' value, 'm' lane mask
     static constexpr uint32_t V = 256, S = 40;
@@ -829,7 +832,7 @@ struct RdnaGenerator {
             const unsigned k = rng() % 10;
             if (k < 3) {
                 salu();
-            } else if (k == 3) {
+            } else if (k == 3 && !compute) {
                 imageLoad();
             } else if (category > 0 && k < 7) {
                 valuFloat();
@@ -853,7 +856,7 @@ struct RdnaGenerator {
             e.vop2(Op::V_ADD_NC_U32, 16, src, 16);
         }
         for (uint32_t r = 0; r < 16; ++r) {
-            if (skind[r] == 'm') {  // a lane mask: this lane's bit only
+            if (skind[r] == 'm' && !compute) {  // a lane mask: this lane's bit only (compute: the whole mask)
                 e.vop3(Op::V_CNDMASK_B32, 17, {128, 129, S + r}, 0, 0, false, 0, -1, lit);
                 e.vop3(Op::V_MUL_LO_U32, 16, {V + 16, 255, 0}, 0, 0, false, 0, -1, 0x9E3779B1U);
                 e.vop2(Op::V_ADD_NC_U32, 16, V + 17, 16);
@@ -862,6 +865,10 @@ struct RdnaGenerator {
                 e.vop2(Op::V_ADD_NC_U32, 16, S + r, 16);
             }
         }
+        if (compute) {  // vcc_lo: the whole mask of the wave
+            e.vop3(Op::V_MUL_LO_U32, 16, {V + 16, 255, 0}, 0, 0, false, 0, -1, 0x9E3779B1U);
+            e.vop2(Op::V_ADD_NC_U32, 16, 106, 16);
+        }
         e.sop2(Op::S_CSELECT_B32, S, 129, 128);  // SCC
         e.vop2(Op::V_XOR_B32, 0, S, 16);         // packed output: v0
         return e.w;
@@ -869,6 +876,78 @@ struct RdnaGenerator {
 };
 
 }  // namespace
+
+// The same random programs run as compute shaders in groups of one wave (v0.11): every lane gets other
+// inputs (prologue), the lane masks of compares and carries become masks of the whole wave (votes through
+// shared memory in the translation); each lane writes its result into a buffer (epilogue).
+TEST(RdnaVulkanTest, RandomProgramsAsWavesOfComputeShadersMatchTheInterpreter) {
+    if (const std::string why = vulkanMissing(); !why.empty()) GTEST_SKIP() << why;
+    const char* env = std::getenv("PS5V_RDNA_PROGRAMS");
+    const int n = env ? std::max(1, std::atoi(env)) : 30;
+    SoftwareGpu reference;
+    auto vulkan = VulkanGpu::create().value();
+    constexpr uint32_t kGroups = 6;
+    for (int category = 0; category < 2; ++category) {
+        ps5v::gpu::test::Rng rng(static_cast<uint32_t>(7171 + category));
+        uint64_t compared = 0, differing = 0;
+        unsigned programsDiffering = 0;
+        for (int i = 0; i < n; ++i) {
+            Encoder pro;
+            for (uint32_t k = 0; k < 4; ++k) pro.sop1(Op::S_MOV_B32, 32 + k, 255, rng());
+            for (uint32_t k = 4; k < 8; ++k) {
+                pro.sop1(Op::S_MOV_B32, 32 + k, 255, std::bit_cast<uint32_t>(static_cast<float>(static_cast<int>(rng() % 2001) - 1000) / 128.0F));
+            }
+            // v1..v3 from the lane (v0) and the group (s16); v20 = address of the lane's result.
+            const uint32_t V = 256;
+            pro.vop3(Op::V_MUL_LO_U32, 1, {V + 0, 255, 0}, 0, 0, false, 0, -1, 0x9E3779B1U);
+            pro.vop2(Op::V_XOR_B32, 1, 16, 1);
+            pro.vop3(Op::V_MUL_LO_U32, 2, {V + 1, 255, 0}, 0, 0, false, 0, -1, rng() | 1);
+            pro.vop3(Op::V_MUL_LO_U32, 3, {V + 0, 255, 0}, 0, 0, false, 0, -1, rng());
+            pro.vop2(Op::V_ADD_NC_U32, 3, 255, 3, rng());
+            pro.vop3(Op::V_LSHL_ADD_U32, 20, {16, 128 + 5, V + 0}, 0, 0, false, 0, -1, 0);
+            pro.vop2(Op::V_LSHLREV_B32, 20, 128 + 2, 20);
+            RdnaGenerator g{rng, category, {}, {}, {}};
+            g.compute = true;
+            const std::vector<uint32_t> body = g.generate();
+            std::vector<uint32_t> words = pro.w;
+            words.insert(words.end(), body.begin(), body.end());
+            words.push_back(0xBEFE03C1U);  // s_mov_b32 exec_lo, -1: every lane writes
+            words.push_back(0xE0701000U);  // buffer_store_dword v0, v20, s[4:7], 0 offen
+            words.push_back(0x80010014U);
+            words.push_back(0xBF810000U);  // s_endpgm
+            RdnaProgram p;
+            const std::string why = buildRdnaProgram(words, kRdnaCompute, p);
+            ASSERT_EQ(why, "") << "programme " << i;
+            RdnaDispatch d;
+            d.program = 7;
+            d.groups = {kGroups, 1, 1};
+            d.size = {32, 1, 1};
+            d.buffers = {kNoBuffer, 1, kNoBuffer, kNoBuffer};
+            std::vector<uint8_t> zeros(kGroups * 32 * 4, 0);
+            for (Backend* b : {static_cast<Backend*>(&reference), static_cast<Backend*>(vulkan.get())}) {
+                b->createSurface(1, 64, kGroups / 2);
+                b->upload(1, Rect{0, 0, 64, kGroups / 2}, zeros);
+                b->loadRdnaProgram(7, p);
+                b->dispatchRdna(d);
+                b->finish();
+            }
+            const std::vector<uint8_t> a = reference.image(1), b = vulkan->image(1);
+            uint64_t dif = 0;
+            for (std::size_t k = 0; k < a.size(); k += 4) dif += std::memcmp(&a[k], &b[k], 4) != 0 ? 1U : 0U;
+            compared += a.size() / 4;
+            differing += dif;
+            programsDiffering += dif ? 1U : 0U;
+            if (dif) {
+                std::string listing;
+                for (const rdna::Instruction& in : p.code) listing += std::format("  {:04x}  {}\n", in.offset, rdna::disassemble(in));
+                ADD_FAILURE() << std::format("categorie {} programme {} : {} voies differentes\n", category, i, dif) << listing;
+            }
+        }
+        std::cout << std::format("[ rdna ] {} programmes aleatoires en vagues de calcul ({}) : {} voies comparees, {} differentes, "
+                                 "{} programmes concernes\n",
+                                 n, category == 0 ? "entiers" : "flottants exacts", compared, differing, programsDiffering);
+    }
+}
 
 TEST(RdnaVulkanTest, RandomProgramsOfTheWholeSubsetMatchTheInterpreter) {
     if (const std::string why = vulkanMissing(); !why.empty()) GTEST_SKIP() << why;

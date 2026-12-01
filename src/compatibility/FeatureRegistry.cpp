@@ -144,6 +144,13 @@ constexpr std::array kFeatures = {
             "sémantique non vérifiée sur un vrai GPU RDNA 2.",
             "décodage identique à llvm-objdump (3 387 + 249 instructions) ; 7 shaders identiques au modèle de leur source "
             "et à Vulkan ; programmes aléatoires du sous-ensemble identiques à Vulkan ; programme rdna recalculé en Python"},
+    Feature{"Rendu", "Shaders de calcul RDNA 2 (v0.11)", S::Experimental,
+            "Groupes de vagues de 32 voies : tampons bruts (surfaces), s_buffer_load, LDS, barrières, atomiques, DPP16, "
+            "v_readlane / v_writelane / v_permlane(x)16 / v_mbcnt, ds_bpermute / ds_swizzle ; paquets LOAD_RDNA_CS et "
+            "DISPATCH_RDNA ; traduits en shaders de calcul Vulkan (modèle « voie » à phases, ou « vague » avec votes en "
+            "mémoire partagée). Opérations entre voies : groupe d'une seule vague. Shaders écrits pour le projet, pas PS5.",
+            "décodage identique à llvm-objdump (4 586 + 462 instructions) ; 6 shaders identiques au modèle de leur source et "
+            "à Vulkan ; programmes aléatoires en vagues de calcul identiques à Vulkan ; programme compute recalculé en Python"},
     Feature{"x86-64", "Exécution native comparée", S::Experimental,
             "Les programmes de test s'exécutent aussi directement sur le processeur hôte (syscall remplacé par un "
             "piège) pour servir de référence et mesurer l'écart de vitesse ; appels mémoire et horloge de l'ABI v2 "
@@ -174,7 +181,7 @@ constexpr std::array kFeatures = {
     Feature{"PS5", "Noyau / système d'exploitation invité", S::Absent, "Aucun appel système PS5 émulé.", "-"},
     Feature{"PS5", "GPU AMD RDNA 2", S::Absent,
             "Aucun élément du GPU de la PS5 (format de commandes, registres, variante de l'ISA). Le processeur de "
-            "commandes et les shaders PVS (v0.8 à v0.10) sont inventés pour le projet ; le sous-ensemble RDNA 2 (v0.10) "
+            "commandes et les shaders PVS (v0.8 à v0.10) sont inventés pour le projet ; le sous-ensemble RDNA 2 (v0.10, v0.11) "
             "suit l'ISA publique d'AMD (gfx1030) sur des shaders écrits pour le projet, pas sur des shaders PS5.",
             "-"},
     Feature{"PS5", "Audio, stockage SSD, réseau", S::Absent, "Non commencés.", "-"},

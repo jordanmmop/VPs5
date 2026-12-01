@@ -1,0 +1,4 @@
+kind compute
+float_mode 0xF0
+lds_bytes 0
+group 32 1 1

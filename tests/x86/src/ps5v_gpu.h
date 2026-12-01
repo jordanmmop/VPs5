@@ -8,7 +8,9 @@
 #include "ps5v_system.h"
 
 enum { PVG_NOP = 0, PVG_CREATE_SURFACE = 1, PVG_CLEAR = 2, PVG_COPY = 3, PVG_UPLOAD = 4, PVG_DOWNLOAD = 5, PVG_DRAW = 6,
-       PVG_LOAD_PROGRAM = 7, PVG_DRAW_PROGRAM = 8, PVG_PRESENT = 9, PVG_LOAD_RDNA = 10 };
+       PVG_LOAD_PROGRAM = 7, PVG_DRAW_PROGRAM = 8, PVG_PRESENT = 9, PVG_LOAD_RDNA = 10, PVG_LOAD_RDNA_CS = 11,
+       PVG_DISPATCH_RDNA = 12 };
+#define PVG_NO_BUFFER 0xFFFFFFFFu
 #define PVG_NO_TEXTURE 0xFFFFFFFFu
 
 // Shaders de pixels (v0.9) : jeu d'instructions PVS INVENTE pour le projet

@@ -1,4 +1,4 @@
-# Sous-ensemble de l'ISA RDNA 2 (gfx1030) (v0.10)
+# Sous-ensemble de l'ISA RDNA 2 (gfx1030) (v0.10, calcul en v0.11)
 
 Première ISA de GPU **réelle et publique** du projet : un sous-ensemble du jeu d'instructions **RDNA 2**
 documenté par AMD (« RDNA 2 Instruction Set Architecture »), cible LLVM `gfx1030`. Le projet le décode,
@@ -136,8 +136,113 @@ chargement `dmask:0x2`, indéfini, que LLVM remplaçait par NaN) a été trouvé
 
 ## 8. Limites
 
-- Pixels seulement : ni shaders de sommets, ni calcul (compute), ni mémoire autre que `image_load` 2D, ni
-  LDS, ni barrières, ni opérations entre voies, ni wave64, ni 16 / 64 bits, ni `v_div_*`, ni export (la
-  sortie suit la convention du projet).
-- Descripteurs de texture au format du projet, pas au format réel.
+- Shaders de pixels (v0.10) et de calcul (v0.11, §9) ; ni shaders de sommets, ni wave64, ni 16 / 64 bits,
+  ni `v_div_*`, ni export (la sortie des pixels suit la convention du projet), ni mémoire par adresse
+  (`global_*`, `flat_*`, `s_load_*`).
+- Descripteurs de texture et de tampon au format du projet, pas au format réel.
 - Sémantique non vérifiée sur un vrai GPU RDNA 2 ; comparaisons Vulkan faites sur llvmpipe seulement.
+
+## 9. Shaders de calcul (v0.11)
+
+Toujours des **programmes écrits pour le projet** (`tests/rdna/cs_*.ll`, LLVM IR) compilés par le backend
+AMDGPU de LLVM (`amdgpu_cs`, avec `-amdgpu-sdwa-peephole=0` pour que LLVM n'emploie pas SDWA, hors du
+sous-ensemble) ; aucune donnée de la PS5.
+
+### 9.1 Sous-ensemble ajouté (318 instructions en tout)
+
+| Famille | Instructions |
+|---|---|
+| Mémoire scalaire | `s_buffer_load_dword`, `_dwordx2`, `x4`, `x8`, `x16` |
+| Tampons bruts (MUBUF) | `buffer_load_dword` / `buffer_store_dword` (`x2`, `x3`, `x4`), `buffer_atomic_add / sub / smin / umin / smax / umax / and / or / xor`, `buffer_gl0_inv`, `buffer_gl1_inv` ; adressage `offen` / `off`, `offset`, `soffset`, `glc` / `slc` / `dlc` |
+| LDS (DS) | `ds_read_b32 / b64`, `ds_read2_b32`, `ds_write_b32 / b64`, `ds_write2_b32`, `ds_add / sub / min / max / and / or / xor` (avec et sans `_rtn`) |
+| Synchronisation | `s_barrier`, `s_waitcnt_vscnt / vmcnt / expcnt / lgkmcnt` |
+| Entre voies | DPP16 sur VOP1 / VOP2 (`quad_perm`, `row_shl / shr / ror`, `row_mirror`, `row_half_mirror`, `row_share`, `row_xmask`, masques de rangée et de banc, `bound_ctrl`, `fi`), `v_readlane_b32`, `v_writelane_b32`, `v_readfirstlane_b32`, `v_mbcnt_lo / hi_u32_b32`, `v_permlane16_b32`, `v_permlanex16_b32`, `ds_bpermute_b32`, `ds_swizzle_b32` (modes masque de bits et permutation de quadruplets) |
+
+Refusés explicitement (avec l'octet et la raison) : DPP8, SDWA, `ds_permute_b32`, `ds_swizzle` en mode
+rotation / FFT, `idxen` (tampons indexés), tampons formatés (`buffer_load_format_*`, MTBUF), accès d'un
+octet ou d'un demi-mot, GDS, `lds` et `tfe` des tampons, mémoire par adresse. Le texte du décodeur suit
+`llvm-objdump`, y compris les formes symboliques `swizzle(...)` de `ds_swizzle_b32`.
+
+### 9.2 Convention de programme (celle du projet)
+
+- Un lancement lie au plus **4 tampons** : chacun est fait des octets d'une surface (lignes contiguës, mots de
+  32 bits petit-boutistes). `s[4k:4k+3]` = descripteur du tampon k, **à notre format** : mot 0 =
+  emplacement, mot 2 = taille en octets (`num_records`, comme un vrai descripteur brut), mots 1 et 3 à 0.
+- `s16..s18` = numéro du groupe x, y, z ; `v0..v2` = numéro local x, y, z. Le shader les **déclare comme
+  arguments** (`i32 inreg %gx`, `i32 %lx`...) : LLVM 18 plante (`SI Fix SGPR copies`) sur
+  `llvm.amdgcn.workitem.id.x` en convention `amdgpu_cs` ; le compilateur LLPC d'AMD procède de même.
+- Taille de LDS lue dans `COMPUTE_PGM_RSRC2.LDS_SIZE` (granules de 512 octets), mode flottant dans
+  `COMPUTE_PGM_RSRC1.FLOAT_MODE` ; au plus **32 Kio** de LDS (limite de llvmpipe, fixée pour le projet).
+- Paquets `LOAD_RDNA_CS` (0x0B) et `DISPATCH_RDNA` (0x0C), voir [gpu-commands.md](gpu-commands.md).
+
+### 9.3 Interprète
+
+Un groupe est découpé en vagues de 32 voies (x d'abord) ; chaque vague s'exécute jusqu'à son `s_barrier`
+suivant, puis la suivante ; une vague terminée ne retient plus la barrière. Tampons : accès par mots de 4
+octets alignés à `soffset + offset + vaddr` ; hors de `num_records` ou de la surface, lecture 0, écriture
+et atomique ignorées (l'atomique rend 0) ; un accès **non aligné arrête le lancement** avec sa raison
+(le matériel le ferait octet par octet : non pris en charge). `s_buffer_load` ignore les 2 bits bas de
+l'adresse, comme le matériel. LDS mise à 0 au début de chaque groupe, hors limites : 0 / ignorée.
+Opérations entre voies sur la vague complète ; une voie source inactive donne 0 (`ds_bpermute`,
+`ds_swizzle`) ou suit `bound_ctrl` / `fi` (DPP, `v_permlane`) — **sémantique lue dans la documentation,
+non vérifiée sur matériel** ; les shaders du projet les exécutent avec toutes les voies actives. Les
+atomiques des voies d'une vague s'exécutent dans l'ordre des voies (l'ordre des valeurs rendues n'est pas
+fixé sur un GPU : les tests n'en dépendent pas).
+
+### 9.4 Traduction en SPIR-V : deux modèles
+
+Les tampons sont les surfaces vues comme **images de stockage `R32_UINT`** (vue mutable de l'image RGBA8 ;
+mot i en (i mod largeur, i / largeur)) ; le numéro d'emplacement vient du descripteur (indexation dynamique
+d'un tableau d'images : `shaderStorageImageArrayDynamicIndexing`). La LDS est un tableau `Workgroup`.
+
+- **Modèle « voie »** (groupe de plus de 32 fils, sans opération entre voies) : une invocation est une
+  vague d'une voie, comme pour les pixels. `s_barrier` découpe l'exécution en **phases** : chaque
+  invocation avance jusqu'à sa barrière suivante, puis toutes exécutent une barrière Vulkan placée en
+  flot de contrôle uniforme ; la sortie de la boucle des phases est décidée par des drapeaux en mémoire
+  partagée (trois, utilisés à tour de rôle), donc uniforme elle aussi.
+- **Modèle « vague »** (groupe d'au plus 32 fils, une seule vague) : la voie est `LocalInvocationIndex`.
+  Les masques de voies (comparaisons, retenues) sont de vrais votes de la vague et les lectures entre voies
+  (DPP, `v_readlane`, `v_permlane`, `ds_bpermute`...) passent par un tableau partagé (deux zones à tour de
+  rôle : une barrière par échange). Le flot de contrôle ne dépend alors que des registres scalaires,
+  identiques dans toutes les voies, donc ces barrières sont en flot uniforme. Chaque instruction mémoire est
+  suivie d'une barrière (les voies d'une vague l'exécutent ensemble).
+- Opérations entre voies dans un groupe de **plusieurs vagues : refusées** (`DISPATCH_RDNA` les refuse pour
+  tous les moteurs). Avec des sous-groupes Vulkan de 32 voies, elles seraient traduisibles ; llvmpipe impose
+  des sous-groupes de 8 (`minSubgroupSize = maxSubgroupSize = 8`), et cette voie n'est pas écrite faute de
+  pouvoir la vérifier ici.
+- Écarts connus de la traduction : un accès non aligné y est ignoré (lecture 0) au lieu d'arrêter le
+  lancement ; les voies inexistantes d'une vague incomplète ont des valeurs indéfinies pour `v_readlane`.
+
+### 9.5 Validation
+
+| Vérification | Résultat (llvmpipe) |
+|---|---|
+| Décodage du sous-ensemble étendu (4 586 instructions aux opérandes variés, dont DPP sous toutes ses formes et ~340 décalages de `ds_swizzle`) | texte **identique** à `llvm-objdump` |
+| Décodage des 13 shaders compilés par LLVM (7 de pixels, 6 de calcul : 462 instructions) | **identique** à `llvm-objdump` |
+| 24 encodages hors sous-ensemble | tous **refusés**, avec l'octet et la raison |
+| Interprète : 6 shaders de calcul (réduction en LDS sur 2 vagues, somme préfixe sur 4 vagues, transposition par tuiles 2D, histogramme par atomiques LDS puis tampon, opérations de vague, équation de la chaleur en flottants avec halo en LDS et FMA) comparés à des **modèles C++ de leurs sources**, 4 jeux de données | **identiques** |
+| Barrières retirées de la réduction (`s_barrier` → `s_nop`) | résultat faux : l'ordre entre vagues est bien imposé |
+| `spirv-val` sur les traductions (chaque shader dans son modèle, et en modèle vague pour un groupe de 32 ; avec et sans FMA en doubles) | 22 modules valides |
+| Vulkan contre interprète, 6 shaders × 3 jeux de données | 87 396 mots comparés, **0 différent**, et égaux aux modèles des sources |
+| Programmes aléatoires de la v0.10 lancés en vagues de calcul (entrées différentes par voie, masques entiers repliés dans le résultat), entiers / flottants exacts | 1 000 programmes par catégorie, 6 groupes de 32 voies chacun : 192 000 voies comparées par catégorie, **0 différente** |
+| Programme x86-64 **`compute`** (6 shaders, 45 lancements dont 40 pas de chaleur dans une soumission, 4 refus) | sortie **identique** à celle calculée indépendamment par `scripts/x86-test-outputs.py compute` **à partir des sources LLVM IR** (FMA exacte en fractions) ; en mode `compare`, 222 096 mots, 0 différent ; avec et sans recompilation dynamique |
+| Contre-épreuves | DPP `row_shr` inversé dans l'interprète → `cs_wave` faux ; dans la traduction → 2 160 mots différents ; votes de vague remplacés par le seul bit de la voie → 3 830 mots différents, et 27 / 30 et 24 / 30 programmes aléatoires (après avoir replié les masques entiers : le générateur de la v0.10 ne lisait que le bit de sa voie et ne voyait rien) ; barrière des phases retirée → llvmpipe ne termine plus le lancement |
+
+Erreurs trouvées pendant la mise au point : condition de la boucle de mise à 0 de la LDS calculée après
+`OpLoopMerge` (SPIR-V invalide, trouvé par `spirv-val`) ; dans le programme de test x86, des envois qui
+lisaient un tableau déjà réécrit (un envoi lit la mémoire au moment de la soumission) — trouvé par la
+comparaison avec le calcul Python.
+
+### 9.6 Mesures (Release, Xeon 2,3 GHz, 4 threads ; Vulkan = llvmpipe)
+
+`PS5V_SHADER_BENCH=1 ps5v_unit_tests --gtest_filter=RdnaComputeVulkanTest.Throughput` (Vulkan : deuxième
+lancement ; le premier comprend la traduction et la création du pipeline) :
+
+| Shader (fils) | Interprète | Vulkan | Premier lancement Vulkan |
+|---|---|---|---|
+| `cs_reduce` (524 288) | 0,183 s (2,9 M fils/s) | 0,038 s (13,7 M fils/s) | 0,058 s |
+| `cs_scan` (524 288) | 0,465 s (1,1 M fils/s) | 0,044 s (11,9 M fils/s) | 0,052 s |
+| `cs_transpose` (262 144) | 0,037 s (7,0 M fils/s) | 0,005 s (48,9 M fils/s) | 0,015 s |
+| `cs_histogram` (524 288) | 0,124 s (4,2 M fils/s) | 0,021 s (24,4 M fils/s) | 0,031 s |
+| `cs_wave` (262 144, modèle vague) | 0,095 s (2,8 M fils/s) | 0,019 s (13,9 M fils/s) | 0,030 s |
+| `cs_heat` (262 144) | 0,063 s (4,1 M fils/s) | 0,006 s (41,3 M fils/s) | 0,015 s |

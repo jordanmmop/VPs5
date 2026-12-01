@@ -9,17 +9,25 @@
 //
 // Wave32 only. Supported: the scalar (SOP1, SOP2, SOPK, SOPC, SOPP) and vector
 // (VOP1, VOP2, VOPC, VOP3 / VOP3B) instructions listed in RdnaOpcodes.inc
-// (opcode numbers read from llvm-mc by scripts/rdna-opcodes.py) and
-// image_load (2D). Everything else is refused explicitly when decoding:
-// memory other than image_load, cross-lane operations (DPP, SDWA, v_mbcnt,
-// s_wqm...), 16-bit / 64-bit / packed arithmetic, wave64 operations.
+// (opcode numbers read from llvm-mc by scripts/rdna-opcodes.py), image_load
+// (2D) and, since v0.11, the memory of compute shaders (s_buffer_load_*,
+// buffer_load / store / atomic_* on raw buffers, LDS ds_*), DPP16 on VOP1 /
+// VOP2 and the cross-lane operations v_readlane, v_writelane, v_readfirstlane,
+// v_mbcnt_*, v_permlane(x)16, ds_bpermute_b32, ds_swizzle_b32. Everything else
+// is refused explicitly when decoding: other memory (global / flat / scalar
+// loads from an address, formatted buffers, GDS), DPP8, SDWA, s_wqm,
+// 16-bit / 64-bit / packed arithmetic, wave64 operations.
 //
-// Program convention of the project (not a real driver's): 4 texture
+// Pixel shader convention of the project (not a real driver's): 4 texture
 // descriptors in s[0:7], s[8:15], s[16:23], s[24:31] (contents: our own
 // convention, see RdnaShader.h), the 8 constants in s32..s39; per lane v0 = x,
 // v1 = y, v2 = triangle index, v3 = colour of the first vertex, v4..v7 =
 // interpolated colour (float). The program ends at the end of its code (the
 // driver's epilog would follow): colour in v0..v3 (floats) or packed in v0.
+// Compute shader convention (v0.11, see RdnaShader.h): buffer descriptors in
+// s[0:3], s[4:7], s[8:11], s[12:15], workgroup id in s16..s18, local id in
+// v0..v2 (the shader declares them as arguments: LLVM 18 does not lower
+// llvm.amdgcn.workitem.id.* for amdgpu_cs).
 
 #include <array>
 #include <cstdint>
@@ -29,7 +37,7 @@
 
 namespace ps5v::gpu::rdna {
 
-enum class Format : uint8_t { SOP2, SOP1, SOPK, SOPC, SOPP, VOP1, VOP2, VOPC, VOP3, MIMG };
+enum class Format : uint8_t { SOP2, SOP1, SOPK, SOPC, SOPP, VOP1, VOP2, VOPC, VOP3, MIMG, SMEM, MUBUF, DS };
 
 enum class Op : uint16_t {
 #define PS5V_RDNA_OP(format, symbol, mnemonic, opcode, opcodeE64) symbol,
@@ -77,13 +85,31 @@ struct Instruction {
     // image_load
     uint8_t dmask = 0;
     bool unorm = false, glc = false, slc = false, dlc = false;
-    uint8_t resource = 0;  // first SGPR of the descriptor
+    uint8_t resource = 0;  // first SGPR of the descriptor (image_load, s_buffer_load, buffer_*)
+    // memory (v0.11): byte offset of the instruction (SMEM 21 bits, MUBUF 12 bits, DS 16 bits or offset0
+    // with offset1 for ds_read2 / ds_write2), soffset register (SMEM / MUBUF; reg::Null: none)
+    uint32_t memOffset = 0;
+    uint8_t offset1 = 0;
+    uint16_t soffset = reg::Null;
+    bool offen = false;
+    // DPP16 (v0.11): dppCtrl as encoded (quad_perm 0x00..0xFF, row_shl 0x101.., row_shr 0x111.., row_ror
+    // 0x121.., row_mirror 0x140, row_half_mirror 0x141, row_share 0x150.., row_xmask 0x160..)
+    bool dpp = false, boundCtrl = false, fetchInactive = false;
+    uint16_t dppCtrl = 0;
+    uint8_t rowMask = 0xF, bankMask = 0xF;
+    uint8_t opsel = 0;  // v_permlane(x)16: bit 0 = fetch inactive, bit 1 = bound_ctrl
 };
 
 [[nodiscard]] const OpInfo& info(const Instruction& in);
 [[nodiscard]] bool isFloatOp(Op op);        // takes float sources (modifiers, denormal flushing)
 [[nodiscard]] bool isCompareX(Op op);       // v_cmpx_*: writes EXEC
 [[nodiscard]] bool isBranch(Op op);         // s_branch, s_cbranch_*
+[[nodiscard]] bool isCrossLane(const Instruction& in);  // reads other lanes (DPP, readlane, permlane, mbcnt...)
+[[nodiscard]] bool isMemoryStore(Op op);    // buffer_store_*, buffer_atomic_*, ds_write*, ds atomics
+[[nodiscard]] unsigned memoryDwords(Op op); // dwords moved by a buffer / LDS / s_buffer_load instruction
+[[nodiscard]] bool isBufferAtomic(Op op);
+[[nodiscard]] bool isLdsAtomic(Op op);      // ds_add_u32 ... ds_xor_rtn_b32
+[[nodiscard]] bool returnsValue(Op op);     // ds_*_rtn_*: writes the old value to vdst
 
 // Decodes a whole program. Empty string on success, else the reason with the byte offset;
 // `out` then holds the instructions before the refused one.

@@ -1,0 +1,42 @@
+000000  s_lshl_b32 s12, s16, 5
+000004  v_sub_nc_u32_e32 v3, 31, v0
+000008  v_add_nc_u32_e32 v6, s12, v0
+00000c  v_cmp_lt_u32_e32 vcc_lo, 15, v0
+000010  v_mov_b32_e32 v4, 0
+000014  v_lshlrev_b32_e32 v3, 2, v3
+000018  v_lshlrev_b32_e32 v1, 2, v6
+00001c  v_lshlrev_b32_e32 v6, 4, v6
+000020  buffer_load_dword v1, v1, s[0:3], 0 offen
+000028  s_mov_b32 s1, 0x76543210
+000030  s_waitcnt vmcnt(0)
+000034  v_add_nc_u32_dpp v2, v1, v1 row_shr:1 row_mask:0xf bank_mask:0xf bound_ctrl:1
+00003c  ds_swizzle_b32 v7, v1 offset:swizzle(SWAP,16)
+000044  ds_bpermute_b32 v8, v3, v1
+00004c  v_mov_b32_e32 v3, 0
+000050  v_and_b32_e32 v5, 1, v1
+000054  v_add_nc_u32_dpp v2, v2, v2 row_shr:2 row_mask:0xf bank_mask:0xf bound_ctrl:1
+00005c  v_mov_b32_dpp v4, v1 row_mirror row_mask:0xf bank_mask:0xf
+000064  v_and_b32_e32 v9, 1, v1
+000068  v_permlanex16_b32 v3, v1, s1, 0xfedcba98
+000074  v_add_nc_u32_dpp v2, v2, v2 row_shr:4 row_mask:0xf bank_mask:0xf bound_ctrl:1
+00007c  v_add_nc_u32_dpp v2, v2, v2 row_shr:8 row_mask:0xf bank_mask:0xf bound_ctrl:1
+000084  v_readlane_b32 s0, v2, 15
+00008c  v_cndmask_b32_e64 v0, 0, s0, vcc_lo
+000094  v_cmp_ne_u32_e32 vcc_lo, 0, v5
+000098  v_readfirstlane_b32 s0, v1
+00009c  v_add_nc_u32_e32 v2, v2, v0
+0000a0  v_mbcnt_lo_u32_b32 v0, vcc_lo, 0
+0000a8  v_xor3_b32 v5, v3, v4, s0
+0000b0  s_bcnt1_i32_b32 s1, vcc_lo
+0000b4  s_waitcnt lgkmcnt(0)
+0000b8  v_add_nc_u32_e32 v4, v7, v8
+0000bc  v_readlane_b32 s0, v2, 31
+0000c4  v_lshl_or_b32 v3, s1, 16, v0
+0000cc  v_writelane_b32 v5, s0, 5
+0000d4  s_mov_b32 s0, exec_lo
+0000d8  buffer_store_dwordx4 v[2:5], v6, s[4:7], 0 offen
+0000e0  v_cmpx_eq_u32_e32 1, v9
+0000e4  s_cbranch_execz 4
+0000e8  v_add_lshl_u32 v0, s12, v0, 2
+0000f0  buffer_store_dword v1, v0, s[8:11], 0 offen
+0000f8  s_endpgm

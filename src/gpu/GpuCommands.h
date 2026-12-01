@@ -24,6 +24,11 @@
 //   0x09 PRESENT        id   shows the surface (window of the emulator, --gpu-frames) (v0.9)
 //   0x0A LOAD_RDNA      id, flags, then RDNA 2 machine code (gfx1030 subset, rdna/RdnaShader.h);
 //                       flags: bit 0 = colour packed in v0, bits 15..8 = FLOAT_MODE (v0.10)
+//   0x0B LOAD_RDNA_CS   id, flags, then RDNA 2 machine code of a compute shader (v0.11);
+//                       flags: bits 15..8 = FLOAT_MODE, bits 23..16 = LDS in 512-byte granules
+//   0x0C DISPATCH_RDNA  program, groups x, y, z, threads per group x, y, z, buf0..buf3
+//                       runs a loaded compute shader; bufN = surface whose bytes are buffer N, or
+//                       0xFFFFFFFF (none); the conventions of rdna/RdnaShader.h (v0.11)
 // Pixels and colours are 4 bytes R, G, B, A (word 0xAABBGGRR). A vertex is
 // 12 bytes: x, y (signed 28.4 fixed point pixels, y downwards, within
 // [-2048, 2048)) and its colour. Shading 0 = flat (colour of the first vertex
@@ -45,7 +50,7 @@ namespace ps5v::gpu {
 namespace op {
 inline constexpr uint8_t Nop = 0x00, CreateSurface = 0x01, Clear = 0x02, Copy = 0x03, Upload = 0x04,
                          Download = 0x05, Draw = 0x06, LoadProgram = 0x07, DrawProgram = 0x08, Present = 0x09,
-                         LoadRdna = 0x0A;
+                         LoadRdna = 0x0A, LoadRdnaCs = 0x0B, DispatchRdna = 0x0C;
 }
 
 inline constexpr unsigned kMaxSurfaces = 16;              // ids 0..15
@@ -53,6 +58,8 @@ inline constexpr uint32_t kMaxDimension = 2048;           // pixels per side
 inline constexpr uint64_t kMaxSurfaceBytes = 64ULL << 20; // all surfaces together
 inline constexpr uint64_t kMaxSubmitBytes = 16ULL << 20;  // one command buffer
 inline constexpr uint32_t kMaxDrawVertices = 3 * 100000;
+inline constexpr uint32_t kMaxDispatchGroups = 65535;     // per dimension
+inline constexpr uint64_t kMaxDispatchThreads = 1ULL << 24;
 inline constexpr int32_t kCoordinateLimit = 2048 * 16;    // |x|, |y| < 2048 pixels (28.4)
 
 struct Rect {
@@ -79,6 +86,15 @@ struct ProgramDraw {
     std::array<uint32_t, 8> constants{};  // r10..r17
 };
 
+// A compute dispatch of an RDNA 2 program (v0.11).
+struct RdnaDispatch {
+    unsigned program = 0;
+    std::array<uint32_t, 3> groups{1, 1, 1};
+    std::array<uint32_t, 3> size{1, 1, 1};   // threads per group
+    std::array<uint32_t, 4> buffers{};       // surface of each buffer slot, or kNoBuffer
+};
+inline constexpr uint32_t kNoBuffer = 0xFFFFFFFFU;
+
 inline constexpr uint32_t header(uint8_t opcode, uint32_t payloadWords) {
     return (uint32_t{opcode} << 24) | (payloadWords & 0xFFFFFF);
 }
@@ -100,6 +116,7 @@ public:
     virtual void loadProgram(unsigned id, const ShaderProgram& program) = 0;  // validated, unrolled
     virtual void loadRdnaProgram(unsigned id, const RdnaProgram& program) = 0;  // decoded, checked (v0.10)
     virtual void drawProgram(const ProgramDraw& draw, std::span<const Vertex> vertices) = 0;
+    virtual void dispatchRdna(const RdnaDispatch& dispatch) = 0;  // validated (v0.11)
     virtual void finish() = 0;  // everything recorded has executed
     [[nodiscard]] virtual std::vector<uint8_t> image(unsigned id) = 0;  // whole surface, rows packed
 };
