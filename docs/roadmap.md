@@ -121,17 +121,29 @@ un vrai GPU ; comparaisons sur llvmpipe.
 
 Détails : [gpu-rdna.md](gpu-rdna.md) §9. Sémantique non vérifiée sur un vrai GPU RDNA 2.
 
-## Étape 0.12 — prochaine étape proposée : pipeline graphique RDNA 2 complet
+## Étape 0.12 — pipeline graphique RDNA 2 (faite)
+
+| Objectif | Statut | Vérification |
+|---|---|---|
+| Shaders de sommets (`amdgpu_vs`) qui lisent leurs sommets dans des tampons et exportent position et paramètres (`exp pos0`, `exp param*`) | fait | 2 shaders écrits pour le projet (sommets bruts, matrice de perspective lue par `s_buffer_load_dwordx16`) ; exports identiques aux modèles de leurs sources |
+| Interpolation (`v_interp_p1/p2/mov_f32`, M0) et export de couleur (`exp mrt0`) à la place de la convention de sortie du projet | fait | 4 shaders de pixels (couleur, texture × couleur, damier en interpolation linéaire avec la position, bits de l'interpolation) ; registres d'entrée selon `SPI_PS_INPUT_ADDR` ; rendu de référence identique aux modèles des sources |
+| Décodage identique à `llvm-objdump` ; refus testés | fait | 4 778 instructions du sous-ensemble + 584 des 19 shaders ; 29 encodages refusés ; 4 refus de paquets dans le programme `graphics` |
+| Images comparées pixel à pixel avec Vulkan et recalculées depuis les sources ; écart d'interpolation mesuré | fait | couverture identique partout ; couleurs identiques à w = 1, ±1 en perspective ; 1,46 ulp en moyenne à w = 1 (13 au plus), 2,17 en perspective sur la grille ; programme x86 `graphics` identique au calcul Python ; contre-épreuves dans l'interprète et dans la traduction |
+
+Détails : [gpu-rdna.md](gpu-rdna.md) §10. Interpolation et arrondis choisis par le projet, non vérifiés sur un
+vrai GPU RDNA 2 ; pas de découpage.
+
+## Étape 0.13 — prochaine étape proposée : scènes 3D sur le pipeline RDNA 2
 
 Toujours sur des shaders écrits pour le projet et compilés par LLVM, sans donnée de la PS5 :
 
-1. **Shaders de sommets** RDNA 2 (`amdgpu_vs`) : lecture des sommets dans des tampons, **exports** de position
-   et de paramètres (`exp pos0`, `exp param*`), au lieu des positions fixées par les paquets.
-2. **Interpolation** des paramètres dans les shaders de pixels par les instructions d'interpolation
-   (`v_interp_p1_f32` / `v_interp_p2_f32`, M0) et **exports** de couleur (`exp mrt0`), qui remplacent la
-   convention de sortie du projet.
-3. *Critères* : décodage identique à `llvm-objdump` ; images de l'interprète comparées pixel à pixel à
-   Vulkan et recalculées indépendamment à partir des sources ; écart d'interpolation mesuré ; refus testés.
+1. **Découpage** des triangles contre les plans proche et lointain (`w > 0`, `0 ≤ z ≤ w`) dans le rendu de
+   référence, au lieu de rejeter le triangle entier ; **dessin indexé** (tampon d'indices 16 / 32 bits,
+   sommets partagés entre triangles).
+2. **Tampon de profondeur** (test et écriture, `z` interpolé) et **mélange** de couleur avec l'alpha exporté,
+   pour dessiner des objets qui se recouvrent.
+3. *Critères* : images comparées pixel à pixel avec Vulkan et recalculées indépendamment à partir des
+   sources (Python) ; écart de profondeur mesuré ; triangles découpés comptés et comparés ; refus testés.
 
 ## Étapes suivantes (ordre indicatif)
 - Code traduit : accès mémoire moins coûteux (registres de travail sans sauvegarde quand ils sont morts,
@@ -140,7 +152,8 @@ Toujours sur des shaders écrits pour le projet et compilés par LLVM, sans donn
   synchronisation, ordonnancement~~ : faits en 0.5 pour les programmes de test (jusqu'à 8 cœurs invités).
 - ~~Processeur de commandes GPU expérimental~~ (0.8) et ~~shaders traduits en SPIR-V~~ (0.9, jeu
   d'instructions inventé) ; ~~recompilation de shaders RDNA 2 → SPIR-V~~ (0.10, shaders de pixels écrits
-  pour le projet) ; ~~calcul et mémoire~~ (0.11) ; pipeline graphique complet (proposé en 0.12).
+  pour le projet) ; ~~calcul et mémoire~~ (0.11) ; ~~pipeline graphique~~ (0.12) ; scènes 3D (découpage, indices,
+  profondeur, mélange : proposé en 0.13).
 - Audio, stockage, puis compatibilité avec des homebrew dont la distribution est autorisée.
 
 La compatibilité avec des logiciels PS5 réels ne sera annoncée qu'avec des tests démontrant leur exécution.

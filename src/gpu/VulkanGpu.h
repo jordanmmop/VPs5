@@ -40,6 +40,7 @@ public:
     void loadRdnaProgram(unsigned id, const RdnaProgram& program) override;
     void drawProgram(const ProgramDraw& draw, std::span<const Vertex> vertices) override;
     void dispatchRdna(const RdnaDispatch& dispatch) override;
+    void drawRdnaPipeline(const RdnaDraw& draw) override;
     void finish() override;
     [[nodiscard]] double translationSeconds() const;  // PVS -> SPIR-V -> pipeline, all programs
     [[nodiscard]] bool exactFma() const;  // doubles available: RDNA 2 fused multiply-add translated exactly

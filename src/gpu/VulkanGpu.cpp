@@ -1,6 +1,7 @@
 #include "gpu/VulkanGpu.h"
 
 #include <array>
+#include <map>
 #include <span>
 #include <chrono>
 #include <functional>
@@ -156,6 +157,12 @@ struct VulkanGpu::Impl {
     };
     std::array<std::vector<ComputePipeline>, kMaxPrograms> computes;  // per group size
     std::array<RdnaProgram, kMaxPrograms> computePrograms;
+    // Graphics pipeline (v0.12): set 0 = textures of the pixel shader, set 1 = buffers of the vertex shader,
+    // 24 words of push constants (vertex and pixel stages); one pipeline per (vertex, pixel) pair.
+    VkDescriptorSetLayout vertexBufferLayout = VK_NULL_HANDLE;
+    VkPipelineLayout graphicsLayout = VK_NULL_HANDLE;
+    std::array<RdnaProgram, kMaxPrograms> graphicsPrograms;
+    std::map<uint64_t, VkPipeline> graphicsPipelines;
     void dropCompute(unsigned id) {
         if (computes[id].empty()) return;
         flush();  // the pipelines may still be used by the batch
@@ -204,6 +211,9 @@ struct VulkanGpu::Impl {
                 for (const ComputePipeline& c : list) DestroyPipeline(device, c.pipeline, nullptr);
             }
             if (computeLayout) DestroyPipelineLayout(device, computeLayout, nullptr);
+            for (const auto& [key, pipe] : graphicsPipelines) DestroyPipeline(device, pipe, nullptr);
+            if (graphicsLayout) DestroyPipelineLayout(device, graphicsLayout, nullptr);
+            if (vertexBufferLayout) DestroyDescriptorSetLayout(device, vertexBufferLayout, nullptr);
             if (bufferLayout) DestroyDescriptorSetLayout(device, bufferLayout, nullptr);
             if (dummy.storageView) DestroyImageView(device, dummy.storageView, nullptr);
             if (programVertex) DestroyShaderModule(device, programVertex, nullptr);
@@ -469,6 +479,18 @@ struct VulkanGpu::Impl {
         cpl.pushConstantRangeCount = 1;
         cpl.pPushConstantRanges = &computeRange;
         check(CreatePipelineLayout(device, &cpl, nullptr, &computeLayout), "vkCreatePipelineLayout (calcul)");
+        const VkDescriptorSetLayoutBinding vertexBuffers{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kRdnaBufferSlots,
+                                                         VK_SHADER_STAGE_VERTEX_BIT, nullptr};
+        bli.pBindings = &vertexBuffers;
+        check(CreateDescriptorSetLayout(device, &bli, nullptr, &vertexBufferLayout), "vkCreateDescriptorSetLayout (sommets)");
+        const std::array<VkDescriptorSetLayout, 2> graphicsSets = {textureLayout, vertexBufferLayout};
+        const VkPushConstantRange graphicsRange{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 96};
+        auto gpl = vk<VkPipelineLayoutCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
+        gpl.setLayoutCount = static_cast<uint32_t>(graphicsSets.size());
+        gpl.pSetLayouts = graphicsSets.data();
+        gpl.pushConstantRangeCount = 1;
+        gpl.pPushConstantRanges = &graphicsRange;
+        check(CreatePipelineLayout(device, &gpl, nullptr, &graphicsLayout), "vkCreatePipelineLayout (pipeline graphique)");
         const std::array<VkDescriptorPoolSize, 2> poolSizes = {
             VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, kDescriptorSets * kTextureSlots},
             VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kDescriptorSets * kRdnaBufferSlots}};
@@ -487,8 +509,8 @@ struct VulkanGpu::Impl {
     VkPipeline createPipeline(VkShaderModule vs, VkShaderModule fs, const VkVertexInputBindingDescription& binding,
                               std::span<const VkVertexInputAttributeDescription> attrs, VkPipelineLayout pipelineLayout) {
         auto vi = vk<VkPipelineVertexInputStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO);
-        vi.vertexBindingDescriptionCount = 1;
-        vi.pVertexBindingDescriptions = &binding;
+        vi.vertexBindingDescriptionCount = attrs.empty() ? 0 : 1;  // none: vertices read by the vertex shader
+        vi.pVertexBindingDescriptions = attrs.empty() ? nullptr : &binding;
         vi.vertexAttributeDescriptionCount = static_cast<uint32_t>(attrs.size());
         vi.pVertexAttributeDescriptions = attrs.data();
         auto ia = vk<VkPipelineInputAssemblyStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO);
@@ -831,6 +853,10 @@ void VulkanGpu::loadRdnaProgram(unsigned id, const RdnaProgram& program) {
         impl_->computePrograms[id] = program;
         return;
     }
+    if (program.vertex || program.pixelExport) {  // translated at the first draw, with its partner (v0.12)
+        impl_->graphicsPrograms[id] = program;
+        return;
+    }
     impl_->install(id, program.hash ^ 0x5244'4E41'5244'4E41ULL ^ (impl_->float64 ? 1U : 0U),
                    [&] { return translateRdnaToSpirv(program, impl_->float64); });
 }
@@ -976,6 +1002,91 @@ void VulkanGpu::dispatchRdna(const RdnaDispatch& d) {
     v.CmdBindDescriptorSets(v.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, v.computeLayout, 0, 1, &set, 0, nullptr);
     v.CmdPushConstants(v.cmd, v.computeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), push.data());
     v.CmdDispatch(v.cmd, d.groups[0], d.groups[1], d.groups[2]);
+}
+
+// Graphics pipeline (v0.12): the vertex and pixel shaders translated together (pipeline kept per pair), no
+// vertex buffer (the vertex shader reads its buffers), viewport = the surface.
+void VulkanGpu::drawRdnaPipeline(const RdnaDraw& d) {
+    Impl& v = *impl_;
+    const RdnaProgram& vs = v.graphicsPrograms[d.vertexProgram];
+    const RdnaProgram& ps = v.graphicsPrograms[d.pixelProgram];
+    if (!v.storageIndexing) throw std::runtime_error("Vulkan : indexation dynamique des images de stockage indisponible");
+    const uint64_t key = (vs.hash * 0x9E3779B97F4A7C15ULL) ^ ps.hash ^ (v.float64 ? 1ULL : 0ULL);
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    if (auto it = v.graphicsPipelines.find(key); it != v.graphicsPipelines.end()) {
+        pipeline = it->second;
+    } else {
+        const auto t0 = std::chrono::steady_clock::now();
+        const std::vector<uint32_t> vsCode = translateRdnaGraphicsToSpirv(vs, v.float64);
+        const std::vector<uint32_t> psCode = translateRdnaGraphicsToSpirv(ps, v.float64);
+        if (vsCode.empty() || psCode.empty()) throw std::runtime_error("pipeline graphique RDNA 2 non traduisible");
+        const VkShaderModule vm = v.shader(vsCode.data(), vsCode.size() * 4);
+        VkShaderModule fm = VK_NULL_HANDLE;
+        try {
+            fm = v.shader(psCode.data(), psCode.size() * 4);
+            pipeline = v.createPipeline(vm, fm, VkVertexInputBindingDescription{}, {}, v.graphicsLayout);
+        } catch (...) {
+            v.DestroyShaderModule(v.device, vm, nullptr);
+            if (fm) v.DestroyShaderModule(v.device, fm, nullptr);
+            throw;
+        }
+        v.DestroyShaderModule(v.device, vm, nullptr);
+        v.DestroyShaderModule(v.device, fm, nullptr);
+        v.graphicsPipelines[key] = pipeline;
+        v.translateSeconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    }
+    std::array<VkDescriptorSetLayout, 2> layouts = {v.textureLayout, v.vertexBufferLayout};
+    auto dai = vk<VkDescriptorSetAllocateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO);
+    dai.descriptorPool = v.descriptorPool;
+    dai.descriptorSetCount = 2;
+    dai.pSetLayouts = layouts.data();
+    std::array<VkDescriptorSet, 2> sets{};
+    if (v.AllocateDescriptorSets(v.device, &dai, sets.data()) != VK_SUCCESS) {
+        v.flush();  // pool exhausted by this batch: execute it, the pool is then reset
+        check(v.AllocateDescriptorSets(v.device, &dai, sets.data()), "vkAllocateDescriptorSets (pipeline graphique)");
+    }
+    std::array<VkDescriptorImageInfo, kTextureSlots> textures{};
+    std::array<VkDescriptorImageInfo, kRdnaBufferSlots> buffers{};
+    std::array<uint32_t, 24> push{};
+    for (unsigned k = 0; k < 8; ++k) push[k] = d.constants[k];
+    for (unsigned k = 0; k < kTextureSlots; ++k) {
+        const bool bound = d.textures[k] != kNoTexture;
+        const Impl::Surface* t = bound ? &v.surfaces[d.textures[k]] : nullptr;
+        textures[k] = {VK_NULL_HANDLE, bound ? t->view : v.dummy.view, VK_IMAGE_LAYOUT_GENERAL};
+        push[8 + 2 * k] = bound ? t->width : 0;
+        push[9 + 2 * k] = bound ? t->height : 0;
+    }
+    for (unsigned k = 0; k < kRdnaBufferSlots; ++k) {
+        const bool bound = d.buffers[k] != kNoBuffer;
+        const Impl::Surface* t = bound ? &v.surfaces[d.buffers[k]] : nullptr;
+        buffers[k] = {VK_NULL_HANDLE, bound ? t->storageView : v.dummy.storageView, VK_IMAGE_LAYOUT_GENERAL};
+        push[16 + k] = bound ? t->width : 1;
+        push[20 + k] = bound ? t->width * t->height * 4 : 0;
+    }
+    std::array<VkWriteDescriptorSet, 2> writes{};
+    writes[0] = vk<VkWriteDescriptorSet>(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET);
+    writes[0].dstSet = sets[0];
+    writes[0].descriptorCount = kTextureSlots;
+    writes[0].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    writes[0].pImageInfo = textures.data();
+    writes[1] = vk<VkWriteDescriptorSet>(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET);
+    writes[1].dstSet = sets[1];
+    writes[1].descriptorCount = kRdnaBufferSlots;
+    writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    writes[1].pImageInfo = buffers.data();
+    v.UpdateDescriptorSets(v.device, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
+    const Impl::Surface& s = v.surfaces[d.surface];
+    v.barrier();
+    v.beginPass(s);
+    v.CmdBindPipeline(v.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    v.CmdBindDescriptorSets(v.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v.graphicsLayout, 0, 2, sets.data(), 0, nullptr);
+    v.CmdPushConstants(v.cmd, v.graphicsLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), push.data());
+    const VkViewport viewport{0.0F, 0.0F, static_cast<float>(s.width), static_cast<float>(s.height), 0.0F, 1.0F};
+    v.CmdSetViewport(v.cmd, 0, 1, &viewport);
+    const VkRect2D scissor{{0, 0}, {s.width, s.height}};
+    v.CmdSetScissor(v.cmd, 0, 1, &scissor);
+    v.CmdDraw(v.cmd, d.count, 1, 0, 0);
+    v.CmdEndRenderPass(v.cmd);
 }
 
 double VulkanGpu::translationSeconds() const { return impl_->translateSeconds; }

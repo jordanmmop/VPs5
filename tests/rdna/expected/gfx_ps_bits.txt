@@ -1,0 +1,13 @@
+000000  s_mov_b32 m0, s40
+000004  v_interp_p1_f32_e32 v0, v0, attr1.x
+000008  v_interp_p2_f32_e32 v0, v1, attr1.x
+00000c  v_cvt_f32_ubyte0_e32 v1, v0
+000010  v_cvt_f32_ubyte1_e32 v2, v0
+000014  v_cvt_f32_ubyte2_e32 v3, v0
+000018  v_cvt_f32_ubyte3_e32 v0, v0
+00001c  v_mul_f32_e32 v1, 0x3b808081, v1
+000024  v_mul_f32_e32 v2, 0x3b808081, v2
+00002c  v_mul_f32_e32 v3, 0x3b808081, v3
+000034  v_mul_f32_e32 v0, 0x3b808081, v0
+00003c  exp mrt0 v1, v2, v3, v0 done vm
+000044  s_endpgm

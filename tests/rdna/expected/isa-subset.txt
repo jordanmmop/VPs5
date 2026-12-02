@@ -4584,3 +4584,195 @@
 007364  ds_xor_rtn_b32 v1, v2, v3 offset:65535
 00736c  ds_xor_rtn_b32 v1, v2, v3 offset:12
 007374  ds_xor_rtn_b32 v255, v2, v3
+00737c  v_interp_p1_f32_e32 v1, v0, attr0.x
+007380  v_interp_p1_f32_e32 v38, v11, attr5.y
+007384  v_interp_p1_f32_e32 v75, v22, attr10.z
+007388  v_interp_p1_f32_e32 v112, v33, attr15.w
+00738c  v_interp_p1_f32_e32 v149, v44, attr20.x
+007390  v_interp_p1_f32_e32 v186, v55, attr25.y
+007394  v_interp_p1_f32_e32 v223, v66, attr30.z
+007398  v_interp_p1_f32_e32 v5, v77, attr2.w
+00739c  v_interp_p1_f32_e32 v42, v88, attr7.x
+0073a0  v_interp_p1_f32_e32 v79, v99, attr12.y
+0073a4  v_interp_p1_f32_e32 v116, v110, attr17.z
+0073a8  v_interp_p1_f32_e32 v153, v121, attr22.w
+0073ac  v_interp_p1_f32_e32 v190, v132, attr27.x
+0073b0  v_interp_p1_f32_e32 v227, v143, attr32.y
+0073b4  v_interp_p1_f32_e32 v9, v154, attr4.z
+0073b8  v_interp_p1_f32_e32 v46, v165, attr9.w
+0073bc  v_interp_p1_f32_e32 v83, v176, attr14.x
+0073c0  v_interp_p1_f32_e32 v120, v187, attr19.y
+0073c4  v_interp_p1_f32_e32 v157, v198, attr24.z
+0073c8  v_interp_p1_f32_e32 v194, v209, attr29.w
+0073cc  v_interp_p1_f32_e32 v231, v220, attr1.x
+0073d0  v_interp_p1_f32_e32 v13, v231, attr6.y
+0073d4  v_interp_p1_f32_e32 v50, v242, attr11.z
+0073d8  v_interp_p1_f32_e32 v87, v253, attr16.w
+0073dc  v_interp_p2_f32_e32 v1, v0, attr0.x
+0073e0  v_interp_p2_f32_e32 v38, v11, attr5.y
+0073e4  v_interp_p2_f32_e32 v75, v22, attr10.z
+0073e8  v_interp_p2_f32_e32 v112, v33, attr15.w
+0073ec  v_interp_p2_f32_e32 v149, v44, attr20.x
+0073f0  v_interp_p2_f32_e32 v186, v55, attr25.y
+0073f4  v_interp_p2_f32_e32 v223, v66, attr30.z
+0073f8  v_interp_p2_f32_e32 v5, v77, attr2.w
+0073fc  v_interp_p2_f32_e32 v42, v88, attr7.x
+007400  v_interp_p2_f32_e32 v79, v99, attr12.y
+007404  v_interp_p2_f32_e32 v116, v110, attr17.z
+007408  v_interp_p2_f32_e32 v153, v121, attr22.w
+00740c  v_interp_p2_f32_e32 v190, v132, attr27.x
+007410  v_interp_p2_f32_e32 v227, v143, attr32.y
+007414  v_interp_p2_f32_e32 v9, v154, attr4.z
+007418  v_interp_p2_f32_e32 v46, v165, attr9.w
+00741c  v_interp_p2_f32_e32 v83, v176, attr14.x
+007420  v_interp_p2_f32_e32 v120, v187, attr19.y
+007424  v_interp_p2_f32_e32 v157, v198, attr24.z
+007428  v_interp_p2_f32_e32 v194, v209, attr29.w
+00742c  v_interp_p2_f32_e32 v231, v220, attr1.x
+007430  v_interp_p2_f32_e32 v13, v231, attr6.y
+007434  v_interp_p2_f32_e32 v50, v242, attr11.z
+007438  v_interp_p2_f32_e32 v87, v253, attr16.w
+00743c  v_interp_mov_f32_e32 v1, p0, attr0.x
+007440  v_interp_mov_f32_e32 v38, p10, attr5.y
+007444  v_interp_mov_f32_e32 v75, p20, attr10.z
+007448  v_interp_mov_f32_e32 v112, p0, attr15.w
+00744c  v_interp_mov_f32_e32 v149, p10, attr20.x
+007450  v_interp_mov_f32_e32 v186, p20, attr25.y
+007454  v_interp_mov_f32_e32 v223, p0, attr30.z
+007458  v_interp_mov_f32_e32 v5, p10, attr2.w
+00745c  v_interp_mov_f32_e32 v42, p20, attr7.x
+007460  v_interp_mov_f32_e32 v79, p0, attr12.y
+007464  v_interp_mov_f32_e32 v116, p10, attr17.z
+007468  v_interp_mov_f32_e32 v153, p20, attr22.w
+00746c  v_interp_mov_f32_e32 v190, p0, attr27.x
+007470  v_interp_mov_f32_e32 v227, p10, attr32.y
+007474  v_interp_mov_f32_e32 v9, p20, attr4.z
+007478  v_interp_mov_f32_e32 v46, p0, attr9.w
+00747c  v_interp_mov_f32_e32 v83, p10, attr14.x
+007480  v_interp_mov_f32_e32 v120, p20, attr19.y
+007484  v_interp_mov_f32_e32 v157, p0, attr24.z
+007488  v_interp_mov_f32_e32 v194, p10, attr29.w
+00748c  v_interp_mov_f32_e32 v231, p20, attr1.x
+007490  v_interp_mov_f32_e32 v13, p0, attr6.y
+007494  v_interp_mov_f32_e32 v50, p10, attr11.z
+007498  v_interp_mov_f32_e32 v87, p20, attr16.w
+00749c  exp mrt0 v0, v1, v2, v3
+0074a4  exp mrt0 v0, v1, v2, v3 done
+0074ac  exp mrt0 v0, v1, v2, v3 vm
+0074b4  exp mrt0 v0, v1, v2, v3 done vm
+0074bc  exp mrt0 v4, off, v6, off
+0074c4  exp mrt0 v4, off, v6, off done
+0074cc  exp mrt0 v4, off, v6, off vm
+0074d4  exp mrt0 v4, off, v6, off done vm
+0074dc  exp mrt0 off, off, off, off
+0074e4  exp mrt0 off, off, off, off done
+0074ec  exp mrt0 off, off, off, off vm
+0074f4  exp mrt0 off, off, off, off done vm
+0074fc  exp mrt0 v255, v254, v253, v252
+007504  exp mrt0 v255, v254, v253, v252 done
+00750c  exp mrt0 v255, v254, v253, v252 vm
+007514  exp mrt0 v255, v254, v253, v252 done vm
+00751c  exp mrt0 off, v1, off, off
+007524  exp mrt0 off, v1, off, off done
+00752c  exp mrt0 off, v1, off, off vm
+007534  exp mrt0 off, v1, off, off done vm
+00753c  exp null v0, v1, v2, v3
+007544  exp null v0, v1, v2, v3 done
+00754c  exp null v0, v1, v2, v3 vm
+007554  exp null v0, v1, v2, v3 done vm
+00755c  exp null v4, off, v6, off
+007564  exp null v4, off, v6, off done
+00756c  exp null v4, off, v6, off vm
+007574  exp null v4, off, v6, off done vm
+00757c  exp null off, off, off, off
+007584  exp null off, off, off, off done
+00758c  exp null off, off, off, off vm
+007594  exp null off, off, off, off done vm
+00759c  exp null v255, v254, v253, v252
+0075a4  exp null v255, v254, v253, v252 done
+0075ac  exp null v255, v254, v253, v252 vm
+0075b4  exp null v255, v254, v253, v252 done vm
+0075bc  exp null off, v1, off, off
+0075c4  exp null off, v1, off, off done
+0075cc  exp null off, v1, off, off vm
+0075d4  exp null off, v1, off, off done vm
+0075dc  exp pos0 v0, v1, v2, v3
+0075e4  exp pos0 v0, v1, v2, v3 done
+0075ec  exp pos0 v0, v1, v2, v3 vm
+0075f4  exp pos0 v0, v1, v2, v3 done vm
+0075fc  exp pos0 v4, off, v6, off
+007604  exp pos0 v4, off, v6, off done
+00760c  exp pos0 v4, off, v6, off vm
+007614  exp pos0 v4, off, v6, off done vm
+00761c  exp pos0 off, off, off, off
+007624  exp pos0 off, off, off, off done
+00762c  exp pos0 off, off, off, off vm
+007634  exp pos0 off, off, off, off done vm
+00763c  exp pos0 v255, v254, v253, v252
+007644  exp pos0 v255, v254, v253, v252 done
+00764c  exp pos0 v255, v254, v253, v252 vm
+007654  exp pos0 v255, v254, v253, v252 done vm
+00765c  exp pos0 off, v1, off, off
+007664  exp pos0 off, v1, off, off done
+00766c  exp pos0 off, v1, off, off vm
+007674  exp pos0 off, v1, off, off done vm
+00767c  exp param0 v0, v1, v2, v3
+007684  exp param0 v0, v1, v2, v3 done
+00768c  exp param0 v0, v1, v2, v3 vm
+007694  exp param0 v0, v1, v2, v3 done vm
+00769c  exp param0 v4, off, v6, off
+0076a4  exp param0 v4, off, v6, off done
+0076ac  exp param0 v4, off, v6, off vm
+0076b4  exp param0 v4, off, v6, off done vm
+0076bc  exp param0 off, off, off, off
+0076c4  exp param0 off, off, off, off done
+0076cc  exp param0 off, off, off, off vm
+0076d4  exp param0 off, off, off, off done vm
+0076dc  exp param0 v255, v254, v253, v252
+0076e4  exp param0 v255, v254, v253, v252 done
+0076ec  exp param0 v255, v254, v253, v252 vm
+0076f4  exp param0 v255, v254, v253, v252 done vm
+0076fc  exp param0 off, v1, off, off
+007704  exp param0 off, v1, off, off done
+00770c  exp param0 off, v1, off, off vm
+007714  exp param0 off, v1, off, off done vm
+00771c  exp param7 v0, v1, v2, v3
+007724  exp param7 v0, v1, v2, v3 done
+00772c  exp param7 v0, v1, v2, v3 vm
+007734  exp param7 v0, v1, v2, v3 done vm
+00773c  exp param7 v4, off, v6, off
+007744  exp param7 v4, off, v6, off done
+00774c  exp param7 v4, off, v6, off vm
+007754  exp param7 v4, off, v6, off done vm
+00775c  exp param7 off, off, off, off
+007764  exp param7 off, off, off, off done
+00776c  exp param7 off, off, off, off vm
+007774  exp param7 off, off, off, off done vm
+00777c  exp param7 v255, v254, v253, v252
+007784  exp param7 v255, v254, v253, v252 done
+00778c  exp param7 v255, v254, v253, v252 vm
+007794  exp param7 v255, v254, v253, v252 done vm
+00779c  exp param7 off, v1, off, off
+0077a4  exp param7 off, v1, off, off done
+0077ac  exp param7 off, v1, off, off vm
+0077b4  exp param7 off, v1, off, off done vm
+0077bc  exp param31 v0, v1, v2, v3
+0077c4  exp param31 v0, v1, v2, v3 done
+0077cc  exp param31 v0, v1, v2, v3 vm
+0077d4  exp param31 v0, v1, v2, v3 done vm
+0077dc  exp param31 v4, off, v6, off
+0077e4  exp param31 v4, off, v6, off done
+0077ec  exp param31 v4, off, v6, off vm
+0077f4  exp param31 v4, off, v6, off done vm
+0077fc  exp param31 off, off, off, off
+007804  exp param31 off, off, off, off done
+00780c  exp param31 off, off, off, off vm
+007814  exp param31 off, off, off, off done vm
+00781c  exp param31 v255, v254, v253, v252
+007824  exp param31 v255, v254, v253, v252 done
+00782c  exp param31 v255, v254, v253, v252 vm
+007834  exp param31 v255, v254, v253, v252 done vm
+00783c  exp param31 off, v1, off, off
+007844  exp param31 off, v1, off, off done
+00784c  exp param31 off, v1, off, off vm
+007854  exp param31 off, v1, off, off done vm

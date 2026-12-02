@@ -52,6 +52,12 @@ class RdnaTranslator : Interface {
 public:
     RdnaTranslator(const RdnaProgram& p, bool float64Fma, const std::array<uint32_t, 3>* group = nullptr)
         : p_(p), float64_(float64Fma) {
+        vertex_ = p.vertex;
+        pixelExport_ = p.pixelExport;
+        if (vertex_) {
+            pcBase_ = 16;
+            pushWords = 24;
+        }
         if (group) {  // compute shader (v0.11)
             compute_ = true;
             group_ = *group;
@@ -69,6 +75,10 @@ public:
             // StorageImageArrayDynamicIndexing: the buffer slot comes from the descriptor (an SGPR).
             m_.header.insert(m_.header.begin() + 2, {(2U << 16) | Op::Capability, 31U});
             declareCompute();
+        } else if (vertex_ || pixelExport_) {
+            declareCommon();
+            if (vertex_) m_.header.insert(m_.header.begin() + 2, {(2U << 16) | Op::Capability, 31U});
+            declareGraphics();
         } else {
             declare();
         }
@@ -387,6 +397,14 @@ private:
             computeBody();
             return;
         }
+        if (vertex_) {
+            vertexBody();
+            return;
+        }
+        if (pixelExport_) {
+            pixelExportBody();
+            return;
+        }
 
         beginMain();
         declareLocals();
@@ -605,28 +623,9 @@ private:
 
     void declareCompute() {
         std::vector<uint32_t>& g = m_.globals;
-        tV3Uint_ = m_.id();
-        Module::emit(g, Op::TypeVector, {tV3Uint_, tUint, 3});
-        tV4Uint_ = m_.id();
-        Module::emit(g, Op::TypeVector, {tV4Uint_, tUint, 4});
-        tUImage_ = m_.id();
-        Module::emit(g, Op::TypeImage, {tUImage_, tUint, 1 /* 2D */, 0, 0, 0, 2 /* storage */, 33 /* R32ui */});
-        const uint32_t four = u32(kRdnaBufferSlots);
-        const uint32_t tArr = m_.id();
-        Module::emit(g, Op::TypeArray, {tArr, tUImage_, four});
-        const uint32_t tPtrArr = m_.id();
-        Module::emit(g, Op::TypePointer, {tPtrArr, kUniformConstant, tArr});
-        tPtrUImage_ = m_.id();
-        Module::emit(g, Op::TypePointer, {tPtrUImage_, kUniformConstant, tUImage_});
-        tPtrImgUint_ = m_.id();
-        Module::emit(g, Op::TypePointer, {tPtrImgUint_, kImageStorage, tUint});
-        tPtrWgUint_ = m_.id();
-        Module::emit(g, Op::TypePointer, {tPtrWgUint_, kWorkgroup, tUint});
+        declareBuffers(0, false);
         const uint32_t tPtrInV3 = m_.id();
         Module::emit(g, Op::TypePointer, {tPtrInV3, kInput, tV3Uint_});
-        vBufs_ = variable(tPtrArr, kUniformConstant);
-        Module::emit(m_.decorations, Op::Decorate, {vBufs_, kDecDescriptorSet, 0});
-        Module::emit(m_.decorations, Op::Decorate, {vBufs_, kDecBinding, 0});
         vGroupId_ = variable(tPtrInV3, kInput);
         Module::emit(m_.decorations, Op::Decorate, {vGroupId_, kDecBuiltIn, kBuiltInWorkgroupId});
         vLocalId_ = variable(tPtrInV3, kInput);
@@ -739,6 +738,262 @@ private:
         Module::emit(m_.code, Op::FunctionEnd, {});
     }
 
+    // --- graphics pipeline (v0.12) ---------------------------------------------------------
+    // Vertex shader: each invocation evaluates the RDNA 2 vertex shader for the three vertices of its
+    // triangle (non-indexed triangle list: vertices 3t, 3t + 1, 3t + 2), outputs its own position, the
+    // parameters of the three vertices (flat, exact bits) and the barycentric coordinates of its corner
+    // ((1, 0, 0), (0, 1, 0) or (0, 0, 1), interpolated with and without perspective by the rasterizer).
+    // Pixel shader: i, j = the interpolated coordinates of the 2nd and 3rd vertices; v_interp_* computes
+    // P0 + P10 i + P20 j from the flat parameters, as the interpreter does.
+    bool vertex_ = false, pixelExport_ = false;
+    uint32_t pcBase_ = 0;  // first push constant of the buffers (16 in a vertex shader)
+    uint32_t tV3Float_ = 0, vVertexIndex_ = 0, vPosition_ = 0, vBary_ = 0, vBaryLinear_ = 0;
+    std::vector<std::array<uint32_t, 3>> vParams_;           // [parameter][vertex]: uvec4
+    std::array<std::array<uint32_t, 4>, 3> expPos_{};        // vertex shader: exports of the 3 evaluations
+    std::array<std::vector<std::array<uint32_t, 4>>, 3> expParams_;
+    unsigned copy_ = 0;
+    std::array<uint32_t, 4> colour_{};                       // pixel shader: mrt0
+    uint32_t coloured_ = 0;
+
+    void declareBuffers(uint32_t set, bool readOnly) {
+        std::vector<uint32_t>& g = m_.globals;
+        tV3Uint_ = m_.id();
+        Module::emit(g, Op::TypeVector, {tV3Uint_, tUint, 3});
+        tV4Uint_ = m_.id();
+        Module::emit(g, Op::TypeVector, {tV4Uint_, tUint, 4});
+        tUImage_ = m_.id();
+        Module::emit(g, Op::TypeImage, {tUImage_, tUint, 1 /* 2D */, 0, 0, 0, 2 /* storage */, 33 /* R32ui */});
+        const uint32_t four = u32(kRdnaBufferSlots);
+        const uint32_t tArr = m_.id();
+        Module::emit(g, Op::TypeArray, {tArr, tUImage_, four});
+        const uint32_t tPtrArr = m_.id();
+        Module::emit(g, Op::TypePointer, {tPtrArr, kUniformConstant, tArr});
+        tPtrUImage_ = m_.id();
+        Module::emit(g, Op::TypePointer, {tPtrUImage_, kUniformConstant, tUImage_});
+        tPtrImgUint_ = m_.id();
+        Module::emit(g, Op::TypePointer, {tPtrImgUint_, kImageStorage, tUint});
+        tPtrWgUint_ = m_.id();
+        Module::emit(g, Op::TypePointer, {tPtrWgUint_, kWorkgroup, tUint});
+        vBufs_ = variable(tPtrArr, kUniformConstant);
+        Module::emit(m_.decorations, Op::Decorate, {vBufs_, kDecDescriptorSet, set});
+        Module::emit(m_.decorations, Op::Decorate, {vBufs_, kDecBinding, 0});
+        if (readOnly) Module::emit(m_.decorations, Op::Decorate, {vBufs_, 24 /* NonWritable */});
+    }
+
+    void declareGraphics() {
+        std::vector<uint32_t>& g = m_.globals;
+        const uint32_t storage = vertex_ ? kOutput : kInput;
+        if (vertex_) {
+            declareBuffers(1, true);
+            vVertexIndex_ = variable(tPtrInUint, kInput);
+            Module::emit(m_.decorations, Op::Decorate, {vVertexIndex_, kDecBuiltIn, 42 /* VertexIndex */});
+            vPosition_ = variable(tPtrOutV4, kOutput);
+            Module::emit(m_.decorations, Op::Decorate, {vPosition_, kDecBuiltIn, 0 /* Position */});
+        } else {
+            tV4Uint_ = m_.id();
+            Module::emit(g, Op::TypeVector, {tV4Uint_, tUint, 4});
+            vFragCoord = variable(tPtrInV4, kInput);
+            Module::emit(m_.decorations, Op::Decorate, {vFragCoord, kDecBuiltIn, kBuiltInFragCoord});
+            vOut = variable(tPtrOutV4, kOutput);
+            Module::emit(m_.decorations, Op::Decorate, {vOut, kDecLocation, 0});
+            for (unsigned s = 0; s < kTextureSlots; ++s) {
+                vTex[s] = variable(tPtrImage, kUniformConstant);
+                Module::emit(m_.decorations, Op::Decorate, {vTex[s], kDecDescriptorSet, 0});
+                Module::emit(m_.decorations, Op::Decorate, {vTex[s], kDecBinding, s});
+            }
+        }
+        tV3Float_ = m_.id();
+        Module::emit(g, Op::TypeVector, {tV3Float_, tFloat, 3});
+        const uint32_t tPtrV3 = m_.id();
+        Module::emit(g, Op::TypePointer, {tPtrV3, storage, tV3Float_});
+        const uint32_t tPtrUV4 = m_.id();
+        Module::emit(g, Op::TypePointer, {tPtrUV4, storage, tV4Uint_});
+        vBary_ = variable(tPtrV3, storage);
+        Module::emit(m_.decorations, Op::Decorate, {vBary_, kDecLocation, 0});
+        vBaryLinear_ = variable(tPtrV3, storage);
+        Module::emit(m_.decorations, Op::Decorate, {vBaryLinear_, kDecLocation, 1});
+        Module::emit(m_.decorations, Op::Decorate, {vBaryLinear_, 13 /* NoPerspective */});
+        vParams_.resize(p_.params);
+        for (unsigned k = 0; k < p_.params; ++k) {
+            for (unsigned c = 0; c < 3; ++c) {
+                vParams_[k][c] = variable(tPtrUV4, storage);
+                Module::emit(m_.decorations, Op::Decorate, {vParams_[k][c], kDecLocation, 2 + 3 * k + c});
+                Module::emit(m_.decorations, Op::Decorate, {vParams_[k][c], kDecFlat});
+            }
+        }
+    }
+
+    void beginGraphics() {
+        const uint32_t main = m_.id();
+        std::vector<uint32_t> w = {vertex_ ? 0U /* Vertex */ : 4U /* Fragment */, main, 0x6E69616DU /* "main" */, 0};
+        if (vertex_) {
+            w.push_back(vVertexIndex_);
+            w.push_back(vPosition_);
+        } else {
+            w.push_back(vFragCoord);
+            w.push_back(vOut);
+        }
+        w.push_back(vBary_);
+        w.push_back(vBaryLinear_);
+        for (const auto& pv : vParams_) w.insert(w.end(), pv.begin(), pv.end());
+        m_.header.push_back((static_cast<uint32_t>(w.size() + 1) << 16) | Op::EntryPoint);
+        m_.header.insert(m_.header.end(), w.begin(), w.end());
+        if (!vertex_) Module::emit(m_.header, Op::ExecutionMode, {main, 7 /* OriginUpperLeft */});
+        Module::emit(m_.code, Op::Function, {tVoid, main, 0, tFn});
+        Module::emit(m_.code, Op::Label, {m_.id()});
+    }
+
+    void vertexBody() {
+        beginGraphics();
+        struct Set {
+            std::array<uint32_t, 128> s{};
+            std::vector<uint32_t> v;
+            uint32_t scc = 0, pc = 0, steps = 0;
+        };
+        std::array<Set, 3> sets;
+        for (unsigned c = 0; c < 3; ++c) {
+            declareLocals();
+            sets[c] = {s_, v_, scc_, pc_, steps_};
+            for (auto& e : expPos_[c]) e = local();
+            expParams_[c].resize(p_.params);
+            for (auto& pv : expParams_[c]) {
+                for (auto& e : pv) e = local();
+            }
+        }
+        const uint32_t index = op(Op::Load, tUint, {vVertexIndex_});
+        const uint32_t corner = op(Op::UMod, tUint, {index, u32(3)});
+        const uint32_t first = op(Op::ISub, tUint, {index, corner});
+        for (unsigned c = 0; c < 3; ++c) {
+            s_ = sets[c].s;
+            v_ = sets[c].v;
+            scc_ = sets[c].scc;
+            pc_ = sets[c].pc;
+            steps_ = sets[c].steps;
+            copy_ = c;
+            for (unsigned r = 0; r < 128; ++r) st(s_[r], u32(0));
+            for (unsigned k = 0; k < kRdnaBufferSlots; ++k) {
+                st(s_[4 * k], u32(k));
+                st(s_[4 * k + 2], pushConstant(pcBase_ + 4 + k));
+            }
+            st(s_[ExecLo], u32(1));
+            for (auto& v : v_) st(v, u32(0));
+            st(v_[0], op(Op::IAdd, tUint, {first, u32(c)}));
+            for (uint32_t var : {scc_, pc_, steps_}) st(var, u32(0));
+            for (auto e : expPos_[c]) st(e, u32(0));
+            for (auto& pv : expParams_[c]) {
+                for (auto e : pv) st(e, u32(0));
+            }
+            dispatchLoop();
+        }
+        auto pick = [&](const std::array<uint32_t, 3>& vals) {
+            return op(Op::Select, tUint, {op(Op::IEqual, tBool, {corner, u32(0)}), vals[0],
+                                          op(Op::Select, tUint, {op(Op::IEqual, tBool, {corner, u32(1)}), vals[1], vals[2]})});
+        };
+        std::array<uint32_t, 4> pos{};
+        for (unsigned k = 0; k < 4; ++k) pos[k] = asFloat(pick({ld(expPos_[0][k]), ld(expPos_[1][k]), ld(expPos_[2][k])}));
+        st(vPosition_, op(Op::CompositeConstruct, tV4Float, {pos[0], pos[1], pos[2], pos[3]}));
+        std::array<uint32_t, 3> e{};
+        for (unsigned k = 0; k < 3; ++k) {
+            e[k] = op(Op::Select, tFloat, {op(Op::IEqual, tBool, {corner, u32(k)}), f32(1.0F), f32(0.0F)});
+        }
+        const uint32_t bary = op(Op::CompositeConstruct, tV3Float_, {e[0], e[1], e[2]});
+        st(vBary_, bary);
+        st(vBaryLinear_, bary);
+        for (unsigned k = 0; k < p_.params; ++k) {
+            for (unsigned c = 0; c < 3; ++c) {
+                const auto& x = expParams_[c][k];
+                st(vParams_[k][c], op(Op::CompositeConstruct, tV4Uint_, {ld(x[0]), ld(x[1]), ld(x[2]), ld(x[3])}));
+            }
+        }
+        Module::emit(m_.code, Op::Return, {});
+        Module::emit(m_.code, Op::FunctionEnd, {});
+    }
+
+    void pixelExportBody() {
+        beginGraphics();
+        declareLocals();
+        for (auto& c : colour_) c = local();
+        coloured_ = local();
+        for (unsigned c = 0; c < 128; ++c) st(s_[c], u32(0));
+        for (unsigned k = 0; k < kTextureSlots; ++k) {
+            st(s_[8 * k], u32(k));
+            st(s_[8 * k + 1], pushConstant(8 + 2 * k));
+            st(s_[8 * k + 2], pushConstant(9 + 2 * k));
+        }
+        for (unsigned k = 0; k < 8; ++k) st(s_[32 + k], pushConstant(k));
+        st(s_[ExecLo], u32(1));
+        for (auto& v : v_) st(v, u32(0));
+        const uint32_t bary = op(Op::Load, tV3Float_, {vBary_});
+        const uint32_t linear = op(Op::Load, tV3Float_, {vBaryLinear_});
+        const uint32_t frag = op(Op::Load, tV4Float, {vFragCoord});
+        unsigned r = 0;  // inputs in the order of SPI_PS_INPUT_ADDR
+        if (p_.psInputs & (1U << 1)) {
+            st(v_[r++], asUint(op(Op::CompositeExtract, tFloat, {bary, 1})));
+            st(v_[r++], asUint(op(Op::CompositeExtract, tFloat, {bary, 2})));
+        }
+        if (p_.psInputs & (1U << 5)) {
+            st(v_[r++], asUint(op(Op::CompositeExtract, tFloat, {linear, 1})));
+            st(v_[r++], asUint(op(Op::CompositeExtract, tFloat, {linear, 2})));
+        }
+        if (p_.psInputs & (1U << 8)) st(v_[r++], asUint(op(Op::CompositeExtract, tFloat, {frag, 0})));
+        if (p_.psInputs & (1U << 9)) st(v_[r++], asUint(op(Op::CompositeExtract, tFloat, {frag, 1})));
+        for (uint32_t var : {scc_, pc_, steps_, coloured_}) st(var, u32(0));
+        for (auto c : colour_) st(c, u32(0));
+        dispatchLoop();
+        const uint32_t colour = packClamped({ld(colour_[0]), ld(colour_[1]), ld(colour_[2]), ld(colour_[3])});
+        endMain(colour, op(Op::Select, tUint, {isTrue(ld(coloured_)), u32(0), u32(1)}));  // no mrt0: the pixel stays
+    }
+
+    // exp: the enabled channels of this lane, if active (pos0 / param k of the current evaluation; mrt0).
+    void exportInstruction(const rdna::Instruction& in) {
+        const uint32_t on = active();
+        const uint8_t t = in.expTarget;
+        const std::array<uint32_t, 4>* target = nullptr;
+        if (vertex_ && t == 12) target = &expPos_[copy_];
+        if (vertex_ && t >= 32) target = &expParams_[copy_][t - 32U];
+        if (pixelExport_ && t == 0) {
+            target = &colour_;
+            st(coloured_, op(Op::Select, tUint, {on, u32(1), ld(coloured_)}));
+        }
+        if (!target) return;  // null
+        for (unsigned k = 0; k < 4; ++k) {
+            if ((in.expEn >> k) & 1) {
+                const uint32_t var = (*target)[k];
+                st(var, op(Op::Select, tUint, {on, ld(v_[in.src[k].code - Vgpr0]), ld(var)}));
+            }
+        }
+    }
+
+    // v_interp_*: P0, P10 = P1 - P0, P20 = P2 - P0 of the triangle (flat parameters), as the interpreter.
+    void interpolation(const rdna::Instruction& in) {
+        const uint32_t on = active();
+        const bool flushIn = p_.flushInputs(), flushOut = p_.flushOutputs();
+        auto param = [&](unsigned c) {
+            const uint32_t vec = op(Op::Load, tV4Uint_, {vParams_[in.attr][c]});
+            const uint32_t bits = op(Op::CompositeExtract, tUint, {vec, in.attrChan});
+            return asFloat(flushIn ? flushBits(bits) : bits);
+        };
+        const uint32_t p0 = param(0);
+        auto delta = [&](unsigned c) {
+            const uint32_t d = farith(Op::FSub, param(c), p0);
+            return flushOut ? asFloat(flushBits(asUint(d))) : d;
+        };
+        auto fma = [&](uint32_t x, uint32_t y, uint32_t z) {
+            return fres(in, float64_ ? exactFma(x, y, z) : ext(kGlslFma, tFloat, {x, y, z}));
+        };
+        const unsigned vd = in.dst.code - Vgpr0;
+        uint32_t d;
+        if (in.op == RdnaOp::V_INTERP_P1_F32) {
+            d = fma(delta(1), fsrc(in, 0), p0);
+        } else if (in.op == RdnaOp::V_INTERP_P2_F32) {
+            const uint32_t acc = ld(v_[vd]);
+            d = fma(delta(2), fsrc(in, 0), asFloat(flushIn ? flushBits(acc) : acc));
+        } else {
+            d = asUint(in.interpSel == 2 ? p0 : delta(in.interpSel == 0 ? 1 : 2));
+        }
+        vwrite(vd, d, on);
+    }
+
     // --- memory of compute shaders ---------------------------------------------------------
     std::pair<uint32_t, uint32_t> addc(uint32_t a, uint32_t b) {
         const uint32_t r = op(Op::IAddCarry, tPair_, {a, b});
@@ -756,7 +1011,7 @@ private:
         auto pc = [&](uint32_t index) {
             return op(Op::Load, tUint, {op(Op::AccessChain, tPtrPcUint, {vPush, i32(0), index})});
         };
-        const uint32_t bytes = pc(op(Op::IAdd, tUint, {safe, u32(4)})), width = pc(safe);
+        const uint32_t bytes = pc(op(Op::IAdd, tUint, {safe, u32(pcBase_ + 4)})), width = pc(op(Op::IAdd, tUint, {safe, u32(pcBase_)}));
         auto fits = [&](uint32_t limit) {
             return op(Op::LogicalAnd, tBool, {op(Op::UGreaterThanEqual, tBool, {limit, u32(4)}),
                                              op(Op::ULessThanEqual, tBool, {addr, op(Op::ISub, tUint, {limit, u32(4)})})});
@@ -1017,6 +1272,8 @@ private:
             case rdna::Format::SMEM:
             case rdna::Format::MUBUF:
             case rdna::Format::DS: memory(in); return;
+            case rdna::Format::EXP: exportInstruction(in); return;
+            case rdna::Format::VINTRP: interpolation(in); return;
             default: break;
         }
         vector(in);
@@ -1402,6 +1659,11 @@ private:
 }  // namespace
 
 std::vector<uint32_t> translateRdnaToSpirv(const RdnaProgram& p, bool float64Fma) { return RdnaTranslator(p, float64Fma).run(); }
+
+std::vector<uint32_t> translateRdnaGraphicsToSpirv(const RdnaProgram& p, bool float64Fma) {
+    if (!p.vertex && !p.pixelExport) return {};
+    return RdnaTranslator(p, float64Fma).run();
+}
 
 std::vector<uint32_t> translateRdnaComputeToSpirv(const RdnaProgram& p, const std::array<uint32_t, 3>& groupSize,
                                                   bool float64Fma) {

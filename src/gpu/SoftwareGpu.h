@@ -32,6 +32,7 @@ public:
     void setRdnaWaveLanes(unsigned lanes) { rdnaLanes_ = std::clamp(lanes, 1U, 32U); }
     void drawProgram(const ProgramDraw& draw, std::span<const Vertex> vertices) override;
     void dispatchRdna(const RdnaDispatch& dispatch) override;
+    void drawRdnaPipeline(const RdnaDraw& draw) override;
     void finish() override {}
     [[nodiscard]] std::vector<uint8_t> image(unsigned id) override;
 
@@ -40,8 +41,10 @@ public:
     // (top-left rule on the edges), with the barycentric weights of a, b, c
     // (wa + wb + wc == area > 0). Exposed for the tests of the fill rule.
     template <typename F>
+    // Coordinates in 1/16 pixel (subpixelBits = 4, the vertices of the PVG format), or in 1/256 pixel
+    // (subpixelBits = 8: the RDNA 2 graphics pipeline, v0.12, the precision of llvmpipe and of AMD GPUs).
     static void rasterize(const Vertex& a, const Vertex& b, const Vertex& c, uint32_t width, uint32_t height,
-                          F&& covered);
+                          F&& covered, unsigned subpixelBits = 4);
 
 private:
     struct Surface {
@@ -58,7 +61,7 @@ private:
 
 template <typename F>
 void SoftwareGpu::rasterize(const Vertex& a, const Vertex& b0, const Vertex& c0, uint32_t width, uint32_t height,
-                            F&& covered) {
+                            F&& covered, unsigned subpixelBits) {
     // Edge function of p -> q at point (x, y), all in 1/16 pixel:
     // E = (qx - px) * (y - py) - (qy - py) * (x - px).
     auto edge = [](int64_t px, int64_t py, int64_t qx, int64_t qy, int64_t x, int64_t y) {
@@ -86,15 +89,16 @@ void SoftwareGpu::rasterize(const Vertex& a, const Vertex& b0, const Vertex& c0,
     const int64_t maxX = std::max({int64_t{a.x}, int64_t{b->x}, int64_t{c->x}});
     const int64_t minY = std::min({int64_t{a.y}, int64_t{b->y}, int64_t{c->y}});
     const int64_t maxY = std::max({int64_t{a.y}, int64_t{b->y}, int64_t{c->y}});
-    // Pixel x has its centre at 16 * x + 8.
-    auto firstPixel = [](int64_t v) { return v - 8 >= 0 ? (v - 8 + 15) / 16 : -((8 - v) / 16); };
-    auto lastPixel = [](int64_t v) { return v - 8 >= 0 ? (v - 8) / 16 : -((8 - v + 15) / 16); };
+    // Pixel x has its centre at one * x + half (one = 16 or 256).
+    const int64_t one = int64_t{1} << subpixelBits, half = one / 2;
+    auto firstPixel = [&](int64_t v) { return v - half >= 0 ? (v - half + one - 1) / one : -((half - v) / one); };
+    auto lastPixel = [&](int64_t v) { return v - half >= 0 ? (v - half) / one : -((half - v + one - 1) / one); };
     const int64_t x0 = std::max<int64_t>(0, firstPixel(minX)), x1 = std::min<int64_t>(int64_t{width} - 1, lastPixel(maxX));
     const int64_t y0 = std::max<int64_t>(0, firstPixel(minY)), y1 = std::min<int64_t>(int64_t{height} - 1, lastPixel(maxY));
     for (int64_t y = y0; y <= y1; ++y) {
-        const int64_t cy = 16 * y + 8;
+        const int64_t cy = one * y + half;
         for (int64_t x = x0; x <= x1; ++x) {
-            const int64_t cx = 16 * x + 8;
+            const int64_t cx = one * x + half;
             const int64_t wa = edge(b->x, b->y, c->x, c->y, cx, cy);  // opposite to a
             const int64_t wb = edge(c->x, c->y, a.x, a.y, cx, cy);    // opposite to b
             const int64_t wc = edge(a.x, a.y, b->x, b->y, cx, cy);    // opposite to c

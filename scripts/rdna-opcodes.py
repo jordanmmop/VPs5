@@ -66,6 +66,9 @@ SMEM = {"s_buffer_load_dword": "s1, s[8:11], 0x0", "s_buffer_load_dwordx2": "s[2
         "s_buffer_load_dwordx4": "s[4:7], s[8:11], 0x0", "s_buffer_load_dwordx8": "s[8:15], s[0:3], 0x0",
         "s_buffer_load_dwordx16": "s[16:31], s[0:3], 0x0"}
 ATOMICS = "add sub smin umin smax umax and or xor".split()
+# Graphics pipeline (v0.12): interpolation of the parameters, exports.
+VINTRP = {"v_interp_p1_f32": "v1, v2, attr0.x", "v_interp_p2_f32": "v1, v2, attr0.x", "v_interp_mov_f32": "v1, p0, attr0.x"}
+EXP = {"exp": "mrt0 v0, v1, v2, v3"}
 MUBUF = {"buffer_load_dword": "v1, v0, s[0:3], 0 offen", "buffer_load_dwordx2": "v[1:2], v0, s[0:3], 0 offen",
          "buffer_load_dwordx3": "v[1:3], v0, s[0:3], 0 offen", "buffer_load_dwordx4": "v[1:4], v0, s[0:3], 0 offen",
          "buffer_store_dword": "v1, v0, s[0:3], 0 offen", "buffer_store_dwordx2": "v[1:2], v0, s[0:3], 0 offen",
@@ -111,6 +114,7 @@ def opcode(fmt, w):
         "VOP3": (w0 >> 26 == 0x35, (w0 >> 16) & 0x3FF), "MIMG": (w0 >> 26 == 0x3C, (w0 >> 18) & 0x7F),
         "SMEM": (w0 >> 26 == 0x3D, (w0 >> 18) & 0xFF), "MUBUF": (w0 >> 26 == 0x38, (w0 >> 18) & 0x7F),
         "DS": (w0 >> 26 == 0x36, (w0 >> 18) & 0xFF),
+        "VINTRP": (w0 >> 26 == 0x32, (w0 >> 16) & 3), "EXP": (w0 >> 26 == 0x3E, 0),
     }
     ok, op = checks[fmt]
     if not ok:
@@ -156,6 +160,8 @@ def main():
     table("SMEM", list(SMEM), lambda n: SMEM[n])
     table("MUBUF", list(MUBUF), lambda n: MUBUF[n])
     table("DS", list(DS), lambda n: DS[n])
+    table("VINTRP", list(VINTRP), lambda n: VINTRP[n])
+    table("EXP", list(EXP), lambda n: EXP[n])
 
     # The _e32 suffix was part of the assembled mnemonic for VOP1 / VOP2 / VOPC: names are stored without it.
     out = [

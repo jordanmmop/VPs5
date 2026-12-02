@@ -13,7 +13,9 @@
 // (2D) and, since v0.11, the memory of compute shaders (s_buffer_load_*,
 // buffer_load / store / atomic_* on raw buffers, LDS ds_*), DPP16 on VOP1 /
 // VOP2 and the cross-lane operations v_readlane, v_writelane, v_readfirstlane,
-// v_mbcnt_*, v_permlane(x)16, ds_bpermute_b32, ds_swizzle_b32. Everything else
+// v_mbcnt_*, v_permlane(x)16, ds_bpermute_b32, ds_swizzle_b32, and since v0.12
+// the graphics pipeline: v_interp_p1 / p2 / mov_f32 and exp (mrt0, null, pos0,
+// param0..31). Everything else
 // is refused explicitly when decoding: other memory (global / flat / scalar
 // loads from an address, formatted buffers, GDS), DPP8, SDWA, s_wqm,
 // 16-bit / 64-bit / packed arithmetic, wave64 operations.
@@ -37,7 +39,7 @@
 
 namespace ps5v::gpu::rdna {
 
-enum class Format : uint8_t { SOP2, SOP1, SOPK, SOPC, SOPP, VOP1, VOP2, VOPC, VOP3, MIMG, SMEM, MUBUF, DS };
+enum class Format : uint8_t { SOP2, SOP1, SOPK, SOPC, SOPP, VOP1, VOP2, VOPC, VOP3, MIMG, SMEM, MUBUF, DS, VINTRP, EXP };
 
 enum class Op : uint16_t {
 #define PS5V_RDNA_OP(format, symbol, mnemonic, opcode, opcodeE64) symbol,
@@ -76,7 +78,7 @@ struct Instruction {
     bool vop3 = false;    // VOP1 / VOP2 / VOPC instruction in the VOP3 (_e64) encoding
     Operand dst;          // VGPR (code >= 256) or SGPR-space destination
     Operand sdst;         // VOP3B carry / borrow mask (VOPC _e64: in dst)
-    std::array<Operand, 3> src{};
+    std::array<Operand, 4> src{};  // 4: the sources of exp
     uint8_t sources = 0;
     uint32_t literal = 0;
     uint16_t simm16 = 0;  // SOPK / SOPP
@@ -98,6 +100,11 @@ struct Instruction {
     uint16_t dppCtrl = 0;
     uint8_t rowMask = 0xF, bankMask = 0xF;
     uint8_t opsel = 0;  // v_permlane(x)16: bit 0 = fetch inactive, bit 1 = bound_ctrl
+    // graphics pipeline (v0.12): v_interp_* (attribute, channel x..w, v_interp_mov source 0 = p10, 1 = p20,
+    // 2 = p0) and exp (target 0 = mrt0, 9 = null, 12 = pos0, 32 + k = param k; channels enabled; done, vm)
+    uint8_t attr = 0, attrChan = 0, interpSel = 0;
+    uint8_t expTarget = 0, expEn = 0;
+    bool done = false, vm = false;
 };
 
 [[nodiscard]] const OpInfo& info(const Instruction& in);

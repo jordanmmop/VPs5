@@ -54,6 +54,7 @@ struct GpuReport {
     uint64_t programsLoaded = 0, programDraws = 0, shadedTriangles = 0, frames = 0;  // v0.9
     uint64_t rdnaProgramsLoaded = 0, rdnaInstructions = 0;                          // v0.10 (included above)
     uint64_t rdnaComputeLoaded = 0, rdnaDispatches = 0, rdnaGroups = 0;              // v0.11
+    uint64_t rdnaGraphicsLoaded = 0, rdnaDraws = 0, rdnaTriangles = 0;               // v0.12
     bool exactFma = false;  // Vulkan: RDNA 2 multiply-add translated exactly (doubles)
     double referenceSeconds = 0, vulkanSeconds = 0;
     double translationSeconds = 0;  // PVS -> SPIR-V -> Vulkan pipeline (included in vulkanSeconds)
@@ -63,6 +64,12 @@ struct GpuReport {
     unsigned maxDifference = 0;
     unsigned maxDifferenceFloat = 0;  // on surfaces with float shader results
     std::vector<SurfaceComparison> surfaces;  // last comparison (or the surfaces, without comparison)
+    // Compare mode (v0.12): each comparison (one per submission), all surfaces together; the first 4096.
+    struct ComparisonStep {
+        uint64_t differing = 0;
+        unsigned maxDifference = 0;
+    };
+    std::vector<ComparisonStep> history;
     std::vector<std::string> errors;          // first refusals, with the packet offset
 };
 

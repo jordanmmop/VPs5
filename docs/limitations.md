@@ -21,9 +21,10 @@
   chaîne d'échange Vulkan). Les flottants peuvent différer d'un GPU à l'autre (dénormaux, division, racine,
   interpolation) : écart **mesuré**, pas garanti. Images comparées sur llvmpipe seulement. Voir
   [gpu-shaders.md](gpu-shaders.md). Depuis la v0.10 : branches et boucles structurées, pire cas borné.
-- Le **sous-ensemble RDNA 2** (v0.10, calcul en v0.11) suit l'ISA publique d'AMD (gfx1030) pour des
-  shaders de pixels et de calcul **écrits pour le projet** et compilés par LLVM — pas de shaders PS5, pas de
-  sommets, de mémoire par adresse (`global_*`, `flat_*`, `s_load_*`), de tampons indexés ou formatés, de
+- Le **sous-ensemble RDNA 2** (v0.10, calcul en v0.11, pipeline graphique en v0.12) suit l'ISA publique
+  d'AMD (gfx1030) pour des shaders de pixels, de calcul et de sommets **écrits pour le projet** et compilés
+  par LLVM — pas de shaders PS5 ; pipeline graphique sans découpage, sans dessin indexé, sans profondeur ni
+  mélange, 8 paramètres au plus, export compressé refusé ; pas de mémoire par adresse (`global_*`, `flat_*`, `s_load_*`), de tampons indexés ou formatés, de
   DPP8 / SDWA ni de wave64 ; opérations entre voies seulement dans un groupe d'une vague (llvmpipe n'offre
   pas de sous-groupes de 32) ; LDS limitée à 32 Kio ; accès mémoire non alignés non pris en charge ;
   descripteurs de texture et de tampon au format du projet ; sémantique écrite d'après la documentation et
@@ -41,12 +42,13 @@
 | Vérification | Résultat |
 |---|---|
 | Compilation Linux GCC 13.3 (Debug et Release, `-Wall -Wextra -Wconversion…`, 0 avertissement) | faite |
-| 252 tests CTest (unitaires, intégration, homebrew, CLI) sous Linux, Debug, Release et interface | **tous réussis** (249 exécutés ; les trois mesures de débit des shaders, PVS, RDNA 2 et calcul RDNA 2, sont sautées sauf `PS5V_SHADER_BENCH=1`) |
+| 259 tests CTest (unitaires, intégration, homebrew, CLI) sous Linux, Debug, Release et interface | **tous réussis** (256 exécutés ; les trois mesures de débit des shaders, PVS, RDNA 2 et calcul RDNA 2, sont sautées sauf `PS5V_SHADER_BENCH=1`) |
 | Sous-ensemble RDNA 2 : décodage contre `llvm-objdump` (4 586 + 462 instructions), 7 shaders contre le modèle de leur source et contre Vulkan, programmes aléatoires du sous-ensemble, programme `rdna` recalculé en Python | **identiques** (llvmpipe) ; écarts mesurés et expliqués pour rcp / rsq / sqrt et la couleur interpolée ; pas de vrai GPU RDNA 2 |
 | Shaders de calcul RDNA 2 (v0.11) : 6 shaders contre le modèle de leur source et contre Vulkan, programmes aléatoires en vagues de calcul, programme `compute` recalculé en Python | **identiques** (llvmpipe) ; pas de vrai GPU RDNA 2 |
+| Pipeline graphique RDNA 2 (v0.12) : 6 shaders contre le modèle de leur source, images de référence contre Vulkan, écart d'interpolation, programme `graphics` recalculé en Python | référence **identique** aux modèles et à Python ; Vulkan (llvmpipe) : couverture identique, couleurs identiques à w = 1 et ±1 en perspective, interpolation à 1,46 ulp en moyenne (w = 1) ; pas de vrai GPU RDNA 2 |
 | Commandes graphiques : Vulkan (llvmpipe) contre référence logicielle, 400 scènes aléatoires (52,8 M pixels) et programme `gpu` | **identiques** en aplat ; écart ≤ 1 en interpolé ; GPU réels non testés |
 | Shaders : chaque instruction seule (bit à bit), 1 000 programmes entiers et 1 000 flottants « exacts » aléatoires, programme `shaders` (sortie recalculée en Python), `spirv-val` sur 1 001 modules | **identiques** (llvmpipe) ; flottants avec division, racine ou interpolation : écart mesuré (0,04 % des pixels) ; GPU réels non testés |
-| Recompilation dynamique contre interpréteur seul : 16 programmes × statique/PIE × 2 configurations (sortie, instructions, registres, empreinte mémoire) ; 385 formes traduites comparées au processeur hôte (1,96 M exécutions en campagne longue) ; `--jit-verify` sur les 32 binaires ; contre-épreuves (défauts injectés détectés) | **identiques** (Linux) ; repli sans mappage double également testé |
+| Recompilation dynamique contre interpréteur seul : 21 programmes × statique/PIE × 2 configurations (sortie, instructions, registres, empreinte mémoire) ; 385 formes traduites comparées au processeur hôte (1,96 M exécutions en campagne longue) ; `--jit-verify` sur les 32 binaires de la v0.7 et sur `graphics` (v0.12) ; contre-épreuves (défauts injectés détectés) | **identiques** (Linux) ; repli sans mappage double également testé |
 | Threads x86-64 multi-cœurs : sorties exactes sur 1 à 8 cœurs, parallèle et séquentiel ; 300 exécutions parallèles ; contre-épreuve d'atomicité | **réussis** |
 | Interpréteur x86-64 : 8 programmes de test + benchmark, sorties exactes ; 333 formes d'instructions comparées au processeur hôte (6,66 M exécutions en campagne longue) | **identiques** |
 | Exécution native des programmes de test (Linux) | faite ; chemin Windows (gestionnaire d'exceptions vectorisé) **compilé, non exécuté** |

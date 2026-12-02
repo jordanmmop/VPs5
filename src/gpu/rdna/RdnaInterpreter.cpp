@@ -198,6 +198,20 @@ std::string buildRdnaProgram(std::span<const uint32_t> words, uint32_t flags, Rd
     out.packedOutput = flags & kRdnaPackedOutput;
     out.floatMode = static_cast<uint8_t>(flags >> 8);
     out.compute = flags & kRdnaCompute;
+    out.vertex = flags & kRdnaVertex;
+    out.pixelExport = flags & kRdnaPixelExport;
+    if (int{out.compute} + int{out.vertex} + int{out.pixelExport} > 1) return "programme RDNA 2 de plusieurs etages a la fois";
+    if (out.pixelExport) {  // bits 31..16: SPI_PS_INPUT_ADDR
+        out.psInputs = flags >> 16;
+        if (out.psInputs & ~kRdnaPsInputs) {
+            return std::format("entrees de shader de pixels 0x{:X} non prises en charge (PERSP_CENTER, LINEAR_CENTER, "
+                               "POS_X_FLOAT, POS_Y_FLOAT seulement)", out.psInputs);
+        }
+        flags &= 0xFFFFU;
+        if (out.packedOutput) return "sortie empaquetee demandee pour un shader de pixels a export";
+    }
+    if (out.vertex && (flags >> 16)) return std::format("drapeaux de shader de sommets inconnus (0x{:08X})", flags);
+    if (out.vertex && out.packedOutput) return "sortie empaquetee demandee pour un shader de sommets";
     out.ldsBytes = ((flags >> 16) & 0xFF) * 512;
     if (flags >> 24) return std::format("drapeaux de programme RDNA 2 inconnus (0x{:08X})", flags);
     if (!out.compute && out.ldsBytes) return "LDS demandee pour un shader de pixels";
@@ -225,10 +239,32 @@ std::string buildRdnaProgram(std::span<const uint32_t> words, uint32_t flags, Rd
         const Format f = info(in).format;
         const bool crossDs = in.op == Op::DS_BPERMUTE_B32 || in.op == Op::DS_SWIZZLE_B32;
         const bool memory = f == Format::SMEM || f == Format::MUBUF || (f == Format::DS && !crossDs);
-        if (!out.compute && (memory || in.op == Op::S_BARRIER || (isCrossLane(in) && in.op != Op::V_READFIRSTLANE_B32))) {
-            return where + " : memoire, barriere et operations entre voies reservees aux shaders de calcul";
+        const bool vertexLoad = out.vertex && (f == Format::SMEM || (f == Format::MUBUF && !isMemoryStore(in.op)));
+        if (!out.compute && !vertexLoad &&
+            (memory || in.op == Op::S_BARRIER || (isCrossLane(in) && in.op != Op::V_READFIRSTLANE_B32))) {
+            return where + (out.vertex ? " : un shader de sommets lit les tampons ; LDS, ecritures, barrieres et operations "
+                                         "entre voies reservees aux shaders de calcul"
+                                       : " : memoire, barriere et operations entre voies reservees aux shaders de calcul");
         }
-        if (out.compute && in.op == Op::IMAGE_LOAD) return where + " : image_load reserve aux shaders de pixels";
+        if ((out.compute || out.vertex) && in.op == Op::IMAGE_LOAD) return where + " : image_load reserve aux shaders de pixels";
+        if (f == Format::VINTRP) {
+            if (!out.pixelExport) return where + " : interpolation reservee aux shaders de pixels a export (v0.12)";
+            if (in.attr >= kRdnaMaxParams) return where + std::format(" : attribut au-dela de attr{}", kRdnaMaxParams - 1);
+            out.params = std::max(out.params, unsigned{in.attr} + 1);
+        }
+        if (f == Format::EXP) {
+            const uint8_t t = in.expTarget;
+            if (out.vertex) {
+                if (t != 12 && !(t >= 32 && t < 32 + kRdnaMaxParams)) {
+                    return where + std::format(" : un shader de sommets exporte pos0 et param0 a param{}", kRdnaMaxParams - 1);
+                }
+                if (t >= 32) out.params = std::max(out.params, unsigned{t} - 31);
+            } else if (out.pixelExport) {
+                if (t != 0 && t != 9) return where + " : un shader de pixels exporte mrt0 (ou null)";
+            } else {
+                return where + " : export reserve au pipeline graphique (v0.12)";
+            }
+        }
         if (f == Format::DS && !crossDs && out.ldsBytes == 0) return where + " : acces a la LDS sans LDS allouee";
         out.crossLane = out.crossLane || isCrossLane(in);
         out.barrier = out.barrier || in.op == Op::S_BARRIER;
@@ -258,8 +294,10 @@ namespace {
 // What the instructions reach outside the registers.
 struct Env {
     const ShaderTextures* textures = nullptr;  // pixel shaders
-    std::span<const RdnaBuffer> buffers;        // compute shaders
+    std::span<const RdnaBuffer> buffers;        // compute shaders, vertex shaders
     std::vector<uint32_t>* lds = nullptr;       // LDS of the group
+    std::span<RdnaExports> exports;             // graphics pipeline: exports of each lane
+    std::span<const RdnaFragment> fragments;    // pixel shader with export: each lane's triangle and coordinates
 };
 
 struct WaveRun {
@@ -552,14 +590,16 @@ std::string runUntilBarrier(const RdnaProgram& p, WaveRun& run, const Env& env) 
                 continue;
             }
             case Format::SMEM: {  // s_buffer_load_dword*: the address's 2 low bits are ignored
+                // Sources read before any write: the destination may overlap the descriptor (s[0:15] from s[4:7]).
                 const unsigned rs = in.resource;
+                const uint32_t slot = w.s[rs], records = w.s[rs + 2];
                 const uint32_t base = (in.soffset == reg::Null ? 0 : sread(in, Operand{in.soffset})) + in.memOffset;
+                std::array<uint32_t, 16> values{};
                 for (unsigned k = 0; k < in.dst.count; ++k) {
-                    const uint8_t* m = bufferWord(w.s[rs], w.s[rs + 2], uint64_t{base & ~3U} + 4 * k);
-                    uint32_t v = 0;
-                    if (m) std::memcpy(&v, m, 4);
-                    swrite(static_cast<uint16_t>(in.dst.code + k), v);
+                    const uint8_t* m = bufferWord(slot, records, uint64_t{base & ~3U} + 4 * k);
+                    if (m) std::memcpy(&values[k], m, 4);
                 }
+                for (unsigned k = 0; k < in.dst.count; ++k) swrite(static_cast<uint16_t>(in.dst.code + k), values[k]);
                 continue;
             }
             case Format::MUBUF: {
@@ -594,6 +634,54 @@ std::string runUntilBarrier(const RdnaProgram& p, WaveRun& run, const Env& env) 
                             if (m) std::memcpy(&v, m, 4);
                             w.vr(data + k, l) = v;
                         }
+                    }
+                }
+                continue;
+            }
+            case Format::EXP: {  // the lanes active now export their enabled channels
+                for (unsigned l = 0; l < 32; ++l) {
+                    if (!((exec >> l) & 1) || l >= env.exports.size()) continue;
+                    RdnaExports& ex = env.exports[l];
+                    std::array<uint32_t, 4>* target = nullptr;
+                    if (in.expTarget == 12) {
+                        target = &ex.pos;
+                        ex.position = true;
+                    } else if (in.expTarget >= 32) {
+                        target = &ex.params[in.expTarget - 32U];
+                        ex.paramMask |= 1U << (in.expTarget - 32U);
+                    } else if (in.expTarget == 0) {
+                        target = &ex.colour;
+                        ex.coloured = true;
+                    }
+                    if (!target) continue;  // null
+                    for (unsigned k = 0; k < 4; ++k) {
+                        if ((in.expEn >> k) & 1) (*target)[k] = w.vr(in.src[k].code - reg::Vgpr0, l);
+                    }
+                }
+                continue;
+            }
+            case Format::VINTRP: {  // the parameters of each lane's triangle: P0 + P10 * i + P20 * j
+                const unsigned vd = in.dst.code - reg::Vgpr0;
+                for (unsigned l = 0; l < 32; ++l) {
+                    if (!((exec >> l) & 1) || l >= env.fragments.size() || !env.fragments[l].vertices) continue;
+                    const std::array<RdnaExports, 3>& tri = *env.fragments[l].vertices;
+                    auto param = [&](unsigned k) {
+                        const uint32_t b = tri[k].params[in.attr][in.attrChan];
+                        return f(flushIn ? flushDenorm(b) : b);
+                    };
+                    const float p0 = param(0);
+                    auto delta = [&](unsigned k) {
+                        const uint32_t b = u(param(k) - p0);
+                        return f(flushOut ? flushDenorm(b) : b);
+                    };
+                    switch (in.op) {
+                        case Op::V_INTERP_P1_F32: w.vr(vd, l) = fres(in, std::fma(delta(1), f(fsrc(in, 0, l)), p0)); break;
+                        case Op::V_INTERP_P2_F32: {
+                            const uint32_t acc = w.vr(vd, l);
+                            w.vr(vd, l) = fres(in, std::fma(delta(2), f(fsrc(in, 0, l)), f(flushIn ? flushDenorm(acc) : acc)));
+                            break;
+                        }
+                        default: w.vr(vd, l) = in.interpSel == 2 ? u(p0) : u(delta(in.interpSel == 0 ? 1 : 2)); break;
                     }
                 }
                 continue;
@@ -945,6 +1033,64 @@ std::string runRdnaWave(const RdnaProgram& p, std::span<const ShaderPixel> pixel
         colours[l] = c;
     }
     return {};
+}
+
+std::string runRdnaVertexWave(const RdnaProgram& p, std::span<const uint32_t> vertexIds, std::span<const RdnaBuffer> buffers,
+                              std::span<RdnaExports> out) {
+    if (!p.vertex) return "programme RDNA 2 lance comme shader de sommets sans en etre un";
+    const unsigned lanes = static_cast<unsigned>(std::min<std::size_t>(vertexIds.size(), 32));
+    WaveRun run;
+    Wave& w = run.w;
+    w.v.assign(std::size_t{p.vgprs} * 32, 0);
+    for (unsigned slot = 0; slot < kRdnaBufferSlots; ++slot) {
+        w.s[4 * slot] = slot;
+        w.s[4 * slot + 2] = slot < buffers.size() ? static_cast<uint32_t>(buffers[slot].bytes.size()) : 0;
+    }
+    w.s[reg::ExecLo] = lanes == 32 ? 0xFFFFFFFFU : (1U << lanes) - 1;
+    for (unsigned l = 0; l < lanes; ++l) w.vr(0, l) = vertexIds[l];
+    for (unsigned l = 0; l < lanes; ++l) out[l] = RdnaExports{};
+    Env env;
+    env.buffers = buffers;
+    env.exports = out.subspan(0, lanes);
+    if (std::string e = runUntilBarrier(p, run, env); !e.empty()) return e;
+    return run.done ? std::string{} : "s_barrier dans un shader de sommets";
+}
+
+std::string runRdnaPixelWave(const RdnaProgram& p, std::span<const RdnaFragment> fragments, const ShaderTextures& textures,
+                             const std::array<uint32_t, 8>& constants, std::span<RdnaExports> out) {
+    if (!p.pixelExport) return "programme RDNA 2 lance comme shader de pixels a export sans en etre un";
+    const unsigned lanes = static_cast<unsigned>(std::min<std::size_t>(fragments.size(), 32));
+    WaveRun run;
+    Wave& w = run.w;
+    w.v.assign(std::size_t{p.vgprs} * 32, 0);
+    for (unsigned k = 0; k < kTextureSlots; ++k) {
+        w.s[8 * k] = k;
+        w.s[8 * k + 1] = textures.width[k];
+        w.s[8 * k + 2] = textures.height[k];
+    }
+    for (unsigned k = 0; k < 8; ++k) w.s[32 + k] = constants[k];
+    w.s[reg::ExecLo] = lanes == 32 ? 0xFFFFFFFFU : (1U << lanes) - 1;
+    for (unsigned l = 0; l < lanes; ++l) {  // inputs in the order of SPI_PS_INPUT_ADDR
+        const RdnaFragment& fr = fragments[l];
+        unsigned r = 0;
+        if (p.psInputs & (1U << 1)) {
+            w.vr(r++, l) = u(fr.i);
+            w.vr(r++, l) = u(fr.j);
+        }
+        if (p.psInputs & (1U << 5)) {
+            w.vr(r++, l) = u(fr.li);
+            w.vr(r++, l) = u(fr.lj);
+        }
+        if (p.psInputs & (1U << 8)) w.vr(r++, l) = u(static_cast<float>(fr.x) + 0.5F);
+        if (p.psInputs & (1U << 9)) w.vr(r++, l) = u(static_cast<float>(fr.y) + 0.5F);
+        out[l] = RdnaExports{};
+    }
+    Env env;
+    env.textures = &textures;
+    env.fragments = fragments.subspan(0, lanes);
+    env.exports = out.subspan(0, lanes);
+    if (std::string e = runUntilBarrier(p, run, env); !e.empty()) return e;
+    return run.done ? std::string{} : "s_barrier dans un shader de pixels";
 }
 
 std::string runRdnaGroup(const RdnaProgram& p, const std::array<uint32_t, 3>& groupId,

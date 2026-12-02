@@ -274,13 +274,13 @@ TEST(X86JitTest, TranslatedCodeGivesExactlyTheInterpreterResults) {
                           {"heap", 0},     {"tls", 0},       {"threads", 0},     {"syscalls", 0}, {"deadlock", 0},
                           {"threadfault", 0}, {"spin", 1'234'567}, {"benchmark", 0}, {"parallel", 0},
                           {"vector", 0},   {"calls", 0},     {"gpu", 0},         {"shaders", 0},
-                          {"rdna", 0},     {"compute", 0}};
+                          {"rdna", 0},     {"compute", 0},   {"graphics", 0}};
     // Programs whose blocks run often enough to be translated (simd: vector
     // code, left to the interpreter; the others run most blocks only once).
     const std::set<std::string> translatedAtThreshold2 = {"fibonacci", "heap", "tls",       "threads",
                                                           "syscalls",  "spin", "benchmark", "parallel",
                                                           "vector",    "calls",  "gpu",       "shaders", "rdna",
-                                                          "compute"};
+                                                          "compute", "graphics"};
     for (const Case& c : cases) {
         for (const char* kind : {"static", "pie"}) {
             const std::string name = std::string(c.program) + "-" + kind;
@@ -547,6 +547,19 @@ const char* const kComputeOutput =
     "groupe de 2048 fils : -22\n"
     "shader de calcul charge comme shader de pixels : -22\n"
     "shader de calcul dessine : -22\n";
+// Output of the x86-64 program graphics (v0.12), recomputed by scripts/x86-test-outputs.py graphics from the
+// LLVM IR sources of tests/rdna/gfx_*.ll and the fixed functions of docs/gpu-rdna.md.
+const char* const kGraphicsOutput =
+    "chargement : 0\n"
+    "couleur interpolee : 13300212107769252274\n"
+    "texture x couleur : 1357923460791837869\n"
+    "damier (interpolation lineaire, position) : 2824132203059825202\n"
+    "bits de l'interpolation (perspective) : 3721668514408989786\n"
+    "perspective libre (5 images) : 10862472529495760441\n"
+    "4 sommets (pas un multiple de 3) : -22\n"
+    "shader de pixels comme shader de sommets : -22\n"
+    "entree PERSP_SAMPLE : -22\n"
+    "interpolation dans un shader de sommets : -22\n";
 }  // namespace
 
 TEST(X86RdnaTest, ProgramsGiveTheExpectedImagesInEveryMode) {
@@ -639,6 +652,74 @@ TEST(X86ComputeTest, VulkanBuffersMatchTheReference) {
         EXPECT_EQ(g.differingPixels, 0U) << kind;
         std::cout << std::format("[ rdna ] programme compute-{} : {} mots compares (Vulkan / reference), {} differents\n", kind,
                                  g.comparedPixels, g.differingPixels);
+    }
+}
+
+TEST(X86GraphicsTest, GraphicsShadersGiveTheExpectedImagesInEveryMode) {
+    for (const char* kind : {"static", "pie"}) {
+        for (const auto& [m, jit] : {std::pair<Mode, bool>{kModes[0], false}, {kModes[2], true}}) {
+            auto processor = gpu::CommandProcessor::create(gpu::Mode::Reference).value();
+            SystemConfig cfg;
+            cfg.cores = 4;
+            cfg.parallel = m.parallel;
+            cfg.lockstep = m.lockstep;
+            cfg.quantum = 997;
+            cfg.jit.enabled = jit;
+            cfg.gpu = processor.get();
+            auto r = runSystem(load(std::string("graphics-") + kind), cfg);
+            ASSERT_TRUE(r);
+            EXPECT_EQ(r.value().stop.reason, StopReason::Exited) << r.value().stop.message;
+            EXPECT_EQ(r.value().output, kGraphicsOutput) << kind << " " << m.name << " jit " << jit;
+            const gpu::GpuReport g = processor->report();
+            EXPECT_EQ(g.rdnaGraphicsLoaded, 6U);
+            EXPECT_EQ(g.rdnaDraws, 9U);
+            EXPECT_EQ(g.rdnaTriangles, 180U);
+            EXPECT_EQ(g.rejected, 4U);
+            ASSERT_EQ(g.errors.size(), 4U);
+            EXPECT_NE(g.errors[0].find("4 sommets (multiple de 3"), std::string::npos);
+            EXPECT_NE(g.errors[1].find("aucun shader de sommets RDNA 2 charge"), std::string::npos);
+            EXPECT_NE(g.errors[2].find("entrees de shader de pixels 0x1 non prises en charge"), std::string::npos);
+            EXPECT_NE(g.errors[3].find("interpolation reservee aux shaders de pixels"), std::string::npos);
+        }
+    }
+}
+
+// Compare mode: the images of Vulkan (llvmpipe here) compared pixel by pixel with the reference after
+// each submission; the differences are measured and printed, render by render.
+TEST(X86GraphicsTest, VulkanImagesAreComparedRenderByRender) {
+    if (auto v = gpu::VulkanGpu::create(); !v) GTEST_SKIP() << v.error();
+    const char* const renders[] = {"couleur (w = 1)", "texture x couleur (w = 1)", "damier (w = 1)",
+                                   "bits de l'interpolation (w = 0.5 a 4)", "perspective libre 1 (couleur)",
+                                   "perspective libre 2 (texture)", "perspective libre 3 (couleur)",
+                                   "perspective libre 4 (texture)", "perspective libre 5 (couleur)"};
+    for (const char* kind : {"static", "pie"}) {
+        auto processor = gpu::CommandProcessor::create(gpu::Mode::Compare).value();
+        SystemConfig cfg;
+        cfg.cores = 2;
+        cfg.gpu = processor.get();
+        auto r = runSystem(load(std::string("graphics-") + kind), cfg);
+        ASSERT_TRUE(r);
+        EXPECT_EQ(r.value().output, kGraphicsOutput) << kind;
+        const gpu::GpuReport g = processor->report();
+        EXPECT_EQ(g.differingPixelsExact, 0U) << kind;
+        ASSERT_EQ(g.history.size(), 14U);  // load, 9 renders, 4 refusals
+        // Bound measured on llvmpipe (the images of other drivers are measured and printed, not judged): the
+        // w = 1 scenes identical, the others at most 1 apart per channel (no texel nor pixel taken elsewhere),
+        // except the bits of the interpolation, which show its differences on purpose.
+        const bool llvmpipe = g.device.find("llvmpipe") != std::string::npos;
+        for (unsigned k = 0; k < 9; ++k) {
+            const auto& h = g.history[1 + k];
+            std::cout << std::format("[ graphics ] {} : {} : {} pixel(s) different(s) sur {}, ecart max {}\n", kind,
+                                     renders[k], h.differing, 64 * 48, h.maxDifference);
+            if (!llvmpipe || k == 3) continue;
+            if (k < 3) {
+                EXPECT_EQ(h.differing, 0U) << kind << " " << renders[k];
+            }
+            EXPECT_LE(h.maxDifference, 1U) << kind << " " << renders[k];
+        }
+        if (llvmpipe) {
+            EXPECT_GT(g.history[4].differing, 0U) << "les bits de l'interpolation devraient differer";
+        }
     }
 }
 

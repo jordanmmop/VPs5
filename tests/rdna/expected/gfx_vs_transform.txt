@@ -1,0 +1,39 @@
+000000  v_mul_lo_u32 v7, v0, 48
+000008  s_clause 0x2
+00000c  buffer_load_dwordx4 v[0:3], v7, s[0:3], 0 offen
+000014  buffer_load_dwordx4 v[3:6], v7, s[0:3], 0 offen offset:16
+00001c  buffer_load_dwordx2 v[7:8], v7, s[0:3], 0 offen offset:32
+000024  s_buffer_load_dwordx16 s[0:15], s[4:7], null
+00002c  s_waitcnt vmcnt(2) lgkmcnt(0)
+000030  v_mul_f32_e32 v9, s0, v0
+000034  v_mul_f32_e32 v10, s1, v1
+000038  v_mul_f32_e32 v12, s4, v0
+00003c  v_mul_f32_e32 v13, s5, v1
+000040  v_mul_f32_e32 v15, s8, v0
+000044  v_mul_f32_e32 v16, s9, v1
+000048  v_mul_f32_e32 v0, s12, v0
+00004c  v_mul_f32_e32 v1, s13, v1
+000050  v_mul_f32_e32 v11, s2, v2
+000054  v_mul_f32_e32 v14, s6, v2
+000058  v_mul_f32_e32 v17, s10, v2
+00005c  v_mul_f32_e32 v2, s14, v2
+000060  v_add_f32_e32 v9, v9, v10
+000064  v_add_f32_e32 v10, v12, v13
+000068  v_add_f32_e32 v12, v15, v16
+00006c  v_add_f32_e32 v0, v0, v1
+000070  v_add_f32_e32 v1, v9, v11
+000074  v_add_f32_e32 v9, v10, v14
+000078  v_add_f32_e32 v10, v12, v17
+00007c  v_add_f32_e32 v0, v0, v2
+000080  v_mov_b32_e32 v11, 0
+000084  v_add_f32_e32 v1, s3, v1
+000088  v_add_f32_e32 v2, s7, v9
+00008c  v_add_f32_e32 v9, s11, v10
+000090  v_add_f32_e32 v0, s15, v0
+000094  v_mov_b32_e32 v10, 1.0
+000098  exp pos0 v1, v2, v9, v0 done
+0000a0  s_waitcnt vmcnt(1)
+0000a4  exp param0 v3, v4, v5, v6
+0000ac  s_waitcnt vmcnt(0)
+0000b0  exp param1 v7, v8, v11, v10
+0000b8  s_endpgm

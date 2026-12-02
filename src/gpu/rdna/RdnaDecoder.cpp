@@ -25,7 +25,7 @@ std::string_view formatName(Format f) {
         case Format::SOPC: return "SOPC"; case Format::SOPP: return "SOPP"; case Format::VOP1: return "VOP1";
         case Format::VOP2: return "VOP2"; case Format::VOPC: return "VOPC"; case Format::VOP3: return "VOP3";
         case Format::MIMG: return "MIMG"; case Format::SMEM: return "SMEM"; case Format::MUBUF: return "MUBUF";
-        case Format::DS: return "DS";
+        case Format::DS: return "DS"; case Format::VINTRP: return "VINTRP"; case Format::EXP: return "EXP";
     }
     return "?";
 }
@@ -239,11 +239,14 @@ std::string decode(std::span<const uint32_t> words, std::vector<Instruction>& ou
             format = Format::MUBUF, opcode = (w >> 18) & 0x7F;
         } else if (w >> 26 == 0x36) {
             format = Format::DS, opcode = (w >> 18) & 0xFF;
+        } else if (w >> 26 == 0x32) {
+            format = Format::VINTRP, opcode = (w >> 16) & 3;
+        } else if (w >> 26 == 0x3E) {
+            format = Format::EXP, opcode = 0;
         } else {
             static constexpr std::pair<uint32_t, const char*> kOthers[] = {
-                {0x33, "VOP3P (operations 16 bits empaquetees)"}, {0x32, "VINTRP (interpolation)"},
-                {0x37, "FLAT / GLOBAL / SCRATCH (memoire par adresse)"}, {0x3A, "MTBUF (tampons formates)"},
-                {0x3E, "EXP (export)"}};
+                {0x33, "VOP3P (operations 16 bits empaquetees)"}, {0x37, "FLAT / GLOBAL / SCRATCH (memoire par adresse)"},
+                {0x3A, "MTBUF (tampons formates)"}};
             for (const auto& [prefix, name] : kOthers) {
                 if (w >> 26 == prefix) return fail(std::format("format {} hors du sous-ensemble", name));
             }
@@ -531,6 +534,38 @@ std::string decode(std::span<const uint32_t> words, std::vector<Instruction>& ou
                 }
                 break;
             }
+            case Format::VINTRP: {
+                in.dst = Operand{static_cast<uint16_t>(((w >> 18) & 0xFF) + reg::Vgpr0)};
+                in.attr = static_cast<uint8_t>((w >> 10) & 0x3F);
+                in.attrChan = static_cast<uint8_t>((w >> 8) & 3);
+                if (in.attr > 32) return fail("v_interp : attribut au-dela de attr32");
+                if (in.op == Op::V_INTERP_MOV_F32) {
+                    in.interpSel = static_cast<uint8_t>(w & 0xFF);
+                    if (in.interpSel > 2) return fail("v_interp_mov_f32 : source autre que p0, p10 ou p20");
+                } else {
+                    in.src[in.sources++] = Operand{static_cast<uint16_t>((w & 0xFF) + reg::Vgpr0)};
+                }
+                break;
+            }
+            case Format::EXP: {
+                if (at + 1 >= words.size()) return fail("instruction EXP tronquee");
+                const uint32_t w1 = words[at + 1];
+                size = 2;
+                in.expEn = static_cast<uint8_t>(w & 0xF);
+                in.expTarget = static_cast<uint8_t>((w >> 4) & 0x3F);
+                in.done = (w >> 11) & 1;
+                in.vm = (w >> 12) & 1;
+                if ((w >> 10) & 1) return fail("exp : export compresse (compr, demi-flottants) hors du sous-ensemble");
+                if ((w >> 13) & 0x1FFF) return fail("exp : bits reserves non nuls");
+                const uint8_t t = in.expTarget;
+                if (!(t == 0 || t == 9 || t == 12 || t >= 32)) {
+                    return fail(std::format("exp : cible {} hors du sous-ensemble (mrt0, null, pos0, param0 a param31)", t));
+                }
+                for (unsigned k = 0; k < 4; ++k) {
+                    in.src[in.sources++] = Operand{static_cast<uint16_t>(((w1 >> (8 * k)) & 0xFF) + reg::Vgpr0)};
+                }
+                break;
+            }
         }
         // Literal constant: one 32-bit word after the instruction.
         bool literal = in.op == Op::V_FMAMK_F32 || in.op == Op::V_FMAAK_F32;
@@ -620,6 +655,22 @@ std::string disassemble(const Instruction& in) {
             if (in.glc) s += " glc";
             if (in.slc) s += " slc";
             if (in.dlc) s += " dlc";
+            return s;
+        }
+        case Format::VINTRP: {
+            static constexpr const char* kSel[] = {"p10", "p20", "p0"};
+            static constexpr char kChan[] = {'x', 'y', 'z', 'w'};
+            return std::format("{}_e32 {}, {}, attr{}.{}", name, regName(in.dst.code, 1),
+                               in.op == Op::V_INTERP_MOV_F32 ? std::string(kSel[in.interpSel]) : regName(in.src[0].code, 1),
+                               in.attr, kChan[in.attrChan & 3]);
+        }
+        case Format::EXP: {
+            const uint8_t t = in.expTarget;
+            std::string target = t == 9 ? "null" : t == 12 ? "pos0" : t >= 32 ? std::format("param{}", t - 32) : "mrt0";
+            std::string s = "exp " + target;
+            for (unsigned k = 0; k < 4; ++k) s += std::string(k ? ", " : " ") + (((in.expEn >> k) & 1) ? regName(in.src[k].code, 1) : "off");
+            if (in.done) s += " done";
+            if (in.vm) s += " vm";
             return s;
         }
         case Format::DS: {

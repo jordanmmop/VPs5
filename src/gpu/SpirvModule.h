@@ -112,6 +112,7 @@ public:
     // Variables.
     uint32_t vFragCoord = 0, vFlat = 0, vSmooth = 0, vTriangle = 0, vOut = 0, vPush = 0;
     std::array<uint32_t, kTextureSlots> vTex{};
+    uint32_t pushWords = 16;  // words of the push constant block (24 for the RDNA 2 vertex shaders, v0.12)
 
     uint32_t u32(uint32_t v) { return m_.constant(tUint, v); }
     uint32_t i32(int32_t v) { return m_.constant(tInt, static_cast<uint32_t>(v)); }
@@ -193,7 +194,7 @@ public:
         tPtrImage = m_.id();
         Module::emit(g, Op::TypePointer, {tPtrImage, kUniformConstant, tImage});
         const uint32_t tArr = m_.id();
-        Module::emit(g, Op::TypeArray, {tArr, tUint, u32(16)});
+        Module::emit(g, Op::TypeArray, {tArr, tUint, u32(pushWords)});
         Module::emit(m_.decorations, Op::Decorate, {tArr, kDecArrayStride, 4});
         const uint32_t tPc = m_.id();
         Module::emit(g, Op::TypeStruct, {tPc, tArr});

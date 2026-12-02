@@ -36,6 +36,9 @@ qui suivent) puis ses mots.
 | `0x0A` | LOAD_RDNA | numéro, options, code machine | programme en code RDNA 2 (gfx1030), voir [gpu-rdna.md](gpu-rdna.md) (v0.10) |
 | `0x0B` | LOAD_RDNA_CS | numéro, options (bits 15..8 : FLOAT_MODE, bits 23..16 : LDS en granules de 512 octets), code machine | shader de calcul RDNA 2, voir [gpu-rdna.md](gpu-rdna.md) §9 (v0.11) |
 | `0x0C` | DISPATCH_RDNA | programme, groupes x / y / z, fils par groupe x / y / z, tampons 0 à 3 (surface, ou `0xFFFFFFFF`) | lance un shader de calcul ; 1 à 1 024 fils par groupe, 1 à 65 535 groupes par dimension, 2²⁴ fils au plus ; opérations entre voies : groupe d'une seule vague (v0.11) |
+| `0x0D` | LOAD_RDNA_VS | numéro, options (bits 15..8 : FLOAT_MODE), code machine | shader de sommets RDNA 2 (lit des tampons, exporte `pos0` et des paramètres), voir [gpu-rdna.md](gpu-rdna.md) §10 (v0.12) |
+| `0x0E` | LOAD_RDNA_PS | numéro, options (bits 15..8 : FLOAT_MODE, bits 31..16 : entrées `SPI_PS_INPUT_ADDR`), code machine | shader de pixels RDNA 2 à interpolation (`v_interp_*`) et export `mrt0` (v0.12) |
+| `0x0F` | DRAW_RDNA | surface, shader de sommets, shader de pixels, nombre de sommets, tampons 0 à 3, textures 0 à 3, 8 constantes (20 mots) | nombre / 3 triangles (sommets 0 à nombre − 1), 8 bits de sous-pixel, pas de découpage ; cible comparée avec tolérance en mode compare (v0.12) |
 
 - Pixel et couleur : 4 octets R, G, B, A. Pas de mélange : les pixels sont remplacés.
 - Sommet (12 octets) : x, y en **virgule fixe 28.4** (1/16 de pixel, y vers le bas), dans [-2048, 2048)

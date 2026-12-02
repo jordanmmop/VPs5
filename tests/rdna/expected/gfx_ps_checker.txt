@@ -1,0 +1,21 @@
+000000  v_cvt_i32_f32_e32 v0, v4
+000004  v_cvt_i32_f32_e32 v1, v5
+000008  s_mov_b32 m0, s40
+00000c  v_mov_b32_e32 v6, 1.0
+000010  v_interp_p1_f32_e32 v4, v2, attr0.x
+000014  v_interp_p1_f32_e32 v5, v2, attr0.y
+000018  v_xor_b32_e32 v0, v0, v1
+00001c  v_interp_p1_f32_e32 v1, v2, attr0.z
+000020  v_interp_p2_f32_e32 v4, v3, attr0.x
+000024  v_interp_p2_f32_e32 v5, v3, attr0.y
+000028  v_and_b32_e32 v0, 8, v0
+00002c  v_interp_p2_f32_e32 v1, v3, attr0.z
+000030  v_sub_f32_e32 v2, 1.0, v4
+000034  v_sub_f32_e32 v3, 1.0, v5
+000038  v_cmp_ne_u32_e32 vcc_lo, 0, v0
+00003c  v_sub_f32_e32 v0, 1.0, v1
+000040  v_cndmask_b32_e32 v2, v4, v2, vcc_lo
+000044  v_cndmask_b32_e32 v3, v5, v3, vcc_lo
+000048  v_cndmask_b32_e32 v0, v1, v0, vcc_lo
+00004c  exp mrt0 v2, v3, v0, v6 done vm
+000054  s_endpgm

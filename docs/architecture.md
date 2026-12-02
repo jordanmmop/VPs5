@@ -111,7 +111,12 @@ pour `VulkanGpu`. Le paquet `LOAD_RDNA` les charge comme les programmes PVS. Sha
 `LOAD_RDNA_CS` et `DISPATCH_RDNA` ; `runRdnaGroup` exécute un groupe de vagues (barrières entre vagues,
 LDS, tampons sur les surfaces) ; `translateRdnaComputeToSpirv` produit un shader de calcul Vulkan par taille
 de groupe (modèle « voie » à phases séparées par des barrières, ou modèle « vague » avec votes et échanges
-en mémoire partagée), les surfaces étant liées comme images de stockage `R32_UINT`.
+en mémoire partagée), les surfaces étant liées comme images de stockage `R32_UINT`. Pipeline graphique
+(v0.12) : `LOAD_RDNA_VS`, `LOAD_RDNA_PS` et `DRAW_RDNA` ; `runRdnaVertexWave` exécute les shaders de sommets
+(exports `pos0` / `param`), `SoftwareGpu::drawRdnaPipeline` fait la fenêtre, la rastérisation à 1/256 de
+pixel et les barycentriques, puis `runRdnaPixelWave` interpole (`v_interp_*`) et relève l'export `mrt0` ;
+`translateRdnaGraphicsToSpirv` produit un shader de sommets Vulkan (le shader RDNA des trois sommets du
+triangle, paramètres transmis en `flat`) et un shader de pixels.
 
 ### Temps et événements (`emulator/scheduler`, `system/Machine`)
 L'horloge de référence est le compteur de cycles invité. `Machine::run(n)` exécute le CPU jusqu'au

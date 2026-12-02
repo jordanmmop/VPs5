@@ -1,0 +1,14 @@
+000000  v_mul_lo_u32 v8, v0, 48
+000008  v_mov_b32_e32 v10, 1.0
+00000c  v_mov_b32_e32 v11, 0
+000010  s_clause 0x2
+000014  buffer_load_dwordx4 v[0:3], v8, s[0:3], 0 offen
+00001c  buffer_load_dwordx4 v[4:7], v8, s[0:3], 0 offen offset:16
+000024  buffer_load_dwordx2 v[8:9], v8, s[0:3], 0 offen offset:32
+00002c  s_waitcnt vmcnt(2)
+000030  exp pos0 v0, v1, v2, v3 done
+000038  s_waitcnt vmcnt(1)
+00003c  exp param0 v4, v5, v6, v7
+000044  s_waitcnt vmcnt(0)
+000048  exp param1 v8, v9, v11, v10
+000050  s_endpgm

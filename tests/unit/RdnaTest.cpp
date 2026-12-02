@@ -71,11 +71,12 @@ TEST(RdnaDecoderTest, SubsetListingIsIdenticalToLlvmObjdump) {
 TEST(RdnaDecoderTest, ProjectShadersAreIdenticalToLlvmObjdump) {
     std::size_t compared = 0;
     for (const char* name : {"pattern", "branches", "mandelbrot_int", "mandelbrot_float", "gcd", "blur", "shading", "cs_reduce",
-                             "cs_scan", "cs_transpose", "cs_histogram", "cs_wave", "cs_heat"}) {
+                             "cs_scan", "cs_transpose", "cs_histogram", "cs_wave", "cs_heat", "gfx_vs_basic", "gfx_vs_transform",
+                             "gfx_ps_colour", "gfx_ps_texture", "gfx_ps_bits", "gfx_ps_checker"}) {
         compareWithObjdump(name, compared);
     }
-    std::cout << std::format("[ rdna ] 13 shaders compiles par LLVM (7 de pixels, 6 de calcul) : {} instructions identiques a "
-                             "llvm-objdump\n", compared);
+    std::cout << std::format("[ rdna ] 19 shaders compiles par LLVM (7 de pixels, 6 de calcul, 6 du pipeline graphique) : {} "
+                             "instructions identiques a llvm-objdump\n", compared);
 }
 
 // Each instruction of tests/rdna/refused.s is outside the subset: decoding stops on it, with a reason.

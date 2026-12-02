@@ -1,4 +1,4 @@
-# Sous-ensemble de l'ISA RDNA 2 (gfx1030) (v0.10, calcul en v0.11)
+# Sous-ensemble de l'ISA RDNA 2 (gfx1030) (v0.10, calcul en v0.11, pipeline graphique en v0.12)
 
 Première ISA de GPU **réelle et publique** du projet : un sous-ensemble du jeu d'instructions **RDNA 2**
 documenté par AMD (« RDNA 2 Instruction Set Architecture »), cible LLVM `gfx1030`. Le projet le décode,
@@ -136,9 +136,9 @@ chargement `dmask:0x2`, indéfini, que LLVM remplaçait par NaN) a été trouvé
 
 ## 8. Limites
 
-- Shaders de pixels (v0.10) et de calcul (v0.11, §9) ; ni shaders de sommets, ni wave64, ni 16 / 64 bits,
-  ni `v_div_*`, ni export (la sortie des pixels suit la convention du projet), ni mémoire par adresse
-  (`global_*`, `flat_*`, `s_load_*`).
+- Shaders de pixels (v0.10), de calcul (v0.11, §9), de sommets et de pixels à export (v0.12, §10) ; ni
+  wave64, ni 16 / 64 bits, ni `v_div_*`, ni mémoire par adresse (`global_*`, `flat_*`, `s_load_*`). Les
+  limites propres au pipeline graphique sont au §10.8.
 - Descripteurs de texture et de tampon au format du projet, pas au format réel.
 - Sémantique non vérifiée sur un vrai GPU RDNA 2 ; comparaisons Vulkan faites sur llvmpipe seulement.
 
@@ -246,3 +246,135 @@ lancement ; le premier comprend la traduction et la création du pipeline) :
 | `cs_histogram` (524 288) | 0,124 s (4,2 M fils/s) | 0,021 s (24,4 M fils/s) | 0,031 s |
 | `cs_wave` (262 144, modèle vague) | 0,095 s (2,8 M fils/s) | 0,019 s (13,9 M fils/s) | 0,030 s |
 | `cs_heat` (262 144) | 0,063 s (4,1 M fils/s) | 0,006 s (41,3 M fils/s) | 0,015 s |
+
+## 10. Pipeline graphique : shaders de sommets, interpolation, exports (v0.12)
+
+Toujours des **shaders écrits pour le projet** (`tests/rdna/gfx_*.ll`) compilés par le backend AMDGPU de
+LLVM (`amdgpu_vs`, `amdgpu_ps`, avec `-amdgpu-sdwa-peephole=0`) ; aucune donnée de la PS5. Ce qui suit
+décrit une **convention du projet** inspirée du matériel, pas le fonctionnement d'un pilote réel.
+
+### 10.1 Sous-ensemble ajouté (322 instructions en tout)
+
+| Famille | Instructions |
+|---|---|
+| Interpolation (VINTRP) | `v_interp_p1_f32`, `v_interp_p2_f32`, `v_interp_mov_f32` (`p10`, `p20`, `p0`), attributs 0 à 7 |
+| Export (EXP) | `exp pos0`, `exp param0` à `param7` (shaders de sommets), `exp mrt0` et `exp null` (shaders de pixels), avec `done`, `vm` et les composantes `off` |
+
+Refusés explicitement : export compressé (`compr`, demi-flottants), `pos1`–`pos3`, `mrtz`, `mrt1`–`mrt7`,
+la forme VOP3 `v_interp_p1_f32_e64`, l'interpolation 16 bits (`v_interp_p1ll_f16`...) ; un shader de sommets
+qui interpole, un shader de calcul ou de pixels « v0.10 » qui exporte, un shader de pixels qui exporte autre
+chose que `mrt0`.
+
+### 10.2 Convention de programme (celle du projet)
+
+- **Shader de sommets** (`LOAD_RDNA_VS`, `0x0D`) : `s[4k:4k+3]` = descripteur du tampon k (k = 0 à 3, même
+  format qu'au §9.2 : les octets d'une surface), `v0` = numéro du sommet. Il lit ses sommets par `buffer_load`
+  et `s_buffer_load` (lectures seulement : ni écriture, ni LDS, ni barrière) et exporte `pos0` (x, y, z, w de
+  découpage) et jusqu'à 8 paramètres de 4 flottants. Un sommet sans `pos0` : son triangle n'est pas dessiné.
+- **Shader de pixels à export** (`LOAD_RDNA_PS`, `0x0E`) : `s[0:31]` = descripteurs des textures 0 à 3 et
+  `s32`–`s39` = constantes (comme au §2), `s40` = masque de primitive (le shader le copie dans `m0`, que
+  `v_interp_*` lit ; sa valeur n'est pas utilisée par le projet, qui sait de quel triangle vient chaque
+  voie). Les registres vectoriels d'entrée suivent `SPI_PS_INPUT_ADDR`, dans l'ordre du matériel ; le
+  projet accepte `PERSP_CENTER` (i, j perspectifs), `LINEAR_CENTER` (i, j linéaires), `POS_X_FLOAT` et
+  `POS_Y_FLOAT` (centre du pixel : x + 0,5, y + 0,5). Les options du paquet portent ce masque (bits 31..16,
+  relu par `scripts/rdna-references.py` dans `.AMDGPU.config`) et le mode flottant (bits 15..8). La couleur
+  est l'export `mrt0` (4 flottants, convertis comme OUTF) ; sans export `mrt0`, le pixel reste inchangé.
+- **Dessin** (`DRAW_RDNA`, `0x0F`, 20 mots) : surface cible, shader de sommets, shader de pixels, nombre de
+  sommets (multiple de 3, de 3 à 300 000 : `nombre / 3` triangles, sommets 0 à nombre − 1, sans index),
+  tampons 0 à 3, textures 0 à 3, 8 constantes. Refusé : étages inversés, shader de pixels qui lit plus de
+  paramètres que le shader de sommets n'en exporte, tampon ou texture qui serait aussi la cible.
+
+### 10.3 Fonctions fixes du rendu de référence (`SoftwareGpu::drawRdnaPipeline`)
+
+1. Shaders de sommets exécutés par vagues de 32 sommets.
+2. Par triangle, pour chaque sommet : `x / w`, `y / w` en flottant, fenêtre `fx = (L/2)·(x/w) + L/2`,
+   `fy = (H/2)·(y/w) + H/2` (y vers le bas, sans inversion), puis **accrochage à 1/256 de pixel** (8 bits de
+   sous-pixel, arrondi au plus proche pair). Triangle **non dessiné** si un sommet a `w ≤ 0`, `z` hors de
+   `[0, w]` ou une coordonnée hors de [−2048, 2048) pixels : **pas de découpage** (§10.8).
+3. Couverture : centre du pixel dans le triangle, règle haut-gauche (celle de la v0.8, sur la grille de
+   1/256).
+4. Coordonnées barycentriques en double : `λ` = fonctions d'arête / aire (entiers exacts, divisés), puis
+   correction de perspective `q_k = λ_k / w_k`, `i = q_1 / Σq`, `j = q_2 / Σq`, arrondis en float ; les
+   linéaires sont `λ_1`, `λ_2` arrondis en float. Les poids suivent l'ordre des sommets du dessin.
+5. Shaders de pixels exécutés par vagues de 32 pixels d'un même triangle ; pas de mélange ni de profondeur :
+   les pixels sont remplacés, dans l'ordre des triangles.
+
+**Pourquoi 8 bits de sous-pixel** : avec la grille de 1/16 de la v0.8, la perspective libre donnait des
+couvertures différentes de Vulkan sur llvmpipe (dont `subPixelPrecisionBits` vaut 8). Accrocher à 1/256 a
+rendu la couverture identique dans toutes les scènes mesurées (§10.6). Les dessins PVG de la v0.8 gardent
+leur grille de 1/16 (format 28.4).
+
+### 10.4 Interpolation (choix du projet, non vérifié sur matériel)
+
+`v_interp_p1_f32 D, i, attrN.c` : `D = fma(P10, i, P0)` ; `v_interp_p2_f32 D, j, attrN.c` :
+`D = fma(P20, j, D)`, avec `P0` le paramètre du premier sommet, `P10 = P1 − P0` et `P20 = P2 − P0` arrondis
+en float ; `v_interp_mov_f32` rend `P0`, `P10` ou `P20`. La documentation d'AMD décrit le calcul
+`P0 + P10·i + P20·j` en deux instructions sans fixer ces arrondis : la forme exacte (un seul arrondi par
+instruction, différences arrondies) est **un choix du projet**, appliqué à l'identique par l'interprète,
+la traduction et le calcul Python.
+
+### 10.5 Traduction en SPIR-V (`translateRdnaGraphicsToSpirv`)
+
+llvmpipe n'a pas `VK_KHR_fragment_shader_barycentric` : le shader de pixels ne peut pas lire les paramètres
+des trois sommets. La traduction s'en passe ainsi :
+- le **shader de sommets Vulkan** du sommet `n` exécute le shader RDNA des **trois sommets** de son triangle
+  (`3⌊n/3⌋` à `3⌊n/3⌋+2`, sans index : chaque sommet appartient à un seul triangle). Il sort sa propre
+  position (`gl_Position`), sa coordonnée barycentrique `e_k` (vecteur unité de sa place dans le triangle),
+  en `smooth` (location 0) et en `noperspective` (location 1), et les paramètres des trois sommets en `flat`
+  (bits exacts, `uvec4`, locations 2 et suivantes) ;
+- le **shader de pixels** prend `i`, `j` dans les composantes 1 et 2 de ces barycentriques interpolées par
+  Vulkan, `gl_FragCoord` pour la position, et interprète `v_interp_*` sur les paramètres plats, comme
+  l'interprète (FMA exacte en doubles si l'appareil a `shaderFloat64`).
+- Pipeline : ensembles de descripteurs 0 (textures) et 1 (tampons du shader de sommets), 24 mots de
+  constantes poussées (tampons du shader de sommets aux mots 16 à 23), fenêtre (0, 0, L, H), `vkCmdDraw`
+  du nombre de sommets, sans attribut de sommet ; un pipeline par couple de shaders.
+
+Les écarts restants viennent de Vulkan, pas des shaders : son rastériseur calcule ses propres
+barycentriques (ordre des opérations, correction de perspective en float), donc `i`, `j` diffèrent de
+quelques ulp de ceux de la référence.
+
+### 10.6 Validation
+
+| Vérification | Résultat (llvmpipe) |
+|---|---|
+| Décodage des 6 shaders graphiques (et des 13 précédents : 19 shaders, 584 instructions) | **identique** à `llvm-objdump` |
+| Liste du sous-ensemble étendue (4 778 instructions, dont `v_interp_*` et `exp` aux opérandes variés) ; 29 encodages hors sous-ensemble | identique à `llvm-objdump` ; tous **refusés**, avec l'octet et la raison |
+| Shaders de sommets (`gfx_vs_basic`, `gfx_vs_transform` : matrice lue par `s_buffer_load_dwordx16`) comparés à des **modèles C++ de leurs sources** | exports **identiques** (bits) |
+| Images de référence (4 shaders de pixels : couleur, texture × couleur, damier linéaire avec position, bits de l'interpolation) comparées à des modèles C++ des sources, en vagues de 32 et de 1 voie | **identiques** |
+| `spirv-val` sur les 6 traductions, avec et sans FMA en doubles | 12 modules valides |
+| Vulkan contre référence, 4 scènes par cas (20 à 48 triangles, `PS5V_RDNA_SCENES` pour plus) : **couverture** | **identique** dans tous les cas, perspective libre comprise |
+| Couleurs, grille à w = 1 (couleur, texture, damier) | **0 pixel différent** |
+| Couleurs, grille en perspective (w = 0,5 à 4) | 1 pixel à ±1 (couleur), 1 pixel à ±1 (texture) |
+| Couleurs, perspective libre (plan incliné, w = 1 + a·y) | 114 pixels à ±1 sur 3 936 (couleur) ; 39 pixels sur 3 630, écart max 95 (texture : un texel voisin quand `u·16` tombe près d'un entier) |
+| **Écart d'interpolation** mesuré par `gfx_ps_bits` (les 4 octets du flottant interpolé écrits tels quels, comparés en ulp) | w = 1 : 4 494 pixels sur 10 236 diffèrent, **1,46 ulp** en moyenne, 13 au plus ; perspective sur la grille : 2,17 ulp en moyenne, 81 au plus ; perspective libre : 1 096 ulp en moyenne, 119 924 au plus (valeurs proches de 0, où l'ulp est minuscule) |
+| Programme x86-64 **`graphics`** (6 shaders, 9 rendus 64 × 48 dont 5 images en perspective libre, 4 refus) | sortie **identique** à celle calculée indépendamment par `scripts/x86-test-outputs.py graphics` **à partir des sources LLVM IR** et des règles ci-dessus (rastériseur, barycentriques, FMA exacte en fractions) ; en interprétation et avec recompilation dynamique, statique et PIE |
+| Le même en mode `compare`, rendu par rendu | grille à w = 1 : **0 pixel différent** pour les 3 rendus ; bits de l'interpolation : 1 082 pixels sur 3 072 (voulu) ; perspective libre : 4 à 22 pixels à ±1 par image ; en mode `vulkan`, les 3 premières empreintes sont celles de Python |
+| Contre-épreuves | `v_interp_p1` avec `P20` au lieu de `P10` dans l'interprète → modèles, programme `graphics` et comparaisons Vulkan en échec (4 tests) ; `i` et `j` échangés dans la traduction → 2 914 pixels différents sur 3 072 (couleur, w = 1) et 2 tests en échec ; le damier, en interpolation linéaire, reste juste, comme attendu |
+
+Les bornes (« 0 pixel », « ±1 », « 1 024 ulp au plus sur la grille ») ne sont des assertions que sur
+llvmpipe ; avec un autre pilote, les tests mesurent et affichent sans juger.
+
+Erreurs trouvées pendant la mise au point : un export écrivait un 4ᵉ opérande dans un tableau de 3 ; le
+`s_buffer_load` de l'interprète pouvait écraser son propre descripteur avant de lire toutes les valeurs
+(lecture désormais complète avant écriture, vrai aussi pour les shaders de calcul) ; la couverture en
+perspective libre différait de Vulkan avec 4 bits de sous-pixel (§10.3) ; le programme x86 a dû éviter
+`vmovlps` et `bextr`, absents de l'interprète x86-64.
+
+### 10.7 Mesures
+
+Une exécution du programme `graphics` en mode `compare` (Release, Xeon 2,3 GHz, llvmpipe) : référence
+0,013 s, Vulkan 0,159 s dont 0,125 s de traduction en SPIR-V et de création des pipelines (6 shaders,
+4 couples). Pas de mesure de débit pour l'instant.
+
+### 10.8 Limites
+
+- **Pas de découpage** : un triangle dont un sommet a `w ≤ 0` ou `z` hors de `[0, w]` n'est pas dessiné
+  par la référence, alors que Vulkan le découperait : les scènes du projet restent dans ces bornes.
+- Pas de dessin indexé, ni de bande ou d'éventail de triangles, ni de profondeur, de mélange, de
+  multi-échantillonnage, de cibles multiples ; `z` n'est pas utilisé.
+- 8 paramètres au plus ; entrées des shaders de pixels limitées à `PERSP_CENTER`, `LINEAR_CENTER`,
+  `POS_X_FLOAT`, `POS_Y_FLOAT` (ni échantillon, ni centroïde, ni `front_face`...).
+- Exports compressés (demi-flottants) refusés ; un seul export de couleur (`mrt0`).
+- Le shader de sommets Vulkan exécute le shader RDNA trois fois par sommet (coût triple, pas d'effet de bord
+  possible : il ne fait que lire).
+- Interpolation et arrondis choisis par le projet (§10.4) ; rien n'est vérifié sur un GPU RDNA 2.

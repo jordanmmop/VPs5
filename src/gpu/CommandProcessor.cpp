@@ -271,6 +271,84 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                 ++report_.rdnaComputeLoaded;
                 break;
             }
+            case op::LoadRdnaVs:
+            case op::LoadRdnaPs: {  // graphics pipeline (v0.12)
+                if (n < 3) return fail(kErrInvalid, std::format("{} : numero, options et au moins un mot de code attendus", name));
+                const uint32_t id = p[0], flags = p[1];
+                const bool vertex = opcode == op::LoadRdnaVs;
+                if (id >= kMaxPrograms) return fail(kErrInvalid, std::format("{} : programme {} hors limites (0 a {})", name, id, kMaxPrograms - 1));
+                if (flags & (vertex ? ~0xFF00U : ~0xFFFFFF00U)) return fail(kErrInvalid, std::format("{} : options 0x{:X} inconnues", name, flags));
+                RdnaProgram program;
+                if (std::string why = buildRdnaProgram(std::span<const uint32_t>(p + 2, n - 2), flags | (vertex ? kRdnaVertex : kRdnaPixelExport), program);
+                    !why.empty()) {
+                    return fail(kErrInvalid, std::format("{} {} refuse : {}", name, id, why));
+                }
+                onBackends([&](Backend& b) { b.loadRdnaProgram(id, program); });
+                report_.rdnaInstructions += program.code.size();
+                rdnaPrograms_[id] = std::move(program);
+                programLoaded_[id] = true;
+                programRdna_[id] = true;
+                ++report_.programsLoaded;
+                ++report_.rdnaProgramsLoaded;
+                ++report_.rdnaGraphicsLoaded;
+                break;
+            }
+            case op::DrawRdna: {
+                if (!expect(20)) return fail(kErrInvalid, std::format("{} : 20 mots attendus, {} recus", name, n));
+                RdnaDraw d;
+                d.surface = p[0];
+                d.vertexProgram = p[1];
+                d.pixelProgram = p[2];
+                d.count = p[3];
+                for (unsigned k = 0; k < 4; ++k) {
+                    d.buffers[k] = p[4 + k];
+                    d.textures[k] = p[8 + k];
+                }
+                for (unsigned k = 0; k < 8; ++k) d.constants[k] = p[12 + k];
+                if (!surfaceOk(d.surface)) return fail(kErrInvalid, std::format("{} : surface {} inexistante", name, d.surface));
+                auto stage = [&](unsigned id, bool vertex) {
+                    return id < kMaxPrograms && programLoaded_[id] && programRdna_[id] &&
+                           (vertex ? rdnaPrograms_[id].vertex : rdnaPrograms_[id].pixelExport);
+                };
+                if (!stage(d.vertexProgram, true)) {
+                    return fail(kErrInvalid, std::format("{} : programme {} : aucun shader de sommets RDNA 2 charge", name, d.vertexProgram));
+                }
+                if (!stage(d.pixelProgram, false)) {
+                    return fail(kErrInvalid, std::format("{} : programme {} : aucun shader de pixels a export charge", name, d.pixelProgram));
+                }
+                const RdnaProgram& vsp = rdnaPrograms_[d.vertexProgram];
+                const RdnaProgram& psp = rdnaPrograms_[d.pixelProgram];
+                if (psp.params > vsp.params) {
+                    return fail(kErrInvalid, std::format("{} : le shader de pixels lit {} parametre(s), le shader de sommets en exporte {}",
+                                                         name, psp.params, vsp.params));
+                }
+                if (d.count == 0 || d.count % 3 != 0 || d.count > kMaxDrawVertices) {
+                    return fail(kErrInvalid, std::format("{} : {} sommets (multiple de 3, de 3 a {})", name, d.count, kMaxDrawVertices));
+                }
+                bool texturesInexact = false;
+                for (unsigned k = 0; k < 4; ++k) {
+                    if (d.buffers[k] != kNoBuffer) {
+                        if (!surfaceOk(d.buffers[k])) return fail(kErrInvalid, std::format("{} : tampon {} : surface {} inexistante", name, k, d.buffers[k]));
+                        if (d.buffers[k] == d.surface) {
+                            return fail(kErrInvalid, std::format("{} : la surface {} serait lue (tampon {}) et dessinee a la fois", name, d.surface, k));
+                        }
+                    }
+                    if (d.textures[k] != kNoTexture) {
+                        if (!surfaceOk(d.textures[k])) return fail(kErrInvalid, std::format("{} : texture {} : surface {} inexistante", name, k, d.textures[k]));
+                        if (d.textures[k] == d.surface) {
+                            return fail(kErrInvalid, std::format("{} : la surface {} serait lue (texture {}) et dessinee a la fois", name, d.surface, k));
+                        }
+                        texturesInexact = texturesInexact || surfaces_[d.textures[k]].smooth || surfaces_[d.textures[k]].floats;
+                    }
+                }
+                onBackends([&](Backend& b) { b.drawRdnaPipeline(d); });
+                // Interpolated: compared with a measured tolerance (the GPU computes its own barycentric coordinates).
+                surfaces_[d.surface].floats = true;
+                (void)texturesInexact;
+                ++report_.rdnaDraws;
+                report_.rdnaTriangles += d.count / 3;
+                break;
+            }
             case op::DispatchRdna: {
                 if (!expect(11)) return fail(kErrInvalid, std::format("{} : 11 mots attendus, {} recus", name, n));
                 RdnaDispatch d;
@@ -372,7 +450,7 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                 break;
             }
             default:
-                return fail(kErrInvalid, std::format("opcode 0x{:02X} inconnu (format PVG : 0x00 a 0x0C)", opcode));
+                return fail(kErrInvalid, std::format("opcode 0x{:02X} inconnu (format PVG : 0x00 a 0x0F)", opcode));
         }
         ++report_.packets;
         at += 1 + n;
@@ -418,6 +496,7 @@ void CommandProcessor::compareAll() {
     if (!reference_ || !vulkan_) return;
     ++report_.comparisons;
     report_.surfaces.clear();
+    GpuReport::ComparisonStep step;
     for (unsigned id = 0; id < kMaxSurfaces; ++id) {
         const SurfaceState& s = surfaces_[id];
         if (!s.exists) continue;
@@ -438,7 +517,10 @@ void CommandProcessor::compareAll() {
         report_.maxDifference = std::max(report_.maxDifference, c.maxDifference);
         if (s.floats) report_.maxDifferenceFloat = std::max(report_.maxDifferenceFloat, c.maxDifference);
         report_.surfaces.push_back(c);
+        step.differing += c.differing;
+        step.maxDifference = std::max(step.maxDifference, c.maxDifference);
     }
+    if (report_.history.size() < 4096) report_.history.push_back(step);
 }
 
 GpuReport CommandProcessor::report() {

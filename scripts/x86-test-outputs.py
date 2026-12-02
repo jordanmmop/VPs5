@@ -9,8 +9,10 @@ v0.8 adds gpu.c (graphics commands, own rasterizer) and v0.9 shaders.c
 (pixel shaders: own interpreter of the integer part of the PVS instruction
 set, written from docs/gpu-shaders.md, not from the C++ code). v0.10 adds
 rdna.c: PVS branches and loops, and the RDNA 2 shaders of tests/rdna computed
-from their LLVM IR source (float32 arithmetic emulated exactly).
-Usage: scripts/x86-test-outputs.py [vector|calls|gpu|shaders|rdna]  (all by default)
+from their LLVM IR source (float32 arithmetic emulated exactly). v0.11 adds
+compute.c (compute shaders) and v0.12 graphics.c (graphics pipeline: own
+rasterizer with 8 subpixel bits, barycentrics, v_interp_* with exact FMA).
+Usage: scripts/x86-test-outputs.py [vector|calls|gpu|shaders|rdna|compute|graphics]  (all by default)
 """
 import sys
 
@@ -763,8 +765,150 @@ def compute():
     return out
 
 
+# --- graphics (v0.12): the RDNA 2 graphics pipeline, from docs/gpu-rdna.md and the LLVM IR sources ---
+def raster_weights(a, b, c, width, height, one):
+    """Pixels covered by triangle a, b, c (coordinates in 1/one pixel, centre of pixel x at one * x + one / 2,
+    top-left rule) with the barycentric weights (la, lb, lc) of a, b, c in the given order (doubles)."""
+    def edge(p, q, x, y):
+        return (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0])
+    area = edge(a, b, c[0], c[1])
+    if area == 0:
+        return
+    oa, ob, oc = (a, b, c) if area > 0 else (a, c, b)  # interior on the positive side of each edge
+    def owned(p, q):
+        dy, dx = q[1] - p[1], q[0] - p[0]
+        return dy < 0 or (dy == 0 and dx > 0)
+    edges = [(ob, oc), (oc, oa), (oa, ob)]
+    half = one // 2
+    xs, ys = [a[0], b[0], c[0]], [a[1], b[1], c[1]]
+    x0 = max(0, -((half - min(xs)) // one))
+    x1 = min(width - 1, (max(xs) - half) // one)
+    y0 = max(0, -((half - min(ys)) // one))
+    y1 = min(height - 1, (max(ys) - half) // one)
+    for py in range(y0, y1 + 1):
+        cy = one * py + half
+        for px in range(x0, x1 + 1):
+            cx = one * px + half
+            if any(edge(p, q, cx, cy) < 0 or (edge(p, q, cx, cy) == 0 and not owned(p, q)) for p, q in edges):
+                continue
+            # int / int: correctly rounded double, like double(w) / double(area) (|w| < 2^53).
+            yield px, py, edge(b, c, cx, cy) / area, edge(c, a, cx, cy) / area, edge(a, b, cx, cy) / area
+
+
+def graphics():
+    """The x86-64 program graphics (v0.12): vertex shaders tests/rdna/gfx_vs_*.ll, pixel shaders gfx_ps_*.ll,
+    fixed functions of docs/gpu-rdna.md (viewport, 8 subpixel bits, barycentrics, v_interp_*)."""
+    st = [0x6A11E2C0FFEE]
+    def nxt():
+        st[0] = (st[0] * 6364136223846793005 + 1442695040888963407) & M64
+        return st[0] >> 33
+    W, H, T = 64, 48, 20
+    texture = [nxt() & M32 for _ in range(256)]
+    vb = []
+    for _ in range(3 * T):
+        xs = float(nxt() % (96 * 16) - 16 * 16) / 16.0
+        ys = float(nxt() % (72 * 16) - 12 * 16) / 16.0
+        v = [f32(f32(xs / 32.0) - 1.0), f32(f32(ys / 24.0) - 1.0), 0.5, 1.0]
+        v += [f32(float(nxt() % 256) / 255.0) for _ in range(4)]
+        v += [float(nxt() % 1024) / 1024.0, float(nxt() % 1024) / 1024.0, 0.0, 0.0]
+        vb.append(v)
+    K255 = struct.unpack(">d", bytes.fromhex("3F70101020000000"))[0]  # the float constant of gfx_ps_bits.ll
+
+    def fl(x):  # float mode 0x00: f32 denormals flushed
+        return flush(f32(x))
+    def fma(a, b, c):
+        return flush(f32_round(Fraction(a) * Fraction(b) + Fraction(c)))
+
+    def vs_basic(v, matrix):  # gfx_vs_basic.ll: pos0 = position, param0 = colour, param1 = (u, v, 0, 1)
+        return v[0:4], [v[4:8], [v[8], v[9], 0.0, 1.0]]
+    def vs_transform(v, m):  # gfx_vs_transform.ll: pos0 = m x position (rows, fmul then fadd in order)
+        x, y, z = v[0], v[1], v[2]
+        pos = []
+        for r in range(4):
+            s = fl(fl(m[4 * r] * x) + fl(m[4 * r + 1] * y))
+            s = fl(s + fl(m[4 * r + 2] * z))
+            pos.append(fl(s + m[4 * r + 3]))
+        return pos, [v[4:8], [v[8], v[9], 0.0, 1.0]]
+
+    def interp(params, attr, chan, i, j):  # v_interp_p1 then v_interp_p2 (fused, P10 = p1 - p0)
+        p0, p1, p2 = (params[k][attr][chan] for k in range(3))
+        return fma(fl(p2 - p0), j, fma(fl(p1 - p0), i, p0))
+    def texel(x, y, c):  # image_load of the 16 x 16 texture: 0 outside, unorm8 -> float
+        word = texture[y * 16 + x] if 0 <= x < 16 and 0 <= y < 16 else 0
+        return f32_round(Fraction((word >> (8 * c)) & 0xFF, 255))
+
+    def ps_colour(f):
+        return [interp(f["params"], 0, c, f["i"], f["j"]) for c in range(4)]
+    def ps_texture(f):
+        u = interp(f["params"], 1, 0, f["i"], f["j"])
+        v = interp(f["params"], 1, 1, f["i"], f["j"])
+        ui, vi = int(fl(u * 16.0)), int(fl(v * 16.0))  # fptosi: truncation
+        tex = [texel(ui, vi, c) for c in range(4)]
+        col = [interp(f["params"], 0, c, f["i"], f["j"]) for c in range(3)]
+        return [fl(tex[c] * col[c]) for c in range(3)] + [tex[3]]
+    def ps_checker(f):
+        col = [interp(f["params"], 0, c, f["li"], f["lj"]) for c in range(3)]
+        xi, yi = int(f["x"] + 0.5), int(f["y"] + 0.5)  # POS_X_FLOAT / POS_Y_FLOAT: centre of the pixel
+        if ((xi >> 3) ^ (yi >> 3)) & 1:
+            col = [fl(1.0 - c) for c in col]
+        return col + [1.0]
+    def ps_bits(f):
+        bits = struct.unpack("<I", struct.pack("<f", interp(f["params"], 1, 0, f["i"], f["j"])))[0]
+        return [fl(float((bits >> (8 * k)) & 0xFF) * K255) for k in range(4)]
+
+    def render(vs, ps, matrix=None):
+        px = [0xFF000000] * (W * H)
+        outs = [vs(v, matrix) for v in vb]
+        for t in range(0, 3 * T, 3):
+            tri = outs[t:t + 3]
+            screen, ws = [], []
+            for pos, _ in tri:
+                x, y, z, w = pos
+                if not (w > 0.0 and 0.0 <= z <= w):
+                    break
+                fx = f32(f32(32.0 * f32(x / w)) + 32.0)
+                fy = f32(f32(24.0 * f32(y / w)) + 24.0)
+                sx, sy = round(fx * 256.0), round(fy * 256.0)  # round(): halves to even
+                if abs(sx) >= 2048 * 256 or abs(sy) >= 2048 * 256:
+                    break
+                screen.append((sx, sy))
+                ws.append(w)
+            if len(screen) < 3:
+                continue  # not drawn: no clipping
+            params = [p for _, p in tri]
+            for x, y, la, lb, lc in raster_weights(screen[0], screen[1], screen[2], W, H, 256):
+                qa, qb, qc = la / ws[0], lb / ws[1], lc / ws[2]
+                total = qa + qb + qc
+                frag = {"i": f32(qb / total), "j": f32(qc / total), "li": f32(lb), "lj": f32(lc), "x": x, "y": y,
+                        "params": params}
+                px[y * W + x] = outf(ps(frag))
+        return fnv(b"".join(v.to_bytes(4, "little") for v in px))
+
+    out = "chargement : 0\n"
+    out += f"couleur interpolee : {render(vs_basic, ps_colour)}\n"
+    out += f"texture x couleur : {render(vs_basic, ps_texture)}\n"
+    out += f"damier (interpolation lineaire, position) : {render(vs_basic, ps_checker)}\n"
+    for v in vb:
+        w = 0.5 * 2.0 ** (nxt() % 4)
+        v[0:4] = [c * w for c in v[0:4]]
+    out += f"bits de l'interpolation (perspective) : {render(vs_basic, ps_bits)}\n"
+    for v in vb:
+        v[0] = f32(float(nxt() % 2001 - 1000) / 1000.0)
+        v[1] = f32(float(nxt() % 1201 - 600) / 1000.0)
+        v[2], v[3] = 0.0, 1.0
+    frames = b""
+    for frame in range(5):
+        a = 0.25 * (frame + 1)
+        m = [f32(0.9), 0.0, 0.0, f32(0.05), 0.0, f32(0.9), 0.0, f32(0.1), 0.0, 0.5 * a, 0.0, 0.5, 0.0, a, 0.0, 1.0]
+        frames += render(vs_transform, ps_texture if frame % 2 else ps_colour, m).to_bytes(8, "little")
+    out += f"perspective libre (5 images) : {fnv(frames)}\n"
+    out += ("4 sommets (pas un multiple de 3) : -22\nshader de pixels comme shader de sommets : -22\n"
+            "entree PERSP_SAMPLE : -22\ninterpolation dans un shader de sommets : -22\n")
+    return out
+
+
 if __name__ == "__main__":
-    which = sys.argv[1:] or ["vector", "calls", "gpu", "shaders", "rdna", "compute"]
+    which = sys.argv[1:] or ["vector", "calls", "gpu", "shaders", "rdna", "compute", "graphics"]
     for name in which:
         sys.stdout.write({"vector": vector, "calls": calls, "gpu": gpu, "shaders": shaders, "rdna": rdna,
-                          "compute": compute}[name]())
+                          "compute": compute, "graphics": graphics}[name]())

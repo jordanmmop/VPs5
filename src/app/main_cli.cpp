@@ -660,6 +660,11 @@ int cmdX86Run(const Args& args) {
                 std::cerr << std::format("[gpu] RDNA 2, calcul : {} shader(s) de calcul charge(s), {} lancement(s), {} groupe(s)\n",
                                          g.rdnaComputeLoaded, g.rdnaDispatches, g.rdnaGroups);
             }
+            if (g.rdnaGraphicsLoaded) {
+                std::cerr << std::format("[gpu] RDNA 2, graphique : {} shader(s) de sommets ou de pixels charge(s), {} dessin(s), "
+                                         "{} triangle(s)\n",
+                                         g.rdnaGraphicsLoaded, g.rdnaDraws, g.rdnaTriangles);
+            }
         }
         if (g.programsLoaded || g.frames) {
             std::cerr << std::format("[gpu] shaders : {} programme(s) charge(s), {} dessin(s) ({} triangles) ; {} image(s) "

@@ -29,6 +29,13 @@
 //   0x0C DISPATCH_RDNA  program, groups x, y, z, threads per group x, y, z, buf0..buf3
 //                       runs a loaded compute shader; bufN = surface whose bytes are buffer N, or
 //                       0xFFFFFFFF (none); the conventions of rdna/RdnaShader.h (v0.11)
+//   0x0D LOAD_RDNA_VS   id, flags (bits 15..8 = FLOAT_MODE), then RDNA 2 code of a vertex shader (v0.12)
+//   0x0E LOAD_RDNA_PS   id, flags (bits 15..8 = FLOAT_MODE, bits 31..16 = SPI_PS_INPUT_ADDR: the inputs that have
+//                       VGPRs, in hardware order), then RDNA 2 code
+//                       of a pixel shader with interpolation and export (v0.12)
+//   0x0F DRAW_RDNA      surface, vertex shader, pixel shader, count, buf0..buf3, tex0..tex3, c0..c7
+//                       count / 3 triangles (vertex indices 0..count-1); bufN = buffer of the vertex shader,
+//                       texN = texture of the pixel shader, cN = its constants (v0.12)
 // Pixels and colours are 4 bytes R, G, B, A (word 0xAABBGGRR). A vertex is
 // 12 bytes: x, y (signed 28.4 fixed point pixels, y downwards, within
 // [-2048, 2048)) and its colour. Shading 0 = flat (colour of the first vertex
@@ -50,7 +57,8 @@ namespace ps5v::gpu {
 namespace op {
 inline constexpr uint8_t Nop = 0x00, CreateSurface = 0x01, Clear = 0x02, Copy = 0x03, Upload = 0x04,
                          Download = 0x05, Draw = 0x06, LoadProgram = 0x07, DrawProgram = 0x08, Present = 0x09,
-                         LoadRdna = 0x0A, LoadRdnaCs = 0x0B, DispatchRdna = 0x0C;
+                         LoadRdna = 0x0A, LoadRdnaCs = 0x0B, DispatchRdna = 0x0C, LoadRdnaVs = 0x0D, LoadRdnaPs = 0x0E,
+                         DrawRdna = 0x0F;
 }
 
 inline constexpr unsigned kMaxSurfaces = 16;              // ids 0..15
@@ -95,6 +103,16 @@ struct RdnaDispatch {
 };
 inline constexpr uint32_t kNoBuffer = 0xFFFFFFFFU;
 
+// A draw of the RDNA 2 graphics pipeline (v0.12): vertex shader, rasterization, pixel shader with export.
+struct RdnaDraw {
+    unsigned surface = 0;
+    unsigned vertexProgram = 0, pixelProgram = 0;
+    uint32_t count = 0;                      // vertices: count / 3 triangles
+    std::array<uint32_t, 4> buffers{};       // of the vertex shader (surfaces), or kNoBuffer
+    std::array<uint32_t, 4> textures{};      // of the pixel shader, or kNoTexture
+    std::array<uint32_t, 8> constants{};     // s32..s39 of the pixel shader
+};
+
 inline constexpr uint32_t header(uint8_t opcode, uint32_t payloadWords) {
     return (uint32_t{opcode} << 24) | (payloadWords & 0xFFFFFF);
 }
@@ -117,6 +135,7 @@ public:
     virtual void loadRdnaProgram(unsigned id, const RdnaProgram& program) = 0;  // decoded, checked (v0.10)
     virtual void drawProgram(const ProgramDraw& draw, std::span<const Vertex> vertices) = 0;
     virtual void dispatchRdna(const RdnaDispatch& dispatch) = 0;  // validated (v0.11)
+    virtual void drawRdnaPipeline(const RdnaDraw& draw) = 0;      // validated (v0.12)
     virtual void finish() = 0;  // everything recorded has executed
     [[nodiscard]] virtual std::vector<uint8_t> image(unsigned id) = 0;  // whole surface, rows packed
 };

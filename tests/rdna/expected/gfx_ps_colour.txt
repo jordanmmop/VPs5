@@ -1,0 +1,11 @@
+000000  s_mov_b32 m0, s40
+000004  v_interp_p1_f32_e32 v2, v0, attr0.x
+000008  v_interp_p1_f32_e32 v3, v0, attr0.y
+00000c  v_interp_p1_f32_e32 v4, v0, attr0.z
+000010  v_interp_p1_f32_e32 v0, v0, attr0.w
+000014  v_interp_p2_f32_e32 v2, v1, attr0.x
+000018  v_interp_p2_f32_e32 v3, v1, attr0.y
+00001c  v_interp_p2_f32_e32 v4, v1, attr0.z
+000020  v_interp_p2_f32_e32 v0, v1, attr0.w
+000024  exp mrt0 v2, v3, v4, v0 done vm
+00002c  s_endpgm

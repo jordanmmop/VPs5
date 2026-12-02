@@ -2,6 +2,52 @@
 
 Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable).
 
+## [0.12.0] — 2026-12-02 — pipeline graphique RDNA 2 : sommets, interpolation, exports
+
+### Ajouté
+- **Pipeline graphique RDNA 2 (gfx1030)** sur des shaders écrits pour le projet en LLVM IR
+  (`tests/rdna/gfx_*.ll` : 2 de sommets, 4 de pixels) et compilés par le backend AMDGPU de LLVM — ce ne sont
+  pas des shaders PS5 :
+  - sous-ensemble porté à **322 instructions** : `v_interp_p1_f32`, `v_interp_p2_f32`, `v_interp_mov_f32`,
+    `exp` (`pos0`, `param0`–`param7`, `mrt0`, `null`, `done`, `vm`) ; export compressé, `pos1`–`3`, `mrtz`,
+    `mrt1`–`7`, interpolation 16 bits et forme VOP3 refusés avec leur raison ;
+  - **shaders de sommets** qui lisent leurs sommets dans des tampons (`buffer_load`, `s_buffer_load`) et
+    exportent position et paramètres ; **shaders de pixels** qui interpolent (`PERSP_CENTER`,
+    `LINEAR_CENTER`, `POS_X/Y_FLOAT`, registres dans l'ordre de `SPI_PS_INPUT_ADDR`) et exportent leur
+    couleur par `exp mrt0`, au lieu de la convention de sortie de la v0.10 (conservée pour `LOAD_RDNA`) ;
+  - **rendu de référence** : fenêtre, accrochage à **1/256 de pixel**, règle haut-gauche, barycentriques à
+    correction de perspective en double ; interpolation `fma(P10, i, P0)` puis `fma(P20, j, ·)` ;
+  - **traduction Vulkan** sans `VK_KHR_fragment_shader_barycentric` (absent de llvmpipe) : chaque sommet
+    Vulkan exécute le shader RDNA des trois sommets de son triangle et transmet leurs paramètres en `flat`,
+    avec des barycentriques interpolées par Vulkan.
+- Paquets **`LOAD_RDNA_VS`** (`0x0D`), **`LOAD_RDNA_PS`** (`0x0E`), **`DRAW_RDNA`** (`0x0F`) ; `ps5v-cli`
+  affiche les dessins ; le rapport de comparaison garde l'écart de chaque soumission.
+- Programme de test x86-64 **`graphics`** : 9 rendus (couleur, texture × couleur, damier en interpolation
+  linéaire avec la position, bits de l'interpolation, 5 images en perspective libre), 4 refus ; sortie
+  recalculée indépendamment par `scripts/x86-test-outputs.py graphics` (rastériseur, barycentriques, FMA
+  exacte en fractions).
+
+### Mesuré (Vulkan = llvmpipe)
+- Décodage identique à `llvm-objdump` : 4 778 instructions du sous-ensemble + 584 des 19 shaders ; 29
+  encodages refusés.
+- Couverture Vulkan identique à la référence dans toutes les scènes (perspective libre comprise) ; couleurs :
+  0 pixel différent à w = 1, ±1 sur quelques pixels en perspective (texture en perspective libre : un texel
+  voisin sur 39 pixels sur 3 630).
+- Écart d'interpolation (bits du flottant interpolé) : 1,46 ulp en moyenne (13 au plus) à w = 1, 2,17 ulp
+  (81 au plus) en perspective sur la grille, 1 096 ulp en moyenne en perspective libre.
+- Programme `graphics` en mode `compare` : 3 rendus identiques, bits de l'interpolation 1 082 pixels sur
+  3 072 (voulu), perspective libre 4 à 22 pixels à ±1 par image.
+
+### Corrigé
+- Interprète RDNA 2 : `s_buffer_load` pouvait écraser son propre descripteur avant d'avoir tout lu (valeurs
+  désormais lues avant écriture ; concerne aussi les shaders de calcul).
+- Rendu de référence : avec la grille de 1/16 de pixel de la v0.8, la couverture en perspective libre
+  différait de Vulkan ; le pipeline RDNA 2 accroche à 1/256 (8 bits, ceux de llvmpipe).
+
+### Non vérifié
+- Interpolation et arrondis choisis par le projet, pas vérifiés sur un vrai GPU RDNA 2 ; pas de découpage ;
+  GPU réels ; Windows.
+
 ## [0.11.0] — 2026-12-01 — shaders de calcul RDNA 2 : mémoire, barrières, opérations entre voies
 
 ### Ajouté

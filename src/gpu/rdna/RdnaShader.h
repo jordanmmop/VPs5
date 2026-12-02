@@ -41,6 +41,12 @@ namespace ps5v::gpu {
 inline constexpr uint32_t kRdnaPackedOutput = 1;       // flags bit 0: colour packed in v0
 inline constexpr uint32_t kRdnaCompute = 2;            // flags bit 1: compute shader (v0.11); bits 23..16:
                                                        // LDS in 512-byte granules (COMPUTE_PGM_RSRC2.LDS_SIZE)
+inline constexpr uint32_t kRdnaVertex = 4;             // flags bit 2: vertex shader (v0.12)
+inline constexpr uint32_t kRdnaPixelExport = 8;        // flags bit 3: pixel shader with interpolation and export
+                                                       // (v0.12); bits 31..16: SPI_PS_INPUT_ADDR
+inline constexpr uint32_t kRdnaPsInputs = (1U << 1) | (1U << 5) | (1U << 8) | (1U << 9);  // PERSP_CENTER,
+                                                       // LINEAR_CENTER, POS_X_FLOAT, POS_Y_FLOAT
+inline constexpr unsigned kRdnaMaxParams = 8;          // param0..param7
 inline constexpr uint32_t kRdnaMaxWaveSteps = 1U << 22;  // executed instructions per wave, at most
 inline constexpr unsigned kRdnaMaxLdsBytes = 32768;      // LDS of a group, at most (limit of the project)
 inline constexpr unsigned kRdnaMaxGroupThreads = 1024;   // threads of a group, at most
@@ -58,6 +64,11 @@ struct RdnaProgram {
     uint32_t ldsBytes = 0;        // LDS of a group
     bool crossLane = false;       // DPP, v_readlane, v_readfirstlane, v_permlane, v_mbcnt, ds_bpermute, ds_swizzle
     bool barrier = false;         // s_barrier
+    // graphics pipeline (v0.12)
+    bool vertex = false;          // vertex shader: exports pos0 and param0..7
+    bool pixelExport = false;     // pixel shader: v_interp_* of the parameters, exp mrt0
+    uint32_t psInputs = 0;        // SPI_PS_INPUT_ADDR of a pixel shader with export
+    unsigned params = 0;          // vertex shader: parameters exported (1 + highest); pixel: attributes read
     [[nodiscard]] bool flushInputs() const { return ((floatMode >> 4) & 3) == 0 || ((floatMode >> 4) & 3) == 2; }
     [[nodiscard]] bool flushOutputs() const { return ((floatMode >> 4) & 3) == 0 || ((floatMode >> 4) & 3) == 1; }
     [[nodiscard]] std::size_t indexOf(uint32_t offset) const;  // instruction at a byte offset (code.size() if none)
@@ -82,6 +93,38 @@ struct RdnaBuffer {
 std::string runRdnaGroup(const RdnaProgram& p, const std::array<uint32_t, 3>& groupId,
                          const std::array<uint32_t, 3>& groupSize, std::span<const RdnaBuffer> buffers);
 
+// Graphics pipeline (v0.12), conventions of the project. Vertex shader: s[4k..4k+3] = descriptor of buffer
+// slot k (as for the compute shaders), v0 = vertex index; it exports pos0 (clip coordinates x, y, z, w) and
+// param0..7. Pixel shader with export: s[8k..8k+7] = texture slot k, s32..s39 = constants (as in v0.10),
+// s40 = primitive mask (copied to M0 by the code, otherwise unused); VGPRs = the inputs enabled by
+// SPI_PS_INPUT_ADDR in hardware order: PERSP_CENTER (i, j), LINEAR_CENTER (i, j), POS_X_FLOAT, POS_Y_FLOAT
+// (pixel centre). v_interp_p1_f32: D = fma(P10, i, P0), v_interp_p2_f32: D = fma(P20, j, D), with P0 the
+// parameter at the triangle's first vertex, P10 = P1 - P0, P20 = P2 - P0 (float32); one rounding chosen for
+// the interpolation (not verified on hardware). exp mrt0: the colour (converted like OUTF); a lane that has
+// not exported mrt0 leaves its pixel unchanged.
+struct RdnaExports {
+    std::array<uint32_t, 4> pos{};
+    std::array<std::array<uint32_t, 4>, kRdnaMaxParams> params{};
+    bool position = false;
+    uint32_t paramMask = 0;
+    std::array<uint32_t, 4> colour{};  // mrt0
+    bool coloured = false;
+};
+// A pixel of a triangle: barycentric coordinates of its 2nd and 3rd vertices (perspective-correct i, j and
+// linear), centre, and the exports of the triangle's vertices.
+struct RdnaFragment {
+    float i = 0, j = 0, li = 0, lj = 0;
+    uint32_t x = 0, y = 0;
+    const std::array<RdnaExports, 3>* vertices = nullptr;
+};
+
+// A wave of 1..32 vertices of a vertex shader; out[k] = exports of vertex vertexIds[k].
+std::string runRdnaVertexWave(const RdnaProgram& p, std::span<const uint32_t> vertexIds, std::span<const RdnaBuffer> buffers,
+                              std::span<RdnaExports> out);
+// A wave of 1..32 pixels of a pixel shader with export; out[k] = exports of fragment k.
+std::string runRdnaPixelWave(const RdnaProgram& p, std::span<const RdnaFragment> fragments, const ShaderTextures& textures,
+                             const std::array<uint32_t, 8>& constants, std::span<RdnaExports> out);
+
 // Translation to a SPIR-V fragment shader with the interface of translateToSpirv (SpirvShader.h).
 // float64Fma: fused multiply-add computed exactly with doubles (Float64 capability, shaderFloat64);
 // otherwise GLSL Fma, which Vulkan allows to round twice.
@@ -93,5 +136,13 @@ std::vector<uint32_t> translateRdnaToSpirv(const RdnaProgram& p, bool float64Fma
 // cannot be translated: cross-lane operations need a group of at most 32 threads (one wave).
 std::vector<uint32_t> translateRdnaComputeToSpirv(const RdnaProgram& p, const std::array<uint32_t, 3>& groupSize,
                                                   bool float64Fma = false);
+
+// Translation of a vertex shader (SPIR-V vertex shader) or of a pixel shader with export (fragment shader)
+// of the graphics pipeline (v0.12); they work together: the vertex shader evaluates the three vertices of
+// its triangle and passes their parameters (flat) and barycentric coordinates (locations 0, 1: with and
+// without perspective; 2 + 3k + c: parameter k of vertex c). Vertex shader: set 1 binding 0 = the 4 buffers
+// (R32ui storage images), push constants 16..19 = widths, 20..23 = sizes. Pixel shader: the interface of
+// translateRdnaToSpirv (textures set 0, constants 0..7, texture sizes 8..15). Empty if not such a program.
+std::vector<uint32_t> translateRdnaGraphicsToSpirv(const RdnaProgram& p, bool float64Fma = false);
 
 }  // namespace ps5v::gpu
