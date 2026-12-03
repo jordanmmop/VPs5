@@ -1,4 +1,4 @@
-# Sous-ensemble de l'ISA RDNA 2 (gfx1030) (v0.10, calcul en v0.11, pipeline graphique en v0.12)
+# Sous-ensemble de l'ISA RDNA 2 (gfx1030) (v0.10, calcul en v0.11, pipeline graphique en v0.12, scènes 3D en v0.13)
 
 Première ISA de GPU **réelle et publique** du projet : un sous-ensemble du jeu d'instructions **RDNA 2**
 documenté par AMD (« RDNA 2 Instruction Set Architecture »), cible LLVM `gfx1030`. Le projet le décode,
@@ -318,7 +318,8 @@ la traduction et le calcul Python.
 llvmpipe n'a pas `VK_KHR_fragment_shader_barycentric` : le shader de pixels ne peut pas lire les paramètres
 des trois sommets. La traduction s'en passe ainsi :
 - le **shader de sommets Vulkan** du sommet `n` exécute le shader RDNA des **trois sommets** de son triangle
-  (`3⌊n/3⌋` à `3⌊n/3⌋+2`, sans index : chaque sommet appartient à un seul triangle). Il sort sa propre
+  (`3⌊n/3⌋` à `3⌊n/3⌋+2` ; depuis la v0.13, leurs numéros lus dans le tampon d'indices s'il y en a un,
+  §11.4). Il sort sa propre
   position (`gl_Position`), sa coordonnée barycentrique `e_k` (vecteur unité de sa place dans le triangle),
   en `smooth` (location 0) et en `noperspective` (location 1), et les paramètres des trois sommets en `flat`
   (bits exacts, `uvec4`, locations 2 et suivantes) ;
@@ -368,13 +369,131 @@ Une exécution du programme `graphics` en mode `compare` (Release, Xeon 2,3 GHz,
 
 ### 10.8 Limites
 
-- **Pas de découpage** : un triangle dont un sommet a `w ≤ 0` ou `z` hors de `[0, w]` n'est pas dessiné
-  par la référence, alors que Vulkan le découperait : les scènes du projet restent dans ces bornes.
-- Pas de dessin indexé, ni de bande ou d'éventail de triangles, ni de profondeur, de mélange, de
-  multi-échantillonnage, de cibles multiples ; `z` n'est pas utilisé.
+- ~~Pas de découpage~~, ~~pas de dessin indexé~~, ~~ni de profondeur ni de mélange~~ : ajoutés en v0.13 (§11).
+  Toujours ni bande ni éventail de triangles, ni multi-échantillonnage, ni cibles multiples.
 - 8 paramètres au plus ; entrées des shaders de pixels limitées à `PERSP_CENTER`, `LINEAR_CENTER`,
   `POS_X_FLOAT`, `POS_Y_FLOAT` (ni échantillon, ni centroïde, ni `front_face`...).
 - Exports compressés (demi-flottants) refusés ; un seul export de couleur (`mrt0`).
 - Le shader de sommets Vulkan exécute le shader RDNA trois fois par sommet (coût triple, pas d'effet de bord
   possible : il ne fait que lire).
 - Interpolation et arrondis choisis par le projet (§10.4) ; rien n'est vérifié sur un GPU RDNA 2.
+
+## 11. Scènes 3D : découpage, indices, profondeur, mélange (v0.13)
+
+Les mêmes shaders écrits pour le projet (`gfx_vs_transform`, `gfx_ps_colour` dans les scènes) ; ce sont les
+**fonctions fixes** autour d'eux qui changent. Ce qui suit est une **convention du projet** alignée sur les
+règles publiques de Vulkan, pas le fonctionnement d'un GPU AMD ou de la PS5.
+
+### 11.1 Paquet `DRAW_RDNA_3D` (`0x10`, 24 mots)
+
+Surface cible, surface de profondeur, shader de sommets, shader de pixels, nombre de sommets, surface
+d'indices, décalage des indices (octets), état, tampons 0 à 3, textures 0 à 3, 8 constantes. Bits de l'état :
+0 = indices 32 bits (sinon 16), 1 = test de profondeur, 2 = écriture de profondeur, 6..4 = comparaison (numéros
+de `VkCompareOp` : jamais, <, =, ≤, >, ≠, ≥, toujours), 8 = mélange. `0xFFFFFFFF` = pas de profondeur, pas
+d'indices. Refus explicites (message et octet du paquet) : bit d'état inconnu ; surface de profondeur
+inexistante, d'une autre taille que la cible, ou égale à la cible, à un tampon ou à une texture ; surface de
+profondeur sans test, test ou écriture sans surface ; surface d'indices inexistante ou égale à la cible ou à la
+profondeur ;
+décalage non aligné sur la taille d'un index ; indices au-delà de la surface ; format ou décalage d'indices
+sans tampon d'indices. Une surface de profondeur contient un `float32` par pixel (4 octets, comme un pixel
+RGBA8) ; on l'initialise par `CLEAR` (`0x3F800000` = 1,0).
+
+`DRAW_RDNA` (`0x0F`) découpe aussi désormais ; ses images ne changent pas pour les scènes de la v0.12, qui
+restaient entre les plans.
+
+### 11.2 Découpage (rendu de référence, `SoftwareGpu::clipNearFar`)
+
+- Plans **proche** (`z ≥ 0`) puis **lointain** (`w − z ≥ 0`), par Sutherland–Hodgman, distances en double ; un
+  sommet sur le plan est dedans. Moins de 3 sommets après un plan : triangle **rejeté**.
+- Point d'une arête sur le plan calculé **depuis son sommet intérieur** I vers l'extérieur O :
+  `t = dI / (dI − dO)`, position `float(I + t·(O − I))`, poids barycentriques dans le triangle d'origine
+  `I + t·(O − I)` en double. Ainsi deux triangles qui partagent une arête la coupent au même point, sans
+  fissure (vérifié bit à bit).
+- Polygone (jusqu'à 5 sommets) dessiné en **éventail** (0, k, k + 1). Chaque sous-triangle passe ensuite par
+  les étapes de la v0.12 (fenêtre, accrochage à 1/256 de pixel, règle haut-gauche) ; ses barycentriques à
+  correction de perspective sont composées avec les poids du découpage, puis arrondies en float pour
+  `v_interp_*`.
+- **x et y ne sont pas découpés** : un sous-triangle qui dépasserait [−2048, 2048) pixels, ou aurait une
+  coordonnée non finie, est **écarté** et compté comme tel (aucun dans les scènes du projet).
+- Compteurs (`GpuReport::clipReference`, affichés par `ps5v-cli`) : triangles, entiers, découpés, triangles
+  produits par le découpage, rejetés, écartés.
+
+### 11.3 Profondeur et mélange (rendu de référence)
+
+- Profondeur d'un sommet `zn = float(z / w)` ; au pixel, `float(λ0·zn0 + λ1·zn1 + λ2·zn2)` avec les
+  barycentriques **d'écran** (sans perspective, comme Vulkan) calculées sur les positions accrochées, bornée
+  à [0, 1]. Test **avant** le shader de pixels ; écriture (si test et écriture sont demandés) pour les pixels
+  qui exportent `mrt0`.
+- Mélange sur les **octets** : couleur `(S·A + D·(255 − A)) / 255` arrondi au plus proche (`(2n + 255) / 510`,
+  jamais à mi-chemin), alpha `A + Da·(255 − A) / 255` arrondi de même : les facteurs Vulkan `SRC_ALPHA` /
+  `ONE_MINUS_SRC_ALPHA` (couleur) et `ONE` / `ONE_MINUS_SRC_ALPHA` (alpha) sur une cible `R8G8B8A8_UNORM`,
+  calculés exactement. Vérifié pour les 2²⁴ triplets (S, D, A).
+- Dessin dans l'ordre des triangles, puis des sous-triangles, puis des pixels de chaque vague.
+
+### 11.4 Traduction Vulkan
+
+- **Indices** : lus par le shader de sommets dans une image de stockage (ensemble 1, binding 1 ; taille,
+  décalage et largeur aux mots 24 à 26 des constantes poussées), pour les trois sommets du triangle (§10.5).
+  `vkCmdDraw` reste non indexé : le shader de sommets Vulkan a besoin des trois sommets de son triangle.
+- **Profondeur** : une image fantôme `D32_SFLOAT` par surface de profondeur, copiée depuis la surface
+  (image couleur → tampon → aspect profondeur) avant le dessin, et en sens inverse après un dessin qui
+  écrit. Passe de rendu avec attachement de profondeur ; un framebuffer par couple (cible, profondeur) ; la
+  clé du pipeline comprend l'état (test, écriture, comparaison, mélange).
+- **Mélange** : `SRC_ALPHA` / `ONE_MINUS_SRC_ALPHA` (couleur), `ONE` / `ONE_MINUS_SRC_ALPHA` (alpha).
+- **Statistiques de découpage** : si l'appareil a `pipelineStatisticsQuery`, une requête
+  `CLIPPING_INVOCATIONS` / `CLIPPING_PRIMITIVES` par dessin (lots de 256), lue à la fin de la soumission.
+- En mode `compare`, une surface utilisée comme profondeur est comparée **en float** (écart en ulp et en
+  valeur absolue), comptée à part des pixels de couleur.
+
+### 11.5 Validation
+
+| Vérification | Résultat (llvmpipe) |
+|---|---|
+| Découpage de 20 000 triangles aléatoires (713 entiers, 17 839 découpés jusqu'à 5 sommets, 1 448 rejetés) : propriétés | triangles entiers rendus **au bit près**, triangles hors d'un plan rejetés, sommets produits dans les deux plans, poids ≥ 0 de somme 1 et position = combinaison des sommets d'origine par ces poids |
+| Arêtes partagées par deux triangles, coupées dans les deux sens | même point **au bit près** |
+| Mélange : les 2²⁴ triplets (S, D, A) | **identique** à un modèle en division entière (plus proche de n / 255) |
+| Comparaisons de profondeur : les 8 opérateurs, valeurs égales comprises | numérotation de `VkCompareOp` respectée |
+| Scènes 3D de référence contre un modèle C++ (découpage, profondeur, mélange, 8 comparaisons, vagues de 32 et de 1 voie) | **identiques** : 424 triangles (253 entiers, 116 découpés → 174, 55 rejetés), 117 fragments cachés par le test, 617 pixels modifiés par le mélange |
+| Dessin indexé (16 et 32 bits, décalages) contre la même liste développée | **identique** |
+| Refus des paquets | 17 refus testés avec leur message (et 6 dans le programme `scene3d`) |
+| Vulkan contre référence, 4 scènes (6 471 pixels dessinés) : couleur | 518 pixels différents, 1 de plus de 1, écart max 2 |
+| **Écart de profondeur** (6 077 pixels écrits des deux côtés, 0 d'un seul côté) | contre la référence : **547 ulp en moyenne**, 14 085 au plus ; contre un modèle qui interpole la profondeur sur les positions **non accrochées** : **1,57 ulp** en moyenne, 29 au plus |
+| **Triangles découpés comptés** dans le cône de vue (200 triangles : 108 entiers, 60 découpés → 94, 32 rejetés) | primitives en sortie du découpage Vulkan = celles de la référence, **200 sur 200**, triangle par triangle |
+| Programme x86-64 **`scene3d`** (3 caméras, 16 triangles libres, une grille indexée 16 bits, 8 triangles transparents indexés 32 bits ; un `DRAW_RDNA` découpé ; 6 refus) | sortie **identique** à celle calculée indépendamment par `scripts/x86-test-outputs.py scene3d` à partir des sources LLVM IR et des règles ci-dessus (couleur et profondeur des 3 images, et mêmes comptes : 304 triangles, 175 entiers, 76 découpés → 118, 53 rejetés) ; interprétation et recompilation dynamique, statique et PIE ; `--jit-verify` identique |
+| Le même en mode `compare` | couleur : 78 à 138 pixels à ±1 par image (sur 3 072), 0 sur les surfaces exactes ; profondeur : 1 148 à 1 316 pixels différents par image, 0,00039 au plus en valeur absolue ; Vulkan : 304 primitives à l'étage de découpage, 298 en sortie (référence : 175 + 118 = 293) |
+| `spirv-val` sur les traductions (binding des indices compris) | modules valides |
+| Contre-épreuves (défaut injecté, tests relancés, défaut retiré) | intersection calculée depuis le premier sommet de l'arête → test des arêtes partagées en échec ; plan proche `z + w ≥ 0` (convention OpenGL) → 7 tests en échec ; mélange tronqué → 4 tests ; `<` devenu `≤` → test des comparaisons en échec ; décalage des indices ignoré par Vulkan → 4 tests |
+
+**Pourquoi la profondeur diffère** : llvmpipe interpole `z/w` à partir des positions **avant** accrochage à la
+grille de sous-pixel, la référence à partir des positions accrochées (comme pour la couverture, §10.3). Le
+modèle « positions non accrochées » retrouve Vulkan à 1,57 ulp en moyenne : l'écart vient de ce choix, pas
+d'une erreur de découpage ni de comparaison. La référence garde les positions accrochées, cohérentes avec sa
+couverture ; ce choix n'est pas vérifié sur un GPU RDNA 2.
+
+**Pourquoi les comptes de Vulkan diffèrent hors du cône de vue** : Vulkan découpe aussi contre les plans x et
+y (triangles hors de l'écran supprimés, triangles qui en sortent coupés), la référence seulement contre z.
+Dans le cône de vue, les comptes sont identiques triangle par triangle.
+
+Les bornes (« ±1 », « 1 sur 500 pixels », « 64 ulp au plus contre le modèle non accroché ») ne sont des
+assertions que sur llvmpipe ; ailleurs, les tests mesurent et affichent.
+
+Erreurs trouvées pendant la mise au point : la contre-épreuve de comparaison a montré que seul un test à
+valeurs égales la détecte (les scènes aléatoires n'ont presque jamais deux profondeurs égales) ; celle de
+l'intersection, que seul le test des arêtes partagées la voit (les images de `scene3d` ne changent pas) ; une
+restauration de fichier après contre-épreuve lui avait redonné une date antérieure à la compilation, d'où
+une recompilation forcée avant les mesures finales.
+
+### 11.6 Mesures
+
+Programme `scene3d` en mode `compare` (Release, Xeon 2,3 GHz, llvmpipe) : référence 0,0017 s, Vulkan 0,114 s
+dont 0,091 s de traduction en SPIR-V et de création des pipelines (2 shaders, 4 états). Pas de mesure de débit.
+
+### 11.7 Limites
+
+- Découpage contre z seulement (x, y : sous-triangle écarté au-delà de ±2048 pixels).
+- Profondeur `float32` seulement, valeurs dans [0, 1] (la copie vers `D32_SFLOAT` de Vulkan les borne) ; ni
+  stencil, ni décalage de profondeur, ni `mrtz` (profondeur écrite par le shader).
+- Un seul mode de mélange (alpha source) ; pas d'élimination des faces arrière.
+- Le shader de sommets s'exécute pour chaque position de la liste, sans cache des sommets partagés (référence)
+  et trois fois par sommet (Vulkan).
+- Profondeur interpolée sur les positions accrochées : choix du projet (ci-dessus), non vérifié sur matériel.

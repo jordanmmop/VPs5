@@ -155,11 +155,21 @@ constexpr std::array kFeatures = {
             "Shaders de sommets qui lisent leurs sommets dans des tampons et exportent position et paramètres (exp pos0 / "
             "param), shaders de pixels qui interpolent (v_interp_p1 / p2 / mov_f32) et exportent leur couleur (exp mrt0) ; "
             "paquets LOAD_RDNA_VS, LOAD_RDNA_PS et DRAW_RDNA ; rastérisation à 8 bits de sous-pixel, barycentriques à "
-            "correction de perspective ; traduits en shaders de sommets et de pixels Vulkan. Sans découpage ni dessin "
-            "indexé ; interpolation choisie par le projet. Shaders écrits pour le projet, pas PS5.",
+            "correction de perspective ; traduits en shaders de sommets et de pixels Vulkan. Interpolation choisie par le "
+            "projet. Shaders écrits pour le projet, pas PS5.",
             "décodage identique à llvm-objdump (4 778 + 584 instructions) ; 6 shaders identiques au modèle de leur source ; "
             "couverture identique à Vulkan, couleurs identiques à w = 1 et ±1 en perspective ; écart d'interpolation mesuré "
             "(1,46 ulp en moyenne à w = 1) ; programme graphics recalculé en Python"},
+    Feature{"Rendu", "Scènes 3D RDNA 2 (v0.13)", S::Experimental,
+            "Paquet DRAW_RDNA_3D : découpage des triangles contre les plans proche et lointain (Sutherland-Hodgman, "
+            "point d'une arête calculé depuis son sommet intérieur, éventail), indices 16 / 32 bits, surface de "
+            "profondeur float32 (test, écriture, 8 comparaisons VkCompareOp), mélange par l'alpha exporté sur les octets. "
+            "Vulkan : indices lus par le shader de sommets, image de profondeur D32_SFLOAT, statistiques de découpage. "
+            "x et y non découpés ; profondeur interpolée sur les positions accrochées (choix du projet).",
+            "référence identique à un modèle C++ et au calcul Python du programme scene3d (couleur, profondeur, 304 "
+            "triangles dont 76 découpés en 118) ; Vulkan (llvmpipe) : couleurs à ±1, écart de profondeur mesuré (547 ulp en "
+            "moyenne, 1,57 contre les positions non accrochées), découpage identique triangle par triangle dans le cône de "
+            "vue ; contre-épreuves détectées"},
     Feature{"x86-64", "Exécution native comparée", S::Experimental,
             "Les programmes de test s'exécutent aussi directement sur le processeur hôte (syscall remplacé par un "
             "piège) pour servir de référence et mesurer l'écart de vitesse ; appels mémoire et horloge de l'ABI v2 "

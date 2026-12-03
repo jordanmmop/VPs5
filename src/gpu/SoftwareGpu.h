@@ -36,6 +36,26 @@ public:
     void finish() override {}
     [[nodiscard]] std::vector<uint8_t> image(unsigned id) override;
 
+    // Clipping counters of the RDNA 2 pipeline since the creation (v0.13).
+    [[nodiscard]] ClipStats clipStats() const { return clip_; }
+
+    // A vertex of a clipped polygon: clip coordinates and weights of the triangle's three vertices.
+    struct ClipVertex {
+        std::array<float, 4> pos{};
+        std::array<double, 3> weights{};
+    };
+    // Clips a triangle against the near (z >= 0) and far (w - z >= 0) planes, in that order
+    // (Sutherland-Hodgman; distances and intersection parameters in double; an intersection is computed
+    // from the inside vertex to the outside one, so that two triangles sharing an edge get the same point;
+    // coordinates rounded to float, weights kept in double). Returns the polygon, empty when it is
+    // entirely outside a plane; `clipped` tells whether a vertex was outside. Exposed for the tests.
+    static std::vector<ClipVertex> clipNearFar(const std::array<ClipVertex, 3>& triangle, bool& clipped);
+    // Blending of DRAW_RDNA_3D on the bytes (source A = alpha): colour (S A + D (255 - A)) / 255, alpha
+    // (A 255 + D (255 - A)) / 255, rounded to nearest (never a tie: 255 is odd).
+    static uint32_t blendPixel(uint32_t source, uint32_t destination);
+    // Depth comparison (VkCompareOp numbering) of a fragment depth with the stored one.
+    static bool depthPasses(uint8_t compare, float fragment, float stored);
+
     // Coverage of one triangle on a width x height grid: calls
     // covered(x, y, wa, wb, wc, area) for every pixel whose centre is inside
     // (top-left rule on the edges), with the barycentric weights of a, b, c
@@ -56,6 +76,7 @@ private:
     std::array<RdnaProgram, kMaxPrograms> rdna_;
     std::array<bool, kMaxPrograms> isRdna_{};
     unsigned rdnaLanes_ = 32;
+    ClipStats clip_;
     void drawRdna(const ProgramDraw& d, std::span<const Vertex> vertices);
 };
 

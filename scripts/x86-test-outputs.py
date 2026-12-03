@@ -11,8 +11,9 @@ set, written from docs/gpu-shaders.md, not from the C++ code). v0.10 adds
 rdna.c: PVS branches and loops, and the RDNA 2 shaders of tests/rdna computed
 from their LLVM IR source (float32 arithmetic emulated exactly). v0.11 adds
 compute.c (compute shaders) and v0.12 graphics.c (graphics pipeline: own
-rasterizer with 8 subpixel bits, barycentrics, v_interp_* with exact FMA).
-Usage: scripts/x86-test-outputs.py [vector|calls|gpu|shaders|rdna|compute|graphics]  (all by default)
+rasterizer with 8 subpixel bits, barycentrics, v_interp_* with exact FMA). v0.13 adds scene3d (clipping
+against the near and far planes, indices, depth test and blending; the clipping counts on stderr).
+Usage: scripts/x86-test-outputs.py [vector|calls|gpu|shaders|rdna|compute|graphics|scene3d]  (all by default)
 """
 import sys
 
@@ -907,8 +908,196 @@ def graphics():
     return out
 
 
+# --- scene3d (v0.13): clipping against the near and far planes, indices, depth, blending ---
+CLIP3D = {}
+
+
+def scene3d():
+    """The x86-64 program scene3d (v0.13): gfx_vs_transform.ll and gfx_ps_colour.ll, the fixed functions of
+    docs/gpu-rdna.md section 11 (Sutherland-Hodgman clipping against z >= 0 then w - z >= 0, fan, depth z / w
+    interpolated without perspective, comparison, blending on the bytes). Fills CLIP3D with the counts."""
+    st = [0x3D5CE7E0B1A5]
+    def nxt():
+        st[0] = (st[0] * 6364136223846793005 + 1442695040888963407) & M64
+        return st[0] >> 33
+    W, H, GRID, EXTRA, CLEAR_T = 64, 48, 7, 16, 8
+    N_EXTRA, N_GRID = 3 * EXTRA, GRID * GRID
+
+    def fl(x):  # float mode 0x00: f32 denormals flushed
+        return flush(f32(x))
+    def fma(a, b, c):
+        return flush(f32_round(Fraction(a) * Fraction(b) + Fraction(c)))
+    def milli(v):
+        return f32(float(v) / 1000.0)
+
+    pool = []
+    def vertex(x, y, z, alpha255):
+        v = [milli(x), milli(y), milli(z), 1.0]
+        v += [f32(float(nxt() % 256) / 255.0) for _ in range(3)]
+        v.append(f32(float(alpha255) / 255.0))
+        v += [float(nxt() % 1024) / 1024.0, float(nxt() % 1024) / 1024.0, 0.0, 0.0]
+        pool.append(v)
+    def triangle(z_min, z_range, alpha255):
+        cx, cy = nxt() % 4001 - 2000, nxt() % 2401 - 1200
+        cz = z_min + nxt() % (z_range + 1)
+        for _ in range(3):
+            x = cx + nxt() % 1601 - 800
+            y = cy + nxt() % 1201 - 600
+            z = max(200, cz + nxt() % 2001 - 1000)
+            vertex(x, y, z, alpha255)
+    for _ in range(EXTRA):
+        triangle(300, 9200, 255)
+    for j in range(GRID):
+        for i in range(GRID):
+            vertex(1000 * i - 3000, 700 + nxt() % 500, 400 + 1600 * j, 255)
+    for _ in range(CLEAR_T):
+        alpha = 51 + nxt() % 154
+        triangle(1500, 5500, alpha)
+    opaque = list(range(N_EXTRA))
+    for j in range(GRID - 1):
+        for i in range(GRID - 1):
+            v00 = N_EXTRA + j * GRID + i
+            v10, v01 = v00 + 1, v00 + GRID
+            opaque += [v00, v10, v01 + 1, v00, v01 + 1, v01]
+    clear = list(range(N_EXTRA + N_GRID, N_EXTRA + N_GRID + 3 * CLEAR_T))
+
+    def vs_transform(v, m):  # gfx_vs_transform.ll: pos0 = m x position (rows, fmul then fadd in order)
+        pos = []
+        for r in range(4):
+            acc = fl(fl(m[4 * r] * v[0]) + fl(m[4 * r + 1] * v[1]))
+            acc = fl(acc + fl(m[4 * r + 2] * v[2]))
+            pos.append(fl(acc + m[4 * r + 3]))
+        return pos, [v[4:8], [v[8], v[9], 0.0, 1.0]]
+    def interp(params, attr, chan, i, j):  # v_interp_p1 then v_interp_p2 (fused, P10 = p1 - p0)
+        p0, p1, p2 = (params[k][attr][chan] for k in range(3))
+        return fma(fl(p2 - p0), j, fma(fl(p1 - p0), i, p0))
+
+    def nearest255(n):  # nearest integer to n / 255 (never halfway)
+        q, r = divmod(n, 255)
+        return q + (1 if 2 * r > 255 else 0)
+    def blend(src, dst):
+        a = src >> 24
+        out = 0
+        for c in range(3):
+            sc, dc = (src >> (8 * c)) & 0xFF, (dst >> (8 * c)) & 0xFF
+            out |= nearest255(sc * a + dc * (255 - a)) << (8 * c)
+        return out | nearest255(255 * a + (dst >> 24) * (255 - a)) << 24
+    def passes(op, frag, stored):
+        return [False, frag < stored, frag == stored, frag <= stored, frag > stored, frag != stored, frag >= stored, True][op]
+
+    def clip(poly):
+        """[(pos (4 float32), weights (3 doubles))] -> clipped polygon, or [] when fewer than 3 vertices remain."""
+        clipped = False
+        for plane in (0, 1):
+            dist = (lambda v: v[0][2]) if plane == 0 else (lambda v: v[0][3] - v[0][2])
+            if all(dist(v) >= 0.0 for v in poly):
+                continue
+            clipped = True
+            out = []
+            for k in range(len(poly)):
+                cur, nx = poly[k], poly[(k + 1) % len(poly)]
+                dc, dn = dist(cur), dist(nx)
+                if dc >= 0.0:
+                    out.append(cur)
+                if (dc >= 0.0) != (dn >= 0.0):
+                    vin, vout = (cur, nx) if dc >= 0.0 else (nx, cur)
+                    di, do = dist(vin), dist(vout)
+                    t = di / (di - do)
+                    pos = [f32(vin[0][c] + t * (vout[0][c] - vin[0][c])) for c in range(4)]
+                    wts = [vin[1][c] + t * (vout[1][c] - vin[1][c]) for c in range(3)]
+                    out.append((pos, wts))
+            if len(out) < 3:
+                return [], True
+            poly = out
+        return poly, clipped
+
+    counts = {"triangles": 0, "inside": 0, "clipped": 0, "produced": 0, "rejected": 0, "dropped": 0}
+    def draw(colour, depth, ids, m, test, write, op, use_blend):
+        outs = {}
+        for t in range(0, len(ids), 3):
+            counts["triangles"] += 1
+            tri = []
+            for k in range(3):
+                if ids[t + k] not in outs:
+                    outs[ids[t + k]] = vs_transform(pool[ids[t + k]], m)
+                tri.append(outs[ids[t + k]])
+            poly = [(tri[k][0], [1.0 if c == k else 0.0 for c in range(3)]) for k in range(3)]
+            poly, clipped = clip(poly)
+            if not poly:
+                counts["rejected"] += 1
+                continue
+            if clipped:
+                counts["clipped"] += 1
+                counts["produced"] += len(poly) - 2
+            else:
+                counts["inside"] += 1
+            params = [p for _, p in tri]
+            for f in range(1, len(poly) - 1):
+                sub = [poly[0], poly[f], poly[f + 1]]
+                screen, ws, zn = [], [], []
+                for pos, _ in sub:
+                    x, y, z, w = pos
+                    fx = f32(f32(32.0 * f32(x / w)) + 32.0)
+                    fy = f32(f32(24.0 * f32(y / w)) + 24.0)
+                    sx, sy = round(fx * 256.0), round(fy * 256.0)  # round(): halves to even
+                    if not (w > 0.0) or abs(sx) >= 2048 * 256 or abs(sy) >= 2048 * 256:
+                        break
+                    screen.append((sx, sy))
+                    ws.append(w)
+                    zn.append(f32(z / w))
+                if len(screen) < 3:
+                    counts["dropped"] += 1
+                    continue
+                for x, y, la, lb, lc in raster_weights(screen[0], screen[1], screen[2], W, H, 256):
+                    zf = min(max(f32(la * zn[0] + lb * zn[1] + lc * zn[2]), 0.0), 1.0)
+                    at = y * W + x
+                    if test and not passes(op, zf, depth[at]):
+                        continue
+                    qa, qb, qc = la / ws[0], lb / ws[1], lc / ws[2]
+                    total = qa + qb + qc
+                    beta = (qa / total, qb / total, qc / total)
+                    i = f32(beta[0] * sub[0][1][1] + beta[1] * sub[1][1][1] + beta[2] * sub[2][1][1])
+                    j = f32(beta[0] * sub[0][1][2] + beta[1] * sub[1][1][2] + beta[2] * sub[2][1][2])
+                    c = outf([interp(params, 0, ch, i, j) for ch in range(4)])  # gfx_ps_colour.ll
+                    colour[at] = blend(c, colour[at]) if use_blend else c
+                    if test and write:
+                        depth[at] = zf
+
+    def matrix(cam):
+        a, c, z = f32(8.0 / 7.0), f32(-8.0 / 7.0), milli(cam)
+        m = [0.0] * 16
+        m[0], m[5], m[10], m[11], m[14], m[15] = f32(1.2), f32(1.6), a, f32(c - f32(a * z)), 1.0, -z
+        return m
+    def fbytes(values):
+        return b"".join(struct.pack("<f", v) for v in values)
+    def words(values):
+        return b"".join(v.to_bytes(4, "little") for v in values)
+
+    hashes = b""
+    for cam in (0, 1500, -1000):
+        m = matrix(cam)
+        colour, depth = [0xFF302010] * (W * H), [1.0] * (W * H)
+        draw(colour, depth, opaque, m, True, True, 1, False)
+        draw(colour, depth, clear, m, True, False, 3, True)
+        hashes += fnv(words(colour)).to_bytes(8, "little") + fnv(fbytes(depth)).to_bytes(8, "little")
+    out = "chargement : 0\n"
+    out += f"images (couleur, profondeur ; 3 cameras) : {fnv(hashes)}\n"
+    colour = [0xFF000000] * (W * H)
+    draw(colour, [1.0] * (W * H), list(range(N_EXTRA)), matrix(0), False, False, 0, False)
+    out += f"DRAW_RDNA sans profondeur (decoupe) : {fnv(words(colour))}\n"
+    out += ("profondeur d'une autre taille : -22\nsurface de profondeur sans test : -22\n"
+            "test sans surface de profondeur : -22\nindices 32 bits non alignes : -22\n"
+            "indices au-dela de la surface : -22\netat inconnu : -22\n")
+    CLIP3D.update(counts)
+    return out
+
+
 if __name__ == "__main__":
-    which = sys.argv[1:] or ["vector", "calls", "gpu", "shaders", "rdna", "compute", "graphics"]
+    which = sys.argv[1:] or ["vector", "calls", "gpu", "shaders", "rdna", "compute", "graphics", "scene3d"]
     for name in which:
         sys.stdout.write({"vector": vector, "calls": calls, "gpu": gpu, "shaders": shaders, "rdna": rdna,
-                          "compute": compute, "graphics": graphics}[name]())
+                          "compute": compute, "graphics": graphics, "scene3d": scene3d}[name]())
+        if name == "scene3d":  # clipping counts of the reference renderer, for the test of the program
+            c = CLIP3D
+            sys.stderr.write(f"decoupage : {c['triangles']} triangles, {c['inside']} entiers, {c['clipped']} decoupes "
+                             f"en {c['produced']}, {c['rejected']} rejetes, {c['dropped']} ecartes\n")

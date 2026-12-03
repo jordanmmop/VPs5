@@ -44,6 +44,9 @@ public:
     void finish() override;
     [[nodiscard]] double translationSeconds() const;  // PVS -> SPIR-V -> pipeline, all programs
     [[nodiscard]] bool exactFma() const;  // doubles available: RDNA 2 fused multiply-add translated exactly
+    // Pipeline statistics of the RDNA 2 draws (v0.13): primitives that reached the clipping stage and primitives
+    // it produced, summed over every draw; false when the device has no pipeline statistics queries.
+    [[nodiscard]] bool clippingStatistics(uint64_t& invocations, uint64_t& primitives) const;
     [[nodiscard]] std::vector<uint8_t> image(unsigned id) override;
 
     struct Impl;

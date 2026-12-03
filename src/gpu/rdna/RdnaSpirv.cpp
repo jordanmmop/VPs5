@@ -56,7 +56,7 @@ public:
         pixelExport_ = p.pixelExport;
         if (vertex_) {
             pcBase_ = 16;
-            pushWords = 24;
+            pushWords = 28;  // + index buffer (v0.13): 24 = index size (0: none, 2, 4), 25 = offset, 26 = width
         }
         if (group) {  // compute shader (v0.11)
             compute_ = true;
@@ -546,6 +546,7 @@ private:
     uint32_t lane_ = 0;          // id: this lane's index (constant 0 in the lane model)
     uint32_t dppSrc0_ = 0, dppOn_ = 0;  // DPP of the current instruction: source 0 and lane enabled
     uint32_t tV3Uint_ = 0, tV4Uint_ = 0, tUImage_ = 0, tPtrUImage_ = 0, tPtrImgUint_ = 0, tPtrWgUint_ = 0;
+    uint32_t vIndices_ = 0;  // vertex shader: the index buffer (set 1, binding 1; v0.13)
     uint32_t vBufs_ = 0, vGroupId_ = 0, vLocalId_ = 0, vLocalIndex_ = 0, lds_ = 0, xch_ = 0, flags_ = 0;
     uint32_t stop_ = 0, done_ = 0, phase_ = 0, xchBuf_ = 0, tmp_ = 0, ldsI_ = 0;
     std::vector<std::size_t> blocks_;
@@ -785,6 +786,10 @@ private:
         const uint32_t storage = vertex_ ? kOutput : kInput;
         if (vertex_) {
             declareBuffers(1, true);
+            vIndices_ = variable(tPtrUImage_, kUniformConstant);
+            Module::emit(m_.decorations, Op::Decorate, {vIndices_, kDecDescriptorSet, 1});
+            Module::emit(m_.decorations, Op::Decorate, {vIndices_, kDecBinding, 1});
+            Module::emit(m_.decorations, Op::Decorate, {vIndices_, 24 /* NonWritable */});
             vVertexIndex_ = variable(tPtrInUint, kInput);
             Module::emit(m_.decorations, Op::Decorate, {vVertexIndex_, kDecBuiltIn, 42 /* VertexIndex */});
             vPosition_ = variable(tPtrOutV4, kOutput);
@@ -863,6 +868,8 @@ private:
         const uint32_t index = op(Op::Load, tUint, {vVertexIndex_});
         const uint32_t corner = op(Op::UMod, tUint, {index, u32(3)});
         const uint32_t first = op(Op::ISub, tUint, {index, corner});
+        std::array<uint32_t, 3> ids{};
+        for (unsigned c = 0; c < 3; ++c) ids[c] = vertexId(op(Op::IAdd, tUint, {first, u32(c)}));
         for (unsigned c = 0; c < 3; ++c) {
             s_ = sets[c].s;
             v_ = sets[c].v;
@@ -877,7 +884,7 @@ private:
             }
             st(s_[ExecLo], u32(1));
             for (auto& v : v_) st(v, u32(0));
-            st(v_[0], op(Op::IAdd, tUint, {first, u32(c)}));
+            st(v_[0], ids[c]);
             for (uint32_t var : {scc_, pc_, steps_}) st(var, u32(0));
             for (auto e : expPos_[c]) st(e, u32(0));
             for (auto& pv : expParams_[c]) {
@@ -907,6 +914,23 @@ private:
         }
         Module::emit(m_.code, Op::Return, {});
         Module::emit(m_.code, Op::FunctionEnd, {});
+    }
+
+    // Vertex id of the n-th vertex of the draw (v0.13): n itself, or the n-th 16- or 32-bit little-endian index
+    // read from the index buffer (offset in bytes; the processor checked that every index lies in the surface).
+    uint32_t vertexId(uint32_t n) {
+        const uint32_t size = pushConstant(24), offset = pushConstant(25), width = pushConstant(26);
+        const uint32_t indexed = op(Op::INotEqual, tBool, {size, u32(0)});
+        const uint32_t byte = op(Op::IAdd, tUint, {offset, op(Op::IMul, tUint, {n, size})});
+        const uint32_t word = op(Op::Select, tUint, {indexed, op(Op::ShiftRightLogical, tUint, {byte, u32(2)}), u32(0)});
+        const uint32_t wd = op(Op::Select, tUint, {op(Op::IEqual, tBool, {width, u32(0)}), u32(1), width});
+        const uint32_t x = op(Op::UMod, tUint, {word, wd}), y = op(Op::UDiv, tUint, {word, wd});
+        const uint32_t coord = op(Op::CompositeConstruct, tV2Int, {op(Op::Bitcast, tInt, {x}), op(Op::Bitcast, tInt, {y})});
+        const uint32_t texel = op(Op::CompositeExtract, tUint, {op(Op::ImageRead, tV4Uint_, {op(Op::Load, tUImage_, {vIndices_}), coord}), 0});
+        const uint32_t shift = op(Op::ShiftLeftLogical, tUint, {op(Op::BitwiseAnd, tUint, {byte, u32(2)}), u32(3)});
+        const uint32_t half = op(Op::BitwiseAnd, tUint, {op(Op::ShiftRightLogical, tUint, {texel, shift}), u32(0xFFFF)});
+        const uint32_t value = op(Op::Select, tUint, {op(Op::IEqual, tBool, {size, u32(4)}), texel, half});
+        return op(Op::Select, tUint, {indexed, value, n});
     }
 
     void pixelExportBody() {

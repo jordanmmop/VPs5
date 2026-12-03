@@ -2,6 +2,52 @@
 
 Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable).
 
+## [0.13.0] — 2026-12-03 — scènes 3D sur le pipeline RDNA 2 : découpage, indices, profondeur, mélange
+
+### Ajouté
+- Paquet **`DRAW_RDNA_3D`** (`0x10`, 24 mots) : tampon d'**indices** 16 ou 32 bits (surface, décalage
+  aligné), surface de **profondeur** (`float32` par pixel), état (test, écriture, comparaison numérotée comme
+  `VkCompareOp`, **mélange**) ; 17 refus explicites testés (états inconnus, tailles, surfaces confondues,
+  alignement, débordement des indices...).
+- **Découpage** des triangles contre les plans proche (`z ≥ 0`) et lointain (`w − z ≥ 0`) dans le rendu de
+  référence, au lieu du rejet : Sutherland–Hodgman, point d'une arête calculé depuis son sommet intérieur
+  (deux triangles qui partagent une arête la coupent au même point), polygone dessiné en éventail,
+  barycentriques composées avec les poids du découpage ; `DRAW_RDNA` en profite aussi. Compteurs dans le
+  rapport et dans `ps5v-cli` (entiers, découpés, produits, rejetés, écartés).
+- **Profondeur** `z/w` interpolée sans perspective sur les positions accrochées, testée avant le shader de
+  pixels, écrite pour les pixels qui exportent `mrt0` ; **mélange** sur les octets (alpha source, arrondi au
+  plus proche).
+- **Vulkan** : indices lus par le shader de sommets (image de stockage), image `D32_SFLOAT` par surface de
+  profondeur (copiée avant et après le dessin), passe de rendu avec profondeur, mélange
+  `SRC_ALPHA` / `ONE_MINUS_SRC_ALPHA`, **statistiques de découpage** du pipeline (`CLIPPING_INVOCATIONS` /
+  `CLIPPING_PRIMITIVES`) quand l'appareil les a.
+- Mode `compare` : les surfaces de profondeur sont comparées en float (ulp et valeur absolue), comptées à
+  part.
+- Programme de test x86-64 **`scene3d`** : 3 caméras sur une scène qui traverse les plans proche et lointain
+  (16 triangles libres, grille indexée en 16 bits, 8 triangles transparents indexés en 32 bits), un
+  `DRAW_RDNA` découpé, 6 refus ; sortie recalculée indépendamment par `scripts/x86-test-outputs.py scene3d`
+  (qui affiche aussi les comptes de découpage).
+
+### Mesuré (Vulkan = llvmpipe)
+- Référence **identique** à un modèle C++ des règles (424 triangles : 253 entiers, 116 découpés → 174,
+  55 rejetés ; 117 fragments cachés, 617 pixels mélangés, 8 comparaisons) et au calcul Python de `scene3d`
+  (couleur et profondeur des 3 images ; 304 triangles : 175 entiers, 76 découpés → 118, 53 rejetés).
+- Couleur Vulkan : 518 pixels différents sur 6 471 dessinés (1 de plus de 1, écart max 2) dans les scènes des
+  tests ; 78 à 138 pixels à ±1 par image de `scene3d`.
+- **Écart de profondeur** : 547 ulp en moyenne (14 085 au plus) contre la référence, mais **1,57 ulp** (29 au
+  plus) contre un modèle qui interpole sur les positions non accrochées : llvmpipe n'accroche pas la
+  profondeur à la grille de sous-pixel. Dans `scene3d`, 0,00039 au plus en valeur absolue.
+- **Triangles découpés** : dans le cône de vue, primitives en sortie du découpage de Vulkan égales à celles de
+  la référence, 200 sur 200 triangle par triangle ; hors du cône, Vulkan découpe aussi en x et y (298 en
+  sortie pour `scene3d`, contre 293 sous-triangles pour la référence).
+- Contre-épreuves (défaut injecté puis retiré) : intersection depuis le mauvais sommet, plan proche
+  `z + w ≥ 0`, mélange tronqué, `<` devenu `≤`, décalage des indices ignoré par Vulkan : chacune fait échouer
+  1 à 7 tests.
+
+### Non vérifié
+- x et y non découpés par la référence ; profondeur interpolée sur les positions accrochées (choix du
+  projet) ; rien n'est vérifié sur un vrai GPU RDNA 2 ; GPU réels ; Windows.
+
 ## [0.12.0] — 2026-12-02 — pipeline graphique RDNA 2 : sommets, interpolation, exports
 
 ### Ajouté

@@ -44,8 +44,14 @@ struct SurfaceComparison {
     unsigned maxDifference = 0; // largest channel difference
     bool smooth = false;        // holds interpolated colours (directly or copied)
     bool floats = false;        // holds results of float pixel shaders (directly, copied or sampled)
-    [[nodiscard]] bool exact() const { return !smooth && !floats; }
+    bool depth = false;         // depth surface (v0.13): compared as float32, in ulp (maxUlp)
+    uint64_t maxUlp = 0;
+    double maxAbsolute = 0;  // depth surface: largest |a - b|
+    [[nodiscard]] bool exact() const { return !smooth && !floats && !depth; }
 };
+
+// Distance in ulp between two float32 bit patterns (0 for -0 and +0).
+uint64_t floatUlpDistance(uint32_t a, uint32_t b);
 
 struct GpuReport {
     Mode mode = Mode::Reference;
@@ -55,6 +61,12 @@ struct GpuReport {
     uint64_t rdnaProgramsLoaded = 0, rdnaInstructions = 0;                          // v0.10 (included above)
     uint64_t rdnaComputeLoaded = 0, rdnaDispatches = 0, rdnaGroups = 0;              // v0.11
     uint64_t rdnaGraphicsLoaded = 0, rdnaDraws = 0, rdnaTriangles = 0;               // v0.12
+    uint64_t rdnaDraws3d = 0, rdnaIndexedDraws = 0;                                  // v0.13
+    ClipStats clipReference;  // clipping of the reference renderer (v0.13)
+    // Vulkan pipeline statistics (v0.13), when the device has them: primitives that reached the clipping
+    // stage and primitives it produced (implementation-defined counts).
+    bool vulkanStatistics = false;
+    uint64_t vulkanClippingInvocations = 0, vulkanClippingPrimitives = 0;
     bool exactFma = false;  // Vulkan: RDNA 2 multiply-add translated exactly (doubles)
     double referenceSeconds = 0, vulkanSeconds = 0;
     double translationSeconds = 0;  // PVS -> SPIR-V -> Vulkan pipeline (included in vulkanSeconds)
@@ -63,11 +75,14 @@ struct GpuReport {
     uint64_t comparisons = 0, comparedPixels = 0, differingPixels = 0, differingPixelsExact = 0;
     unsigned maxDifference = 0;
     unsigned maxDifferenceFloat = 0;  // on surfaces with float shader results
+    uint64_t depthDifferingPixels = 0, depthMaxUlp = 0;  // depth surfaces (v0.13), not counted above
+    double depthMaxAbsolute = 0;                         // largest |Vulkan - reference| of a depth
     std::vector<SurfaceComparison> surfaces;  // last comparison (or the surfaces, without comparison)
     // Compare mode (v0.12): each comparison (one per submission), all surfaces together; the first 4096.
     struct ComparisonStep {
         uint64_t differing = 0;
         unsigned maxDifference = 0;
+        uint64_t depthDiffering = 0, depthMaxUlp = 0;  // depth surfaces (v0.13)
     };
     std::vector<ComparisonStep> history;
     std::vector<std::string> errors;          // first refusals, with the packet offset
@@ -122,6 +137,7 @@ private:
         bool smooth = false;
         uint32_t width = 0, height = 0;
         bool floats = false;
+        bool depth = false;  // used as a depth surface (v0.13)
     };
     void present(unsigned id);
     Mode mode_;

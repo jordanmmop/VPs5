@@ -35,7 +35,15 @@
 //                       of a pixel shader with interpolation and export (v0.12)
 //   0x0F DRAW_RDNA      surface, vertex shader, pixel shader, count, buf0..buf3, tex0..tex3, c0..c7
 //                       count / 3 triangles (vertex indices 0..count-1); bufN = buffer of the vertex shader,
-//                       texN = texture of the pixel shader, cN = its constants (v0.12)
+//                       texN = texture of the pixel shader, cN = its constants (v0.12); triangles clipped against
+//                       the near and far planes (0 <= z <= w) since v0.13
+//   0x10 DRAW_RDNA_3D   surface, depth, vertex shader, pixel shader, count, indices, index offset, state,
+//                       buf0..buf3, tex0..tex3, c0..c7 (24 words, v0.13): DRAW_RDNA with an index buffer
+//                       (surface whose bytes are 16- or 32-bit indices, or 0xFFFFFFFF), a depth surface
+//                       (one float32 per pixel, or 0xFFFFFFFF) and state bits: 0 = 32-bit indices,
+//                       1 = depth test, 2 = depth write, 6..4 = depth comparison (VkCompareOp numbering),
+//                       8 = blending (colour: source alpha / one minus source alpha; alpha: one / one minus
+//                       source alpha, on the bytes)
 // Pixels and colours are 4 bytes R, G, B, A (word 0xAABBGGRR). A vertex is
 // 12 bytes: x, y (signed 28.4 fixed point pixels, y downwards, within
 // [-2048, 2048)) and its colour. Shading 0 = flat (colour of the first vertex
@@ -58,7 +66,7 @@ namespace op {
 inline constexpr uint8_t Nop = 0x00, CreateSurface = 0x01, Clear = 0x02, Copy = 0x03, Upload = 0x04,
                          Download = 0x05, Draw = 0x06, LoadProgram = 0x07, DrawProgram = 0x08, Present = 0x09,
                          LoadRdna = 0x0A, LoadRdnaCs = 0x0B, DispatchRdna = 0x0C, LoadRdnaVs = 0x0D, LoadRdnaPs = 0x0E,
-                         DrawRdna = 0x0F;
+                         DrawRdna = 0x0F, DrawRdna3d = 0x10;
 }
 
 inline constexpr unsigned kMaxSurfaces = 16;              // ids 0..15
@@ -111,6 +119,25 @@ struct RdnaDraw {
     std::array<uint32_t, 4> buffers{};       // of the vertex shader (surfaces), or kNoBuffer
     std::array<uint32_t, 4> textures{};      // of the pixel shader, or kNoTexture
     std::array<uint32_t, 8> constants{};     // s32..s39 of the pixel shader
+    // v0.13 (DRAW_RDNA_3D): index buffer, depth surface, depth test and blending.
+    uint32_t indices = kNoBuffer;            // surface holding the indices, or kNoBuffer: vertices 0..count-1
+    uint32_t indexOffset = 0;                // in bytes, aligned to the index size
+    bool index32 = false;                    // 32-bit indices (otherwise 16-bit)
+    uint32_t depth = kNoBuffer;              // depth surface (float32 per pixel), or kNoBuffer
+    bool depthTest = false, depthWrite = false;
+    uint8_t depthCompare = 0;                // VkCompareOp: never, <, ==, <=, >, !=, >=, always
+    bool blend = false;
+};
+// State bits of DRAW_RDNA_3D (v0.13).
+inline constexpr uint32_t kDraw3dIndex32 = 1U << 0, kDraw3dDepthTest = 1U << 1, kDraw3dDepthWrite = 1U << 2,
+                          kDraw3dCompareShift = 4, kDraw3dCompareMask = 7U << 4, kDraw3dBlend = 1U << 8;
+inline constexpr uint32_t kDraw3dKnownBits = kDraw3dIndex32 | kDraw3dDepthTest | kDraw3dDepthWrite | kDraw3dCompareMask | kDraw3dBlend;
+
+// Clipping counters of the RDNA 2 graphics pipeline (v0.13): triangles drawn, those entirely inside the
+// near and far planes, those clipped (and the triangles their polygons became), those entirely outside,
+// and those left out (vertex without position, non-finite coordinate, beyond the coordinate limits).
+struct ClipStats {
+    uint64_t triangles = 0, inside = 0, clipped = 0, produced = 0, rejected = 0, dropped = 0;
 };
 
 inline constexpr uint32_t header(uint8_t opcode, uint32_t payloadWords) {

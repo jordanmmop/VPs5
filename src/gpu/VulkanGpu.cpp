@@ -50,7 +50,10 @@ void VulkanGpu::loadProgram(unsigned, const ShaderProgram&) {}
 void VulkanGpu::loadRdnaProgram(unsigned, const RdnaProgram&) {}
 double VulkanGpu::translationSeconds() const { return 0; }
 bool VulkanGpu::exactFma() const { return false; }
+bool VulkanGpu::clippingStatistics(uint64_t&, uint64_t&) const { return false; }
 void VulkanGpu::drawProgram(const ProgramDraw&, std::span<const Vertex>) {}
+void VulkanGpu::dispatchRdna(const RdnaDispatch&) {}
+void VulkanGpu::drawRdnaPipeline(const RdnaDraw&) {}
 void VulkanGpu::finish() {}
 std::vector<uint8_t> VulkanGpu::image(unsigned) { return {}; }
 
@@ -72,7 +75,8 @@ namespace {
     X(CmdSetScissor) X(CmdDraw) X(CmdClearAttachments) X(CmdClearColorImage) X(CmdCopyImage)                   \
     X(CmdCopyBufferToImage) X(CmdCopyImageToBuffer) X(CreateDescriptorSetLayout) X(DestroyDescriptorSetLayout)    \
     X(CreateDescriptorPool) X(DestroyDescriptorPool) X(ResetDescriptorPool) X(AllocateDescriptorSets)           \
-    X(UpdateDescriptorSets) X(CmdBindDescriptorSets) X(CmdPushConstants) X(CreateComputePipelines) X(CmdDispatch)
+    X(UpdateDescriptorSets) X(CmdBindDescriptorSets) X(CmdPushConstants) X(CreateComputePipelines) X(CmdDispatch)  \
+    X(CreateQueryPool) X(DestroyQueryPool) X(CmdResetQueryPool) X(CmdBeginQuery) X(CmdEndQuery) X(GetQueryPoolResults)
 
 struct Library {
     void* handle = nullptr;
@@ -161,8 +165,17 @@ struct VulkanGpu::Impl {
     // 24 words of push constants (vertex and pixel stages); one pipeline per (vertex, pixel) pair.
     VkDescriptorSetLayout vertexBufferLayout = VK_NULL_HANDLE;
     VkPipelineLayout graphicsLayout = VK_NULL_HANDLE;
+    bool statistics = false;  // pipelineStatisticsQuery enabled (v0.13)
     std::array<RdnaProgram, kMaxPrograms> graphicsPrograms;
     std::map<uint64_t, VkPipeline> graphicsPipelines;
+    // 3D draws (v0.13): render pass with a D32_SFLOAT depth attachment (a shadow image of each depth surface,
+    // synchronized through the arena around the draws) and clipping statistics of the RDNA 2 draws.
+    VkRenderPass depthPass = VK_NULL_HANDLE;
+    bool depthFormat = false;  // D32_SFLOAT usable as a depth attachment
+    VkQueryPool statsPool = VK_NULL_HANDLE;
+    static constexpr uint32_t kQueries = 256;  // per batch
+    uint32_t queriesUsed = 0;
+    uint64_t clipInvocations = 0, clipPrimitives = 0;
     void dropCompute(unsigned id) {
         if (computes[id].empty()) return;
         flush();  // the pipelines may still be used by the batch
@@ -190,6 +203,11 @@ struct VulkanGpu::Impl {
         VkImageView view = VK_NULL_HANDLE;
         VkImageView storageView = VK_NULL_HANDLE;  // R32ui view: the surface as a buffer of words (v0.11)
         VkFramebuffer framebuffer = VK_NULL_HANDLE;
+        // As a depth surface (v0.13): its D32_SFLOAT shadow image; as a target: one framebuffer per depth surface.
+        VkImage depthImage = VK_NULL_HANDLE;
+        VkDeviceMemory depthMemory = VK_NULL_HANDLE;
+        VkImageView depthView = VK_NULL_HANDLE;
+        std::array<VkFramebuffer, kMaxSurfaces> withDepth{};
     };
     std::array<Surface, kMaxSurfaces> surfaces{};
 
@@ -204,6 +222,8 @@ struct VulkanGpu::Impl {
             DeviceWaitIdle(device);
             for (Surface& s : surfaces) destroySurface(s);
             destroyArena();
+            if (statsPool) DestroyQueryPool(device, statsPool, nullptr);
+            if (depthPass) DestroyRenderPass(device, depthPass, nullptr);
             for (VkPipeline p : programs) {
                 if (p) DestroyPipeline(device, p, nullptr);
             }
@@ -237,6 +257,12 @@ struct VulkanGpu::Impl {
 
     void destroySurface(Surface& s) {
         if (s.framebuffer) DestroyFramebuffer(device, s.framebuffer, nullptr);
+        for (VkFramebuffer f : s.withDepth) {
+            if (f) DestroyFramebuffer(device, f, nullptr);
+        }
+        if (s.depthView) DestroyImageView(device, s.depthView, nullptr);
+        if (s.depthImage) DestroyImage(device, s.depthImage, nullptr);
+        if (s.depthMemory) FreeMemory(device, s.depthMemory, nullptr);
         if (s.view) DestroyImageView(device, s.view, nullptr);
         if (s.storageView) DestroyImageView(device, s.storageView, nullptr);
         if (s.image) DestroyImage(device, s.image, nullptr);
@@ -284,6 +310,8 @@ struct VulkanGpu::Impl {
         auto createDevice = reinterpret_cast<PFN_vkCreateDevice>(load("vkCreateDevice"));
         auto features = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures>(load("vkGetPhysicalDeviceFeatures"));
         auto getDeviceProcAddr = reinterpret_cast<PFN_vkGetDeviceProcAddr>(load("vkGetDeviceProcAddr"));
+        auto formatProperties =
+            reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(load("vkGetPhysicalDeviceFormatProperties"));
         if (!destroyInstance || !enumerate || !properties || !queues || !getMemoryProperties || !createDevice ||
             !getDeviceProcAddr) {
             return "fonctions d'instance Vulkan manquantes";
@@ -358,6 +386,16 @@ struct VulkanGpu::Impl {
         if (available.shaderStorageImageArrayDynamicIndexing) {
             enabled.shaderStorageImageArrayDynamicIndexing = VK_TRUE;
             storageIndexing = true;
+        }
+        // 3D draws (v0.13): clipping statistics, and the depth format of the depth surfaces.
+        if (available.pipelineStatisticsQuery) {
+            enabled.pipelineStatisticsQuery = VK_TRUE;
+            statistics = true;
+        }
+        if (formatProperties) {
+            VkFormatProperties fp{};
+            formatProperties(physical, VK_FORMAT_D32_SFLOAT, &fp);
+            depthFormat = (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0;
         }
         dci.pEnabledFeatures = &enabled;
         if (createDevice(physical, &dci, nullptr, &device) != VK_SUCCESS) return "creation du peripherique Vulkan impossible";
@@ -434,6 +472,34 @@ struct VulkanGpu::Impl {
         rpi.dependencyCount = static_cast<uint32_t>(deps.size());
         rpi.pDependencies = deps.data();
         check(CreateRenderPass(device, &rpi, nullptr, &renderPass), "vkCreateRenderPass");
+        // Colour + depth (v0.13): the depth attachment also kept in GENERAL layout, loaded and stored.
+        std::array<VkAttachmentDescription, 2> both = {att, att};
+        both[1].format = VK_FORMAT_D32_SFLOAT;
+        VkAttachmentReference depthRef{1, VK_IMAGE_LAYOUT_GENERAL};
+        sub.pDepthStencilAttachment = &depthRef;
+        constexpr VkPipelineStageFlags kTests =
+            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+        constexpr VkAccessFlags kDepthAccess =
+            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        deps[0].srcStageMask |= kTests;
+        deps[0].dstStageMask |= kTests;
+        deps[0].srcAccessMask |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        deps[0].dstAccessMask |= kDepthAccess;
+        deps[1].srcStageMask |= kTests;
+        deps[1].dstStageMask |= kTests;
+        deps[1].srcAccessMask |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        deps[1].dstAccessMask |= kDepthAccess;
+        rpi.attachmentCount = static_cast<uint32_t>(both.size());
+        rpi.pAttachments = both.data();
+        check(CreateRenderPass(device, &rpi, nullptr, &depthPass), "vkCreateRenderPass (profondeur)");
+        if (statistics) {
+            auto qpi = vk<VkQueryPoolCreateInfo>(VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO);
+            qpi.queryType = VK_QUERY_TYPE_PIPELINE_STATISTICS;
+            qpi.queryCount = kQueries;
+            qpi.pipelineStatistics = VK_QUERY_PIPELINE_STATISTIC_CLIPPING_INVOCATIONS_BIT |
+                                     VK_QUERY_PIPELINE_STATISTIC_CLIPPING_PRIMITIVES_BIT;
+            check(CreateQueryPool(device, &qpi, nullptr, &statsPool), "vkCreateQueryPool");
+        }
 
         auto pli = vk<VkPipelineLayoutCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
         check(CreatePipelineLayout(device, &pli, nullptr, &layout), "vkCreatePipelineLayout");
@@ -479,12 +545,15 @@ struct VulkanGpu::Impl {
         cpl.pushConstantRangeCount = 1;
         cpl.pPushConstantRanges = &computeRange;
         check(CreatePipelineLayout(device, &cpl, nullptr, &computeLayout), "vkCreatePipelineLayout (calcul)");
-        const VkDescriptorSetLayoutBinding vertexBuffers{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kRdnaBufferSlots,
-                                                         VK_SHADER_STAGE_VERTEX_BIT, nullptr};
-        bli.pBindings = &vertexBuffers;
+        // Vertex shaders: 4 buffers (binding 0) and the index buffer (binding 1, v0.13).
+        const std::array<VkDescriptorSetLayoutBinding, 2> vertexBuffers = {
+            VkDescriptorSetLayoutBinding{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kRdnaBufferSlots, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
+            VkDescriptorSetLayoutBinding{1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr}};
+        bli.bindingCount = static_cast<uint32_t>(vertexBuffers.size());
+        bli.pBindings = vertexBuffers.data();
         check(CreateDescriptorSetLayout(device, &bli, nullptr, &vertexBufferLayout), "vkCreateDescriptorSetLayout (sommets)");
         const std::array<VkDescriptorSetLayout, 2> graphicsSets = {textureLayout, vertexBufferLayout};
-        const VkPushConstantRange graphicsRange{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 96};
+        const VkPushConstantRange graphicsRange{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 112};
         auto gpl = vk<VkPipelineLayoutCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
         gpl.setLayoutCount = static_cast<uint32_t>(graphicsSets.size());
         gpl.pSetLayouts = graphicsSets.data();
@@ -493,7 +562,7 @@ struct VulkanGpu::Impl {
         check(CreatePipelineLayout(device, &gpl, nullptr, &graphicsLayout), "vkCreatePipelineLayout (pipeline graphique)");
         const std::array<VkDescriptorPoolSize, 2> poolSizes = {
             VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, kDescriptorSets * kTextureSlots},
-            VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kDescriptorSets * kRdnaBufferSlots}};
+            VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kDescriptorSets * (kRdnaBufferSlots + 1)}};
         auto dpi = vk<VkDescriptorPoolCreateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO);
         dpi.maxSets = kDescriptorSets;
         dpi.poolSizeCount = static_cast<uint32_t>(poolSizes.size());
@@ -506,8 +575,15 @@ struct VulkanGpu::Impl {
 
     static constexpr uint32_t kDescriptorSets = 256;  // per batch (the pool is reset by flush)
 
+    // Depth state and blending: only for the 3D draws (v0.13); a depth state selects the colour + depth render pass.
+    struct DrawState {
+        bool depth = false, depthTest = false, depthWrite = false, blend = false;
+        uint8_t compare = 0;
+    };
     VkPipeline createPipeline(VkShaderModule vs, VkShaderModule fs, const VkVertexInputBindingDescription& binding,
-                              std::span<const VkVertexInputAttributeDescription> attrs, VkPipelineLayout pipelineLayout) {
+                              std::span<const VkVertexInputAttributeDescription> attrs, VkPipelineLayout pipelineLayout,
+                              const DrawState* drawState = nullptr) {
+        const DrawState state = drawState ? *drawState : DrawState{};
         auto vi = vk<VkPipelineVertexInputStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO);
         vi.vertexBindingDescriptionCount = attrs.empty() ? 0 : 1;  // none: vertices read by the vertex shader
         vi.pVertexBindingDescriptions = attrs.empty() ? nullptr : &binding;
@@ -528,6 +604,19 @@ struct VulkanGpu::Impl {
         VkPipelineColorBlendAttachmentState blend{};
         blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
                                VK_COLOR_COMPONENT_A_BIT;
+        if (state.blend) {  // colour: source alpha, one minus source alpha; alpha: one, one minus source alpha
+            blend.blendEnable = VK_TRUE;
+            blend.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+            blend.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+            blend.colorBlendOp = VK_BLEND_OP_ADD;
+            blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+            blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+            blend.alphaBlendOp = VK_BLEND_OP_ADD;
+        }
+        auto dss = vk<VkPipelineDepthStencilStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO);
+        dss.depthTestEnable = state.depthTest ? VK_TRUE : VK_FALSE;
+        dss.depthWriteEnable = state.depthWrite ? VK_TRUE : VK_FALSE;
+        dss.depthCompareOp = static_cast<VkCompareOp>(state.compare);
         auto cb = vk<VkPipelineColorBlendStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO);
         cb.attachmentCount = 1;
         cb.pAttachments = &blend;
@@ -554,8 +643,9 @@ struct VulkanGpu::Impl {
         gp.pMultisampleState = &ms;
         gp.pColorBlendState = &cb;
         gp.pDynamicState = &ds;
+        gp.pDepthStencilState = state.depth ? &dss : nullptr;
         gp.layout = pipelineLayout;
-        gp.renderPass = renderPass;
+        gp.renderPass = state.depth ? depthPass : renderPass;
         VkPipeline pipeline = VK_NULL_HANDLE;
         check(CreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &gp, nullptr, &pipeline), "vkCreateGraphicsPipelines");
         return pipeline;
@@ -674,6 +764,76 @@ struct VulkanGpu::Impl {
         check(ResetCommandBuffer(cmd, 0), "vkResetCommandBuffer");
         check(ResetDescriptorPool(device, descriptorPool, 0), "vkResetDescriptorPool");
         arenaUsed = 0;
+        if (queriesUsed) {  // clipping statistics of the batch's RDNA 2 draws (v0.13)
+            std::vector<uint64_t> results(2 * std::size_t{queriesUsed});
+            check(GetQueryPoolResults(device, statsPool, 0, queriesUsed, results.size() * 8, results.data(), 16,
+                                      VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT),
+                  "vkGetQueryPoolResults");
+            for (uint32_t q = 0; q < queriesUsed; ++q) {
+                clipInvocations += results[2 * q];
+                clipPrimitives += results[2 * q + 1];
+            }
+            queriesUsed = 0;
+        }
+    }
+
+    // Depth surface (v0.13): its D32_SFLOAT shadow image, created on first use, in GENERAL layout.
+    void ensureDepth(Surface& s) {
+        if (s.depthImage) return;
+        if (!depthFormat) throw std::runtime_error("Vulkan : format de profondeur D32_SFLOAT indisponible");
+        auto ii = vk<VkImageCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO);
+        ii.imageType = VK_IMAGE_TYPE_2D;
+        ii.format = VK_FORMAT_D32_SFLOAT;
+        ii.extent = {s.width, s.height, 1};
+        ii.mipLevels = 1;
+        ii.arrayLayers = 1;
+        ii.samples = VK_SAMPLE_COUNT_1_BIT;
+        ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+        ii.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        check(CreateImage(device, &ii, nullptr, &s.depthImage), "vkCreateImage (profondeur)");
+        VkMemoryRequirements req{};
+        GetImageMemoryRequirements(device, s.depthImage, &req);
+        auto mai = vk<VkMemoryAllocateInfo>(VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
+        mai.allocationSize = req.size;
+        mai.memoryTypeIndex = memoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        check(AllocateMemory(device, &mai, nullptr, &s.depthMemory), "vkAllocateMemory (profondeur)");
+        check(BindImageMemory(device, s.depthImage, s.depthMemory, 0), "vkBindImageMemory (profondeur)");
+        auto vi = vk<VkImageViewCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO);
+        vi.image = s.depthImage;
+        vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        vi.format = VK_FORMAT_D32_SFLOAT;
+        vi.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+        check(CreateImageView(device, &vi, nullptr, &s.depthView), "vkCreateImageView (profondeur)");
+        barrier();
+        auto ib = vk<VkImageMemoryBarrier>(VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER);
+        ib.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        ib.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        ib.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        ib.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        ib.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        ib.image = s.depthImage;
+        ib.subresourceRange = vi.subresourceRange;
+        CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &ib);
+    }
+    // Copies the depth surface's bytes (one float32 per pixel) into its shadow image, or back.
+    void syncDepth(Surface& s, bool toShadow) {
+        const VkDeviceSize at = reserve(VkDeviceSize{s.width} * s.height * 4);
+        VkBufferImageCopy r{};
+        r.bufferOffset = at;
+        r.imageSubresource = layers();
+        r.imageExtent = {s.width, s.height, 1};
+        VkBufferImageCopy d = r;
+        d.imageSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+        barrier();
+        if (toShadow) {
+            CmdCopyImageToBuffer(cmd, s.image, VK_IMAGE_LAYOUT_GENERAL, arena, 1, &r);
+            barrier();
+            CmdCopyBufferToImage(cmd, arena, s.depthImage, VK_IMAGE_LAYOUT_GENERAL, 1, &d);
+        } else {
+            CmdCopyImageToBuffer(cmd, s.depthImage, VK_IMAGE_LAYOUT_GENERAL, arena, 1, &d);
+            barrier();
+            CmdCopyBufferToImage(cmd, arena, s.image, VK_IMAGE_LAYOUT_GENERAL, 1, &r);
+        }
     }
 
     void beginPass(const Surface& s) {
@@ -702,6 +862,10 @@ void VulkanGpu::createSurface(unsigned id, uint32_t width, uint32_t height) {
     Impl& v = *impl_;
     v.flush();  // the previous image (if any) may still be in use by the batch
     Impl::Surface& s = v.surfaces[id];
+    for (Impl::Surface& t : v.surfaces) {  // framebuffers using it as depth surface (v0.13)
+        if (t.withDepth[id]) v.DestroyFramebuffer(v.device, t.withDepth[id], nullptr);
+        t.withDepth[id] = VK_NULL_HANDLE;
+    }
     v.destroySurface(s);
     s.width = width;
     s.height = height;
@@ -1004,14 +1168,23 @@ void VulkanGpu::dispatchRdna(const RdnaDispatch& d) {
     v.CmdDispatch(v.cmd, d.groups[0], d.groups[1], d.groups[2]);
 }
 
-// Graphics pipeline (v0.12): the vertex and pixel shaders translated together (pipeline kept per pair), no
-// vertex buffer (the vertex shader reads its buffers), viewport = the surface.
+// Graphics pipeline (v0.12): the vertex and pixel shaders translated together (pipeline kept per pair and draw
+// state), no vertex buffer (the vertex shader reads its buffers and, v0.13, its indices), viewport = the surface.
+// 3D draws (v0.13): depth surface copied into its D32_SFLOAT shadow image before the draw and back after it.
 void VulkanGpu::drawRdnaPipeline(const RdnaDraw& d) {
     Impl& v = *impl_;
     const RdnaProgram& vs = v.graphicsPrograms[d.vertexProgram];
     const RdnaProgram& ps = v.graphicsPrograms[d.pixelProgram];
     if (!v.storageIndexing) throw std::runtime_error("Vulkan : indexation dynamique des images de stockage indisponible");
-    const uint64_t key = (vs.hash * 0x9E3779B97F4A7C15ULL) ^ ps.hash ^ (v.float64 ? 1ULL : 0ULL);
+    Impl::DrawState state;
+    state.depth = d.depth != kNoBuffer;
+    state.depthTest = d.depthTest;
+    state.depthWrite = d.depthWrite;
+    state.compare = d.depthCompare;
+    state.blend = d.blend;
+    const uint64_t stateBits = (state.depth ? 1U : 0U) | (state.depthTest ? 2U : 0U) | (state.depthWrite ? 4U : 0U) |
+                               (state.blend ? 8U : 0U) | (uint64_t{state.compare} << 4);
+    const uint64_t key = ((vs.hash * 0x9E3779B97F4A7C15ULL) ^ ps.hash ^ (v.float64 ? 1ULL : 0ULL)) * 0x100000001B3ULL ^ stateBits;
     VkPipeline pipeline = VK_NULL_HANDLE;
     if (auto it = v.graphicsPipelines.find(key); it != v.graphicsPipelines.end()) {
         pipeline = it->second;
@@ -1024,7 +1197,7 @@ void VulkanGpu::drawRdnaPipeline(const RdnaDraw& d) {
         VkShaderModule fm = VK_NULL_HANDLE;
         try {
             fm = v.shader(psCode.data(), psCode.size() * 4);
-            pipeline = v.createPipeline(vm, fm, VkVertexInputBindingDescription{}, {}, v.graphicsLayout);
+            pipeline = v.createPipeline(vm, fm, VkVertexInputBindingDescription{}, {}, v.graphicsLayout, &state);
         } catch (...) {
             v.DestroyShaderModule(v.device, vm, nullptr);
             if (fm) v.DestroyShaderModule(v.device, fm, nullptr);
@@ -1035,6 +1208,26 @@ void VulkanGpu::drawRdnaPipeline(const RdnaDraw& d) {
         v.graphicsPipelines[key] = pipeline;
         v.translateSeconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     }
+    Impl::Surface& s = v.surfaces[d.surface];
+    VkFramebuffer framebuffer = s.framebuffer;
+    if (state.depth) {
+        Impl::Surface& ds = v.surfaces[d.depth];
+        v.ensureDepth(ds);
+        if (!s.withDepth[d.depth]) {
+            const std::array<VkImageView, 2> views = {s.view, ds.depthView};
+            auto fi = vk<VkFramebufferCreateInfo>(VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO);
+            fi.renderPass = v.depthPass;
+            fi.attachmentCount = static_cast<uint32_t>(views.size());
+            fi.pAttachments = views.data();
+            fi.width = s.width;
+            fi.height = s.height;
+            fi.layers = 1;
+            check(v.CreateFramebuffer(v.device, &fi, nullptr, &s.withDepth[d.depth]), "vkCreateFramebuffer (profondeur)");
+        }
+        framebuffer = s.withDepth[d.depth];
+        v.syncDepth(ds, true);  // before the descriptor sets: a full arena executes the batch (and resets the pool)
+    }
+    if (v.statistics && v.queriesUsed == Impl::kQueries) v.flush();
     std::array<VkDescriptorSetLayout, 2> layouts = {v.textureLayout, v.vertexBufferLayout};
     auto dai = vk<VkDescriptorSetAllocateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO);
     dai.descriptorPool = v.descriptorPool;
@@ -1047,7 +1240,7 @@ void VulkanGpu::drawRdnaPipeline(const RdnaDraw& d) {
     }
     std::array<VkDescriptorImageInfo, kTextureSlots> textures{};
     std::array<VkDescriptorImageInfo, kRdnaBufferSlots> buffers{};
-    std::array<uint32_t, 24> push{};
+    std::array<uint32_t, 28> push{};
     for (unsigned k = 0; k < 8; ++k) push[k] = d.constants[k];
     for (unsigned k = 0; k < kTextureSlots; ++k) {
         const bool bound = d.textures[k] != kNoTexture;
@@ -1063,7 +1256,13 @@ void VulkanGpu::drawRdnaPipeline(const RdnaDraw& d) {
         push[16 + k] = bound ? t->width : 1;
         push[20 + k] = bound ? t->width * t->height * 4 : 0;
     }
-    std::array<VkWriteDescriptorSet, 2> writes{};
+    const bool indexed = d.indices != kNoBuffer;
+    const Impl::Surface* is = indexed ? &v.surfaces[d.indices] : nullptr;
+    const VkDescriptorImageInfo indices{VK_NULL_HANDLE, indexed ? is->storageView : v.dummy.storageView, VK_IMAGE_LAYOUT_GENERAL};
+    push[24] = indexed ? (d.index32 ? 4 : 2) : 0;
+    push[25] = indexed ? d.indexOffset : 0;
+    push[26] = indexed ? is->width : 1;
+    std::array<VkWriteDescriptorSet, 3> writes{};
     writes[0] = vk<VkWriteDescriptorSet>(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET);
     writes[0].dstSet = sets[0];
     writes[0].descriptorCount = kTextureSlots;
@@ -1074,10 +1273,19 @@ void VulkanGpu::drawRdnaPipeline(const RdnaDraw& d) {
     writes[1].descriptorCount = kRdnaBufferSlots;
     writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     writes[1].pImageInfo = buffers.data();
+    writes[2] = writes[1];
+    writes[2].dstBinding = 1;
+    writes[2].descriptorCount = 1;
+    writes[2].pImageInfo = &indices;
     v.UpdateDescriptorSets(v.device, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
-    const Impl::Surface& s = v.surfaces[d.surface];
     v.barrier();
-    v.beginPass(s);
+    if (v.statistics && v.queriesUsed == 0) v.CmdResetQueryPool(v.cmd, v.statsPool, 0, Impl::kQueries);
+    auto rb = vk<VkRenderPassBeginInfo>(VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO);
+    rb.renderPass = state.depth ? v.depthPass : v.renderPass;
+    rb.framebuffer = framebuffer;
+    rb.renderArea = {{0, 0}, {s.width, s.height}};
+    v.CmdBeginRenderPass(v.cmd, &rb, VK_SUBPASS_CONTENTS_INLINE);
+    if (v.statistics) v.CmdBeginQuery(v.cmd, v.statsPool, v.queriesUsed, 0);
     v.CmdBindPipeline(v.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
     v.CmdBindDescriptorSets(v.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v.graphicsLayout, 0, 2, sets.data(), 0, nullptr);
     v.CmdPushConstants(v.cmd, v.graphicsLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), push.data());
@@ -1086,11 +1294,19 @@ void VulkanGpu::drawRdnaPipeline(const RdnaDraw& d) {
     const VkRect2D scissor{{0, 0}, {s.width, s.height}};
     v.CmdSetScissor(v.cmd, 0, 1, &scissor);
     v.CmdDraw(v.cmd, d.count, 1, 0, 0);
+    if (v.statistics) v.CmdEndQuery(v.cmd, v.statsPool, v.queriesUsed++);
     v.CmdEndRenderPass(v.cmd);
+    if (state.depth && state.depthWrite) v.syncDepth(v.surfaces[d.depth], false);
 }
 
 double VulkanGpu::translationSeconds() const { return impl_->translateSeconds; }
 bool VulkanGpu::exactFma() const { return impl_->float64; }
+bool VulkanGpu::clippingStatistics(uint64_t& invocations, uint64_t& primitives) const {
+    impl_->flush();
+    invocations = impl_->clipInvocations;
+    primitives = impl_->clipPrimitives;
+    return impl_->statistics;
+}
 
 void VulkanGpu::finish() { impl_->flush(); }
 

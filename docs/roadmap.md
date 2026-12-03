@@ -133,17 +133,29 @@ Détails : [gpu-rdna.md](gpu-rdna.md) §9. Sémantique non vérifiée sur un vra
 Détails : [gpu-rdna.md](gpu-rdna.md) §10. Interpolation et arrondis choisis par le projet, non vérifiés sur un
 vrai GPU RDNA 2 ; pas de découpage.
 
-## Étape 0.13 — prochaine étape proposée : scènes 3D sur le pipeline RDNA 2
+## Étape 0.13 — scènes 3D sur le pipeline RDNA 2 (faite)
+
+| Objectif | Statut | Vérification |
+|---|---|---|
+| Découpage contre les plans proche et lointain au lieu du rejet ; dessin indexé (indices 16 / 32 bits, décalage) | fait | paquet `DRAW_RDNA_3D` (`0x10`) ; Sutherland–Hodgman, point d'une arête calculé depuis son sommet intérieur (arêtes partagées coupées au même point, au bit près) ; dessin indexé identique à la liste développée ; 17 refus testés |
+| Tampon de profondeur (test, écriture, 8 comparaisons) et mélange avec l'alpha exporté | fait | référence identique à un modèle C++ des règles (424 triangles, 117 fragments cachés, 617 pixels mélangés) ; mélange vérifié sur les 2²⁴ triplets ; Vulkan : image `D32_SFLOAT`, mélange `SRC_ALPHA` / `ONE_MINUS_SRC_ALPHA` |
+| Images comparées à Vulkan et recalculées en Python ; écart de profondeur mesuré ; triangles découpés comptés | fait | programme x86 `scene3d` identique au calcul Python (couleur, profondeur, 304 triangles : 175 entiers, 76 découpés en 118, 53 rejetés) ; couleur à ±1 contre Vulkan ; profondeur : 547 ulp en moyenne contre la référence, **1,57 ulp** contre les positions non accrochées (l'origine de l'écart) ; statistiques de découpage de Vulkan identiques triangle par triangle dans le cône de vue ; 5 contre-épreuves détectées |
+
+Détails : [gpu-rdna.md](gpu-rdna.md) §11. x et y non découpés par la référence ; profondeur interpolée sur les
+positions accrochées (choix du projet) ; rien n'est vérifié sur un vrai GPU RDNA 2.
+
+## Étape 0.14 — prochaine étape proposée : faces, bande de garde et cibles multiples
 
 Toujours sur des shaders écrits pour le projet et compilés par LLVM, sans donnée de la PS5 :
 
-1. **Découpage** des triangles contre les plans proche et lointain (`w > 0`, `0 ≤ z ≤ w`) dans le rendu de
-   référence, au lieu de rejeter le triangle entier ; **dessin indexé** (tampon d'indices 16 / 32 bits,
-   sommets partagés entre triangles).
-2. **Tampon de profondeur** (test et écriture, `z` interpolé) et **mélange** de couleur avec l'alpha exporté,
-   pour dessiner des objets qui se recouvrent.
-3. *Critères* : images comparées pixel à pixel avec Vulkan et recalculées indépendamment à partir des
-   sources (Python) ; écart de profondeur mesuré ; triangles découpés comptés et comparés ; refus testés.
+1. **Élimination des faces** (sens de rotation, face avant / arrière dans l'état) et **découpage contre x et
+   y** au-delà d'une bande de garde, pour que les comptes de primitives égalent ceux de Vulkan dans toutes
+   les scènes, pas seulement dans le cône de vue.
+2. **Plusieurs cibles de couleur** (`exp mrt1`–`mrt7`) et **profondeur exportée par le shader** (`exp mrtz`),
+   aujourd'hui refusées.
+3. *Critères* : images et profondeurs comparées à Vulkan et recalculées en Python ; comptes de primitives
+   égaux à ceux de Vulkan partout ; refus testés ; débit du rendu de référence mesuré (triangles et pixels
+   par seconde).
 
 ## Étapes suivantes (ordre indicatif)
 - Code traduit : accès mémoire moins coûteux (registres de travail sans sauvegarde quand ils sont morts,
@@ -152,8 +164,8 @@ Toujours sur des shaders écrits pour le projet et compilés par LLVM, sans donn
   synchronisation, ordonnancement~~ : faits en 0.5 pour les programmes de test (jusqu'à 8 cœurs invités).
 - ~~Processeur de commandes GPU expérimental~~ (0.8) et ~~shaders traduits en SPIR-V~~ (0.9, jeu
   d'instructions inventé) ; ~~recompilation de shaders RDNA 2 → SPIR-V~~ (0.10, shaders de pixels écrits
-  pour le projet) ; ~~calcul et mémoire~~ (0.11) ; ~~pipeline graphique~~ (0.12) ; scènes 3D (découpage, indices,
-  profondeur, mélange : proposé en 0.13).
+  pour le projet) ; ~~calcul et mémoire~~ (0.11) ; ~~pipeline graphique~~ (0.12) ; ~~scènes 3D (découpage, indices,
+  profondeur, mélange)~~ (0.13) ; faces, bande de garde, cibles multiples (proposé en 0.14).
 - Audio, stockage, puis compatibilité avec des homebrew dont la distribution est autorisée.
 
 La compatibilité avec des logiciels PS5 réels ne sera annoncée qu'avec des tests démontrant leur exécution.

@@ -661,9 +661,20 @@ int cmdX86Run(const Args& args) {
                                          g.rdnaComputeLoaded, g.rdnaDispatches, g.rdnaGroups);
             }
             if (g.rdnaGraphicsLoaded) {
-                std::cerr << std::format("[gpu] RDNA 2, graphique : {} shader(s) de sommets ou de pixels charge(s), {} dessin(s), "
-                                         "{} triangle(s)\n",
-                                         g.rdnaGraphicsLoaded, g.rdnaDraws, g.rdnaTriangles);
+                std::cerr << std::format("[gpu] RDNA 2, graphique : {} shader(s) de sommets ou de pixels charge(s), {} dessin(s) "
+                                         "dont {} DRAW_RDNA_3D ({} indexe(s)), {} triangle(s)\n",
+                                         g.rdnaGraphicsLoaded, g.rdnaDraws, g.rdnaDraws3d, g.rdnaIndexedDraws, g.rdnaTriangles);
+                const gpu::ClipStats& c = g.clipReference;
+                if (g.mode != gpu::Mode::Vulkan && c.triangles) {
+                    std::cerr << std::format("[gpu] decoupage (plans proche et lointain, reference) : {} triangle(s) : {} entier(s), "
+                                             "{} decoupe(s) en {} triangle(s), {} rejete(s), {} ecarte(s)\n",
+                                             c.triangles, c.inside, c.clipped, c.produced, c.rejected, c.dropped);
+                }
+                if (g.vulkanStatistics) {
+                    std::cerr << std::format("[gpu] decoupage (statistiques du pipeline Vulkan, tous les plans) : {} primitive(s) a "
+                                             "l'etage de decoupage, {} en sortie\n",
+                                             g.vulkanClippingInvocations, g.vulkanClippingPrimitives);
+                }
             }
         }
         if (g.programsLoaded || g.frames) {
@@ -682,12 +693,18 @@ int cmdX86Run(const Args& args) {
                                      "shaders flottants), ecart max {} (shaders flottants : {})\n",
                                      g.comparisons, g.comparedPixels, g.differingPixels, g.differingPixelsExact,
                                      g.maxDifference, g.maxDifferenceFloat);
+            if (g.depthDifferingPixels || std::any_of(g.surfaces.begin(), g.surfaces.end(), [](const auto& c) { return c.depth; })) {
+                std::cerr << std::format("[gpu] profondeur (float32, compte a part) : {} pixel(s) different(s), {} ulp au plus, "
+                                         "{:.3g} en valeur absolue au plus\n",
+                                         g.depthDifferingPixels, g.depthMaxUlp, g.depthMaxAbsolute);
+            }
             for (const auto& c : g.surfaces) {
-                std::cerr << std::format("[gpu]   surface {} ({}x{}{}{}) : {}\n", c.id, c.width, c.height,
+                const std::string gap = c.depth ? std::format("{} pixel(s) different(s), {} ulp au plus ({:.3g} en valeur absolue)",
+                                                              c.differing, c.maxUlp, c.maxAbsolute)
+                                                : std::format("{} pixel(s) different(s), ecart max {}", c.differing, c.maxDifference);
+                std::cerr << std::format("[gpu]   surface {} ({}x{}{}{}{}) : {}\n", c.id, c.width, c.height,
                                          c.smooth ? ", couleurs interpolees" : "", c.floats ? ", shaders flottants" : "",
-                                         c.differing == 0 ? std::string("IDENTIQUE")
-                                                          : std::format("{} pixel(s) different(s), ecart max {}", c.differing,
-                                                                        c.maxDifference));
+                                         c.depth ? ", profondeur float32" : "", c.differing == 0 ? std::string("IDENTIQUE") : gap);
             }
             gpuMismatch = g.differingPixelsExact > 0;
         }

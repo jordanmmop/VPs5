@@ -1,6 +1,8 @@
 #include "gpu/CommandProcessor.h"
 
 #include <algorithm>
+#include <bit>
+#include <cmath>
 #include <chrono>
 #include <cstring>
 #include <format>
@@ -293,19 +295,61 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                 ++report_.rdnaGraphicsLoaded;
                 break;
             }
-            case op::DrawRdna: {
-                if (!expect(20)) return fail(kErrInvalid, std::format("{} : 20 mots attendus, {} recus", name, n));
+            case op::DrawRdna:
+            case op::DrawRdna3d: {
+                const bool full = opcode == op::DrawRdna3d;  // v0.13: indices, depth, blending
+                if (!expect(full ? 24 : 20)) return fail(kErrInvalid, std::format("{} : {} mots attendus, {} recus", name, full ? 24 : 20, n));
                 RdnaDraw d;
-                d.surface = p[0];
-                d.vertexProgram = p[1];
-                d.pixelProgram = p[2];
-                d.count = p[3];
-                for (unsigned k = 0; k < 4; ++k) {
-                    d.buffers[k] = p[4 + k];
-                    d.textures[k] = p[8 + k];
+                const uint32_t* q = p;
+                d.surface = *q++;
+                uint32_t state = 0;
+                if (full) d.depth = *q++;
+                d.vertexProgram = *q++;
+                d.pixelProgram = *q++;
+                d.count = *q++;
+                if (full) {
+                    d.indices = *q++;
+                    d.indexOffset = *q++;
+                    state = *q++;
                 }
-                for (unsigned k = 0; k < 8; ++k) d.constants[k] = p[12 + k];
+                for (unsigned k = 0; k < 4; ++k) d.buffers[k] = q[k];
+                for (unsigned k = 0; k < 4; ++k) d.textures[k] = q[4 + k];
+                for (unsigned k = 0; k < 8; ++k) d.constants[k] = q[8 + k];
+                d.index32 = (state & kDraw3dIndex32) != 0;
+                d.depthTest = (state & kDraw3dDepthTest) != 0;
+                d.depthWrite = (state & kDraw3dDepthWrite) != 0;
+                d.depthCompare = static_cast<uint8_t>((state & kDraw3dCompareMask) >> kDraw3dCompareShift);
+                d.blend = (state & kDraw3dBlend) != 0;
                 if (!surfaceOk(d.surface)) return fail(kErrInvalid, std::format("{} : surface {} inexistante", name, d.surface));
+                if (state & ~kDraw3dKnownBits) return fail(kErrInvalid, std::format("{} : etat 0x{:X} inconnu", name, state));
+                if (d.depth != kNoBuffer) {
+                    if (!surfaceOk(d.depth)) return fail(kErrInvalid, std::format("{} : profondeur : surface {} inexistante", name, d.depth));
+                    if (d.depth == d.surface) return fail(kErrInvalid, std::format("{} : la surface {} serait couleur et profondeur a la fois", name, d.surface));
+                    if (surfaces_[d.depth].width != surfaces_[d.surface].width || surfaces_[d.depth].height != surfaces_[d.surface].height) {
+                        return fail(kErrInvalid, std::format("{} : profondeur {}x{} pour une cible {}x{}", name, surfaces_[d.depth].width,
+                                                             surfaces_[d.depth].height, surfaces_[d.surface].width, surfaces_[d.surface].height));
+                    }
+                    if (!d.depthTest) return fail(kErrInvalid, std::format("{} : surface de profondeur sans test de profondeur", name));
+                } else if (d.depthTest || d.depthWrite) {
+                    return fail(kErrInvalid, std::format("{} : test ou ecriture de profondeur sans surface de profondeur", name));
+                }
+                if (d.indices != kNoBuffer) {
+                    if (!surfaceOk(d.indices)) return fail(kErrInvalid, std::format("{} : indices : surface {} inexistante", name, d.indices));
+                    if (d.indices == d.surface || d.indices == d.depth) {
+                        return fail(kErrInvalid, std::format("{} : la surface {} serait lue (indices) et dessinee a la fois", name, d.indices));
+                    }
+                    const uint64_t size = d.index32 ? 4 : 2;
+                    const uint64_t bytes = uint64_t{surfaces_[d.indices].width} * surfaces_[d.indices].height * 4;
+                    if (d.indexOffset % size != 0) {
+                        return fail(kErrInvalid, std::format("{} : decalage des indices {} non aligne sur {} octets", name, d.indexOffset, size));
+                    }
+                    if (d.indexOffset + uint64_t{d.count} * size > bytes) {
+                        return fail(kErrInvalid, std::format("{} : {} indices de {} octets a partir de l'octet {} : au-dela des {} octets de la surface {}",
+                                                             name, d.count, size, d.indexOffset, bytes, d.indices));
+                    }
+                } else if (d.index32 || d.indexOffset) {
+                    return fail(kErrInvalid, std::format("{} : format ou decalage d'indices sans tampon d'indices", name));
+                }
                 auto stage = [&](unsigned id, bool vertex) {
                     return id < kMaxPrograms && programLoaded_[id] && programRdna_[id] &&
                            (vertex ? rdnaPrograms_[id].vertex : rdnaPrograms_[id].pixelExport);
@@ -329,14 +373,14 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                 for (unsigned k = 0; k < 4; ++k) {
                     if (d.buffers[k] != kNoBuffer) {
                         if (!surfaceOk(d.buffers[k])) return fail(kErrInvalid, std::format("{} : tampon {} : surface {} inexistante", name, k, d.buffers[k]));
-                        if (d.buffers[k] == d.surface) {
-                            return fail(kErrInvalid, std::format("{} : la surface {} serait lue (tampon {}) et dessinee a la fois", name, d.surface, k));
+                        if (d.buffers[k] == d.surface || d.buffers[k] == d.depth) {
+                            return fail(kErrInvalid, std::format("{} : la surface {} serait lue (tampon {}) et dessinee a la fois", name, d.buffers[k], k));
                         }
                     }
                     if (d.textures[k] != kNoTexture) {
                         if (!surfaceOk(d.textures[k])) return fail(kErrInvalid, std::format("{} : texture {} : surface {} inexistante", name, k, d.textures[k]));
-                        if (d.textures[k] == d.surface) {
-                            return fail(kErrInvalid, std::format("{} : la surface {} serait lue (texture {}) et dessinee a la fois", name, d.surface, k));
+                        if (d.textures[k] == d.surface || d.textures[k] == d.depth) {
+                            return fail(kErrInvalid, std::format("{} : la surface {} serait lue (texture {}) et dessinee a la fois", name, d.textures[k], k));
                         }
                         texturesInexact = texturesInexact || surfaces_[d.textures[k]].smooth || surfaces_[d.textures[k]].floats;
                     }
@@ -344,9 +388,12 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                 onBackends([&](Backend& b) { b.drawRdnaPipeline(d); });
                 // Interpolated: compared with a measured tolerance (the GPU computes its own barycentric coordinates).
                 surfaces_[d.surface].floats = true;
+                if (d.depth != kNoBuffer) surfaces_[d.depth].depth = true;  // compared in ulp of float32
                 (void)texturesInexact;
                 ++report_.rdnaDraws;
                 report_.rdnaTriangles += d.count / 3;
+                if (full) ++report_.rdnaDraws3d;
+                if (d.indices != kNoBuffer) ++report_.rdnaIndexedDraws;
                 break;
             }
             case op::DispatchRdna: {
@@ -502,6 +549,29 @@ void CommandProcessor::compareAll() {
         if (!s.exists) continue;
         const std::vector<uint8_t> a = reference_->image(id), b = vulkan_->image(id);
         SurfaceComparison c{id, s.width, s.height, 0, 0, s.smooth, s.floats};
+        c.depth = s.depth;
+        if (s.depth) {  // depth surface (v0.13): float32 per pixel, distance in ulp
+            for (std::size_t i = 0; i + 3 < a.size() && i + 3 < b.size(); i += 4) {
+                uint32_t x = 0, y = 0;
+                std::memcpy(&x, a.data() + i, 4);
+                std::memcpy(&y, b.data() + i, 4);
+                const uint64_t ulp = floatUlpDistance(x, y);
+                if (ulp) {
+                    ++c.differing;
+                    c.maxUlp = std::max(c.maxUlp, ulp);
+                    const double d = std::fabs(static_cast<double>(std::bit_cast<float>(x)) - static_cast<double>(std::bit_cast<float>(y)));
+                    if (d == d) c.maxAbsolute = std::max(c.maxAbsolute, d);  // NaN left out
+                }
+            }
+            report_.comparedPixels += uint64_t{s.width} * s.height;
+            report_.depthDifferingPixels += c.differing;
+            report_.depthMaxUlp = std::max(report_.depthMaxUlp, c.maxUlp);
+            report_.depthMaxAbsolute = std::max(report_.depthMaxAbsolute, c.maxAbsolute);
+            report_.surfaces.push_back(c);
+            step.depthDiffering += c.differing;
+            step.depthMaxUlp = std::max(step.depthMaxUlp, c.maxUlp);
+            continue;
+        }
         for (std::size_t i = 0; i + 3 < a.size() && i + 3 < b.size(); i += 4) {
             unsigned d = 0;
             for (int k = 0; k < 4; ++k) d = std::max(d, static_cast<unsigned>(std::abs(int{a[i + static_cast<std::size_t>(k)]} - int{b[i + static_cast<std::size_t>(k)]})));
@@ -523,12 +593,23 @@ void CommandProcessor::compareAll() {
     if (report_.history.size() < 4096) report_.history.push_back(step);
 }
 
+uint64_t floatUlpDistance(uint32_t a, uint32_t b) {
+    // Floats mapped to integers in their order (negative values below the positive ones; -0 == +0).
+    auto ordered = [](uint32_t v) {
+        return (v & 0x80000000U) ? -static_cast<int64_t>(v & 0x7FFFFFFFU) : static_cast<int64_t>(v);
+    };
+    const int64_t d = ordered(a) - ordered(b);
+    return static_cast<uint64_t>(d < 0 ? -d : d);
+}
+
 GpuReport CommandProcessor::report() {
     std::lock_guard lock(mutex_);
     if (vulkan_) {
         report_.translationSeconds = vulkan_->translationSeconds();
         report_.exactFma = vulkan_->exactFma();
+        report_.vulkanStatistics = vulkan_->clippingStatistics(report_.vulkanClippingInvocations, report_.vulkanClippingPrimitives);
     }
+    if (reference_) report_.clipReference = static_cast<SoftwareGpu&>(*reference_).clipStats();
     if (report_.surfaces.empty()) {
         for (unsigned id = 0; id < kMaxSurfaces; ++id) {
             if (surfaces_[id].exists) {
