@@ -117,11 +117,15 @@ en mémoire partagée), les surfaces étant liées comme images de stockage `R32
 pixel et les barycentriques, puis `runRdnaPixelWave` interpole (`v_interp_*`) et relève l'export `mrt0` ;
 `translateRdnaGraphicsToSpirv` produit un shader de sommets Vulkan (le shader RDNA des trois sommets du
 triangle, paramètres transmis en `flat`) et un shader de pixels. Scènes 3D (v0.13) : `DRAW_RDNA_3D` ;
-`SoftwareGpu::clipNearFar` découpe chaque triangle contre les plans proche et lointain (polygone dessiné en
+`SoftwareGpu::clipTriangle` rejette et découpe chaque triangle (plans proche et lointain ; depuis la v0.14
+aussi x et y, contre la bande de garde ou les plans de la vue selon `usesGuardBand`, polygone dessiné en
 éventail), le rendu de référence teste et écrit la profondeur (`float32` dans une surface) et mélange sur les
 octets (`blendPixel`), et compte le découpage (`clipStats`) ; `VulkanGpu` lit les indices dans le shader de
 sommets, copie chaque surface de profondeur dans une image `D32_SFLOAT` le temps du dessin et relève les
-statistiques de découpage du pipeline ; le mode `compare` mesure la profondeur en ulp.
+statistiques de découpage du pipeline ; le mode `compare` mesure la profondeur en ulp. v0.14 :
+`DRAW_RDNA_MRT` (cibles 0 à 7) ; `frontFacing` élimine les faces après découpage ; un shader de pixels qui
+exporte `mrtz` fait passer le test de profondeur après lui ; côté Vulkan, une passe de rendu par masque de
+cibles, `cullMode` / `frontFace` dans l'état du pipeline et `FragDepth` dans le shader traduit.
 
 ### Temps et événements (`emulator/scheduler`, `system/Machine`)
 L'horloge de référence est le compteur de cycles invité. `Machine::run(n)` exécute le CPU jusqu'au

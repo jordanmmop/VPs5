@@ -558,8 +558,11 @@ std::string decode(std::span<const uint32_t> words, std::vector<Instruction>& ou
                 if ((w >> 10) & 1) return fail("exp : export compresse (compr, demi-flottants) hors du sous-ensemble");
                 if ((w >> 13) & 0x1FFF) return fail("exp : bits reserves non nuls");
                 const uint8_t t = in.expTarget;
-                if (!(t == 0 || t == 9 || t == 12 || t >= 32)) {
-                    return fail(std::format("exp : cible {} hors du sous-ensemble (mrt0, null, pos0, param0 a param31)", t));
+                if (!(t <= 9 || t == 12 || t >= 32)) {
+                    return fail(std::format("exp : cible {} hors du sous-ensemble (mrt0 a mrt7, mrtz, null, pos0, param0 a param31)", t));
+                }
+                if (t == 8 && in.expEn != 1) {  // v0.14: the depth only (stencil, sample mask and alpha: no)
+                    return fail("exp mrtz : seule la profondeur (canal x) est prise en charge");
                 }
                 for (unsigned k = 0; k < 4; ++k) {
                     in.src[in.sources++] = Operand{static_cast<uint16_t>(((w1 >> (8 * k)) & 0xFF) + reg::Vgpr0)};
@@ -666,7 +669,11 @@ std::string disassemble(const Instruction& in) {
         }
         case Format::EXP: {
             const uint8_t t = in.expTarget;
-            std::string target = t == 9 ? "null" : t == 12 ? "pos0" : t >= 32 ? std::format("param{}", t - 32) : "mrt0";
+            std::string target = t == 9    ? std::string("null")
+                                 : t == 12 ? std::string("pos0")
+                                 : t >= 32 ? std::format("param{}", t - 32)
+                                 : t == 8  ? std::string("mrtz")
+                                           : std::format("mrt{}", t);
             std::string s = "exp " + target;
             for (unsigned k = 0; k < 4; ++k) s += std::string(k ? ", " : " ") + (((in.expEn >> k) & 1) ? regName(in.src[k].code, 1) : "off");
             if (in.done) s += " done";

@@ -401,7 +401,7 @@ RGBA8) ; on l'initialise par `CLEAR` (`0x3F800000` = 1,0).
 `DRAW_RDNA` (`0x0F`) découpe aussi désormais ; ses images ne changent pas pour les scènes de la v0.12, qui
 restaient entre les plans.
 
-### 11.2 Découpage (rendu de référence, `SoftwareGpu::clipNearFar`)
+### 11.2 Découpage (rendu de référence, v0.13 ; complété en v0.14, §12.1)
 
 - Plans **proche** (`z ≥ 0`) puis **lointain** (`w − z ≥ 0`), par Sutherland–Hodgman, distances en double ; un
   sommet sur le plan est dedans. Moins de 3 sommets après un plan : triangle **rejeté**.
@@ -413,8 +413,10 @@ restaient entre les plans.
   les étapes de la v0.12 (fenêtre, accrochage à 1/256 de pixel, règle haut-gauche) ; ses barycentriques à
   correction de perspective sont composées avec les poids du découpage, puis arrondies en float pour
   `v_interp_*`.
-- **x et y ne sont pas découpés** : un sous-triangle qui dépasserait [−2048, 2048) pixels, ou aurait une
-  coordonnée non finie, est **écarté** et compté comme tel (aucun dans les scènes du projet).
+- v0.13 : **x et y n'étaient pas découpés** (un sous-triangle qui dépassait [−2048, 2048) pixels était
+  écarté). Depuis la v0.14, rejet contre les six plans du volume de vue et découpage en x et y (bande de
+  garde ou plans de la vue, §12.1) ; seuls les sous-triangles à coordonnée non finie ou à `w ≤ 0` restent
+  **écartés** (aucun dans les scènes du projet).
 - Compteurs (`GpuReport::clipReference`, affichés par `ps5v-cli`) : triangles, entiers, découpés, triangles
   produits par le découpage, rejetés, écartés.
 
@@ -488,12 +490,159 @@ une recompilation forcée avant les mesures finales.
 Programme `scene3d` en mode `compare` (Release, Xeon 2,3 GHz, llvmpipe) : référence 0,0017 s, Vulkan 0,114 s
 dont 0,091 s de traduction en SPIR-V et de création des pipelines (2 shaders, 4 états). Pas de mesure de débit.
 
-### 11.7 Limites
+### 11.7 Limites (de la v0.13 ; la v0.14 lève les trois barrées, §12)
 
-- Découpage contre z seulement (x, y : sous-triangle écarté au-delà de ±2048 pixels).
+- ~~Découpage contre z seulement (x, y : sous-triangle écarté au-delà de ±2048 pixels).~~
 - Profondeur `float32` seulement, valeurs dans [0, 1] (la copie vers `D32_SFLOAT` de Vulkan les borne) ; ni
-  stencil, ni décalage de profondeur, ni `mrtz` (profondeur écrite par le shader).
-- Un seul mode de mélange (alpha source) ; pas d'élimination des faces arrière.
+  stencil, ni décalage de profondeur, ~~ni `mrtz` (profondeur écrite par le shader)~~.
+- Un seul mode de mélange (alpha source) ; ~~pas d'élimination des faces arrière~~.
 - Le shader de sommets s'exécute pour chaque position de la liste, sans cache des sommets partagés (référence)
   et trois fois par sommet (Vulkan).
 - Profondeur interpolée sur les positions accrochées : choix du projet (ci-dessus), non vérifié sur matériel.
+
+## 12. Faces, bande de garde, cibles multiples, profondeur écrite par le shader (v0.14)
+
+Objectif de l'étape : que les **comptes de primitives** du rendu de référence égalent ceux de Vulkan
+**partout** (et plus seulement dans le cône de vue), et lever deux refus d'export (`mrt1`..`mrt7`, `mrtz`).
+Comme au §11, ce sont des **conventions du projet** : elles suivent Vulkan et, quand Vulkan laisse le choix à
+l'implémentation, **llvmpipe** (Mesa), le seul pilote disponible ici. Rien de cela n'est vérifié sur un GPU
+RDNA 2 ni sur une PS5.
+
+### 12.1 Rejet et découpage en x et y : la bande de garde
+
+- **Rejet** : un triangle dont les trois sommets sont strictement hors d'un même plan du volume de vue
+  (`x > w`, `x < −w`, `y > w`, `y < −w`, `z < 0`, `z > w`) est rejeté. Un sommet sur un plan est dedans
+  (mesuré sur llvmpipe).
+- **Découpage** (Sutherland–Hodgman, §11.2 pour le calcul des points) contre `z ≥ 0`, `w − z ≥ 0`, puis x et
+  y : contre la **bande de garde** `2w ∓ x ≥ 0`, `2w ∓ y ≥ 0` quand le dessin n'a **pas de surface de
+  profondeur et une seule cible de couleur**, sinon contre les **plans du volume de vue** `w ∓ x ≥ 0`,
+  `w ∓ y ≥ 0`. Un triangle entièrement dans ces plans est dessiné entier ; le rastériseur garde les pixels de
+  la surface. Polygone jusqu'à 9 sommets, dessiné en éventail.
+- **Pourquoi cette règle** : sur RDNA 2, la bande de garde est choisie par le pilote (registres
+  `PA_CL_GB_*`), pas par le programme ; elle ne se déduit donc pas du code PS5. Vulkan ne la fixe pas non
+  plus. Le projet prend celle de llvmpipe, lue dans Mesa (`check_linear_rasterizer`,
+  `lp_state_derived.c`) : `permit_linear` exige l'absence de surface de profondeur / stencil et une seule
+  cible de couleur RGBA8 / BGRA8 (et un seul viewport), et `draw_set_driver_clipping` reçoit
+  `guard_band_xy = permit_linear`. Avec cette règle, les comptes sont égaux (§12.6) ; sans elle (bande de
+  garde toujours), ils diffèrent dès qu'il y a une profondeur. Choix de comparaison, **pas** une propriété
+  du matériel.
+- Écartés : un sous-triangle à coordonnée non finie, à `w ≤ 0` ou au-delà de ±8192 pixels (la bande de garde
+  les garde dans [−W/2, 3W/2]) ; aucun dans les scènes du projet.
+
+### 12.2 Élimination des faces
+
+- **État** de `DRAW_RDNA_3D` et `DRAW_RDNA_MRT` : bit 9 = éliminer les faces avant, bit 10 = les faces
+  arrière, bit 11 = face avant dans le sens horaire (sinon antihoraire, comme `VK_FRONT_FACE_*`). Les deux
+  bits 9 et 10 : rien n'est dessiné. Bits ≥ 12 : refus.
+- **Orientation** de chaque sous-triangle **après découpage**, sur ses coordonnées de fenêtre en float
+  (avant l'accrochage à 1/256 de pixel), comme llvmpipe : `det = ex·fy − ey·fx` en `float32`, avec
+  `e = v0 − v2`, `f = v1 − v2` (y vers le bas) ; antihoraire (aire Vulkan > 0) si `det < 0` ; aire nulle =
+  face arrière (mesuré sur llvmpipe). Vérifié contre la formule d'aire de Vulkan (en double) sur 100 000
+  triangles et pour les rotations des sommets.
+- Les sous-triangles éliminés sont comptés (`éliminés`, rapport et `ps5v-cli`).
+- **Compte de llvmpipe** (mesuré) : `CLIPPING_PRIMITIVES` compte les sous-triangles éliminés si **aucun
+  sommet du dessin** n'est hors du volume de vue (comparaisons strictes) et ne les compte pas sinon ; les
+  tests appliquent cette règle pour comparer (le compte de la référence ne change pas).
+
+### 12.3 Paquet `DRAW_RDNA_MRT` (`0x11`, 31 mots)
+
+Cibles 0 à 7, surface de profondeur, shader de sommets, shader de pixels, nombre de sommets, surface
+d'indices, décalage des indices, état, tampons 0 à 3, textures 0 à 3, 8 constantes ; `0xFFFFFFFF` = cible non
+liée. Le reste comme `DRAW_RDNA_3D` (§11.1). La cible k reçoit l'export `mrtk` du shader de pixels ; les
+exports vers des cibles non liées sont ignorés. Refus explicites (en plus de ceux de `DRAW_RDNA_3D`) : aucune
+cible ; surface d'une cible inexistante ; même surface pour deux cibles ; cibles de tailles différentes ;
+surface de profondeur égale à une cible ; **cible liée que le shader n'exporte pas** (un attachement sans
+sortie serait indéfini en Vulkan). 11 cas de refus testés avec leur message, 5 dans le programme `gbuffer`.
+
+### 12.4 Profondeur écrite par le shader (`mrtz`)
+
+- `exp mrtz` avec le seul canal x (les autres canaux, stencil et masque d'échantillons, restent refusés par
+  le décodeur).
+- Si le shader de pixels exporte `mrtz`, le **test de profondeur a lieu après lui**, sur la valeur exportée :
+  **NaN → 0**, puis bornée à **[0, 1]** ; une voie qui n'a pas exporté `mrtz` garde la profondeur
+  interpolée. Vulkan : `FragDepth = NClamp(valeur, 0, 1)` (NaN → 0 aussi) et mode `DepthReplacing`. Le
+  traitement du NaN est un choix du projet (comportement de RDNA 2 non vérifié).
+- `gfx_ps_gbuffer` (écrit pour le projet) : `mrt0` = couleur, `mrt1` = (u, v, 0, 1), `mrt2` = (1 − rvb, a),
+  `mrtz = 1,5·u − 0,25` (de −0,25 à 1,25 : bornée des deux côtés) et **NaN là où alpha < 0,75**. Alpha est le
+  même aux trois sommets des triangles concernés, donc exact une fois interpolé : référence et Vulkan
+  s'accordent sur les pixels NaN (un seuil sur u ou v, essayé d'abord, donnait des pixels de frontière
+  tranchés différemment, jusqu'à 0,36 d'écart de profondeur). `gfx_ps_mrt8` exporte les 8 cibles (canaux
+  tournés de k mod 4, complémentés pour k ≥ 4).
+
+### 12.5 Traduction Vulkan
+
+- Une sortie par cible exportée (`Location k` = `mrtk`), `FragDepth` pour `mrtz`.
+- Passe de rendu par masque de cibles (et profondeur) : attachement k = location k, `VK_ATTACHMENT_UNUSED`
+  pour les trous jusqu'à la plus haute ; profondeur en dernier ; un framebuffer par (cibles, profondeur) ; un
+  état de mélange par attachement (le même pour toutes les cibles).
+- `cullMode` et `frontFace` depuis l'état ; ils entrent dans la clé du pipeline avec le masque des cibles.
+- Rien n'est transmis pour la bande de garde : Vulkan découpe lui-même ; la référence imite le choix de
+  llvmpipe (§12.1).
+
+### 12.6 Validation
+
+| Vérification | Résultat (llvmpipe) |
+|---|---|
+| Découpage de 20 000 triangles aléatoires autour du volume de vue | bande de garde : 3 769 entiers, 14 953 découpés (jusqu'à 8 sommets), 1 274 rejetés ; plans de la vue : 818 entiers, 17 456 découpés (jusqu'à 9 sommets), 1 274 rejetés ; triangles entiers au bit près, sommets produits dans les plans, poids cohérents |
+| Orientation : 100 000 triangles | signe de l'aire Vulkan (double) dès que \|aire\| > 1, invariance par rotation, inversion par échange |
+| Scènes 3D, référence contre le modèle C++ (424 triangles) | **identiques** : 217 entiers, 126 découpés → 199, 81 rejetés (la v0.13 en rejetait 55 et n'en découpait que contre z) |
+| Cubes fermés (576 triangles), les quatre modes d'élimination | **identiques** au modèle ; 325 sous-triangles éliminés en faces arrière, 204 en faces avant |
+| Cibles multiples et `mrtz`, référence contre le modèle (8 cibles par dessin) | **identiques** : 294 912 pixels comparés, 85 896 écrits ; 652 profondeurs NaN et 538 hors de [0, 1] passées par le pipeline |
+| **Comptes de primitives partout** (1 998 triangles autour du volume de vue, derrière la caméra, hors de la bande de garde ; un par un et par lots) | primitives en sortie du découpage Vulkan = référence : **466 dessins sur 466** sans élimination, **495 sur 495** avec (règle de llvmpipe, §12.2) |
+| Cubes avec élimination, Vulkan contre référence (22 116 pixels) | 142 pixels différents ; 3 de plus de 1 (écart 82), **tous expliqués** par la profondeur des positions non accrochées (§11.5 : deux faces qui se croisent, le test tranche autrement) ; comptes égaux 12 sur 12 |
+| Vulkan, 8 cibles avec profondeur (36 776 pixels, toutes cibles) | 3 694 différents, 2 de plus de 1, écart max 2 ; profondeur 0,00031 au plus |
+| Vulkan, G-buffer et `mrtz` (12 851 pixels) | 690 différents, 2 de plus de 1, écart max 2 ; profondeur 0,0051 au plus (1,5 fois l'écart de u interpolé) ; 0 pixel écrit d'un seul côté |
+| Vulkan, cibles 1, 2, 5, 7 sans profondeur ; cubes en 8 cibles avec élimination | écart max 1 ; comptes égaux 6 sur 6 dans chaque cas |
+| Refus de `DRAW_RDNA_MRT` | 11 cas testés avec leur message |
+| Programme x86-64 **`gbuffer`** (12 parallélépipèdes, un G-buffer de 3 cibles avec `mrtz`, 8 cibles, une cible sans profondeur en faces arrière puis faces avant horaires, un G-buffer sans `mrt2` ; 5 refus) | sortie **identique** au calcul indépendant de `scripts/x86-test-outputs.py gbuffer` (toutes les cibles et la profondeur ; 720 triangles : 188 entiers, 191 découpés → 341, 341 rejetés, 298 éliminés ; 3 955 profondeurs NaN et 367 hors de [0, 1]) ; interprétation et recompilation dynamique, statique et PIE |
+| Le même en mode `compare` | couleur : 36 à 112 pixels à ±1 par dessin ; profondeur 0,00029 au plus ; Vulkan : 720 primitives entrées, **231 sorties = 188 + 341 − 298** |
+| `scene3d` (v0.13) en mode `compare` | Vulkan : 298 primitives sorties = 137 entiers + 161 issus du découpage de la référence (en v0.13 : 293 contre 298) |
+| `graphics` (v0.12), image « perspective libre » | change : des triangles au-delà de la bande de garde sont maintenant découpés ; recalculée par le script Python |
+| `spirv-val` sur les deux nouveaux shaders | modules valides ; décodage identique à `llvm-objdump` (633 instructions des 21 shaders) |
+| **Contre-épreuves** (défaut injecté, tests relancés, défaut retiré) | sens des faces inversé → 8 tests en échec ; bande de garde sans regarder le nombre de cibles → 2 ; cibles 1 et 2 échangées (référence) → 4 ; test de profondeur avant le shader malgré `mrtz` → 4 ; `mrtz` non bornée → 4 ; NaN → 1 au lieu de 0 → 4 ; `FragDepth` sans `NClamp` (Vulkan) → 2 ; locations 1 et 2 échangées (Vulkan) → 2 |
+
+Les bornes (« écart max 3 », « 1 pixel sur 500 », « profondeur 0,008 ») ne sont des assertions que sur
+llvmpipe ; ailleurs, les tests mesurent et affichent.
+
+Erreurs trouvées pendant la mise au point : avec un test de profondeur, les comptes différaient tant que la
+référence gardait la bande de garde (d'où la règle de Mesa, §12.1) ; les cubes montraient un écart de 82 à
+l'intersection de deux faces, expliqué par la profondeur non accrochée ; la première version de
+`gfx_ps_gbuffer` (`mrtz = 0,25 + 0,5·u`) restait dans [0, 1] et n'exportait jamais NaN : aucun test ne
+pouvait voir un défaut du bornage ou du NaN (constaté en préparant les contre-épreuves), d'où le shader actuel ; l'interprète x86-64 n'a pas `bt`, que Clang produisait pour
+des masques de bits dans `gbuffer.c` (remplacés par des tableaux).
+
+### 12.7 Débit du rendu de référence
+
+`Rdna3dTest.ReferenceThroughput` (`PS5V_SHADER_BENCH=1`, sinon ignoré) : Release, Xeon 2,3 GHz ; le rendu de
+référence s'exécute sur **un seul thread**. Scènes des tests (grille de 24 × 24 sommets, 400 triangles libres,
+200 transparents ; 60 cubes), cibles et profondeur remises à zéro avant chaque dessin (hors mesure). Vulkan =
+llvmpipe (LLVM 20, 256 bits), second dessin (pipeline déjà créé).
+
+| Dessin, 1280 × 720 | Triangles | Pixels ombrés | Référence | Pixels/s | llvmpipe |
+|---|---|---|---|---|---|
+| couleur, profondeur | 1 458 | 1 338 085 | 217 ms | 6,2 M | 13 ms |
+| couleur sans profondeur | 1 458 | 2 482 506 | 396 ms | 6,3 M | 16 ms |
+| texture × couleur, profondeur | 1 458 | 1 338 085 | 355 ms | 3,8 M | 29 ms |
+| transparents (mélange) | 200 | 1 228 727 | 166 ms | 7,4 M | 10 ms |
+| cubes, faces arrière éliminées | 720 | 2 018 977 | 363 ms | 5,6 M | 16 ms |
+| G-buffer (3 cibles, `mrtz`) | 1 458 | 2 482 508 | 654 ms | 3,8 M | 31 ms |
+| 8 cibles | 1 458 | 1 338 085 | 374 ms | 3,6 M | 35 ms |
+
+En 64 × 48, les mêmes dessins prennent 1 à 4 ms (0,2 à 0,6 million de triangles/s, 1,4 à 3,9 millions de
+pixels/s) : le coût par triangle (shader de sommets pour chaque position de la liste, découpage, vagues de
+pixels formées par sous-triangle, que les petits triangles ne remplissent pas) domine. **Profil** (callgrind, instructions exécutées sur ce
+test, surtout les dessins 1280 × 720) : **71 %** dans l'interprétation des shaders de pixels, 7 % dans le
+calcul des barycentriques et de la profondeur par pixel, 1 % dans les shaders de sommets, le reste dans la
+rastérisation, les conversions et les écritures. llvmpipe est 11 à 24 fois plus rapide ici : il compile les
+shaders en code natif et rastérise sur plusieurs threads. Ces chiffres dépendent de la machine ; ils
+décrivent le rendu de référence, **pas** les performances d'un jeu.
+
+### 12.8 Limites
+
+- Bande de garde copiée de llvmpipe pour comparer, pas celle du matériel ; sur un autre pilote Vulkan les
+  comptes sont mesurés, pas exigés.
+- `mrtz` : profondeur seule (ni stencil, ni masque d'échantillons) ; NaN → 0 est un choix du projet.
+- Toute cible liée doit être exportée ; format RGBA8 seulement, un même mélange pour toutes les cibles, pas
+  de masque d'écriture par cible, pas de multi-échantillonnage.
+- Rendu de référence sur un thread, shaders interprétés ; vagues de pixels par sous-triangle.
+

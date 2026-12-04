@@ -212,11 +212,16 @@ def subset_lines():
                 src = ["p0", "p10", "p20"][k % 3] if n == "v_interp_mov_f32" else f"v{v}"
                 lines.append(f"{n} v{d}, {src}, attr{attr}.{chan}")
         elif fmt == "EXP":
-            for target in ["mrt0", "null", "pos0", "param0", "param7", "param31"]:
+            for target in ["mrt0", "mrt1", "mrt4", "mrt7", "null", "pos0", "param0", "param7", "param31"]:
                 for srcs in ["v0, v1, v2, v3", "v4, off, v6, off", "off, off, off, off", "v255, v254, v253, v252",
                              "off, v1, off, off"]:
                     for flags in ["", " done", " vm", " done vm"]:
                         lines.append(f"exp {target} {srcs}{flags}")
+            for target in ["mrt2", "mrt3", "mrt5", "mrt6"]:
+                lines.append(f"exp {target} v8, v9, v10, v11 vm")
+            for src in ["v0", "v7", "v255"]:  # mrtz (v0.14): the depth alone, channel x
+                for flags in ["", " done", " vm", " done vm"]:
+                    lines.append(f"exp mrtz {src}, off, off, off{flags}")
     return lines
 
 
@@ -268,8 +273,9 @@ REFUSED = [  # outside the subset: decoded far enough to be named, then refused
     "s_load_dword s1, s[2:3], 0x0",
     "exp mrt0 v0, v0, v1, v1 compr",      # 16-bit packed export
     "exp pos1 v0, v1, v2, v3",
-    "exp mrtz v0, off, off, off",
-    "exp mrt1 v0, v1, v2, v3",
+    "exp mrtz v0, v1, off, off",          # stencil and mask of mrtz (v0.14: the depth alone)
+    "exp mrtz off, off, off, v3",
+    "exp prim v0, off, off, off",         # primitive export (target 20)
     "v_interp_p1_f32_e64 v2, v0, attr1.x",
     "v_interp_p1ll_f16 v1, v0, attr0.x",
     "image_sample v[0:3], v[4:5], s[8:15], s[16:19] dmask:0xf dim:SQ_RSRC_IMG_2D",

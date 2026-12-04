@@ -274,13 +274,14 @@ TEST(X86JitTest, TranslatedCodeGivesExactlyTheInterpreterResults) {
                           {"heap", 0},     {"tls", 0},       {"threads", 0},     {"syscalls", 0}, {"deadlock", 0},
                           {"threadfault", 0}, {"spin", 1'234'567}, {"benchmark", 0}, {"parallel", 0},
                           {"vector", 0},   {"calls", 0},     {"gpu", 0},         {"shaders", 0},
-                          {"rdna", 0},     {"compute", 0},   {"graphics", 0},    {"scene3d", 0}};
+                          {"rdna", 0},     {"compute", 0},   {"graphics", 0},    {"scene3d", 0},
+                          {"gbuffer", 0}};
     // Programs whose blocks run often enough to be translated (simd: vector
     // code, left to the interpreter; the others run most blocks only once).
     const std::set<std::string> translatedAtThreshold2 = {"fibonacci", "heap", "tls",       "threads",
                                                           "syscalls",  "spin", "benchmark", "parallel",
                                                           "vector",    "calls",  "gpu",       "shaders", "rdna",
-                                                          "compute", "graphics", "scene3d"};
+                                                          "compute", "graphics", "scene3d", "gbuffer"};
     for (const Case& c : cases) {
         for (const char* kind : {"static", "pie"}) {
             const std::string name = std::string(c.program) + "-" + kind;
@@ -548,23 +549,25 @@ const char* const kComputeOutput =
     "shader de calcul charge comme shader de pixels : -22\n"
     "shader de calcul dessine : -22\n";
 // Output of the x86-64 program graphics (v0.12), recomputed by scripts/x86-test-outputs.py graphics from the
-// LLVM IR sources of tests/rdna/gfx_*.ll and the fixed functions of docs/gpu-rdna.md.
+// LLVM IR sources of tests/rdna/gfx_*.ll and the fixed functions of docs/gpu-rdna.md. v0.14: the free
+// perspective triangles that reach beyond the guard band are clipped there (5 images).
 const char* const kGraphicsOutput =
     "chargement : 0\n"
     "couleur interpolee : 13300212107769252274\n"
     "texture x couleur : 1357923460791837869\n"
     "damier (interpolation lineaire, position) : 2824132203059825202\n"
     "bits de l'interpolation (perspective) : 3721668514408989786\n"
-    "perspective libre (5 images) : 10862472529495760441\n"
+    "perspective libre (5 images) : 2878697690721822754\n"
     "4 sommets (pas un multiple de 3) : -22\n"
     "shader de pixels comme shader de sommets : -22\n"
     "entree PERSP_SAMPLE : -22\n"
     "interpolation dans un shader de sommets : -22\n";
 // Output of the x86-64 program scene3d (v0.13), recomputed by scripts/x86-test-outputs.py scene3d: clipping
-// against the near and far planes, 16- and 32-bit indices, depth test and blending (docs/gpu-rdna.md section 11).
+// (v0.14: rejection, near and far planes, guard band without depth surface, planes of the view volume with it),
+// 16- and 32-bit indices, depth test and blending (docs/gpu-rdna.md sections 11 and 12).
 const char* const kScene3dOutput =
     "chargement : 0\n"
-    "images (couleur, profondeur ; 3 cameras) : 5527053878839601298\n"
+    "images (couleur, profondeur ; 3 cameras) : 9758983152459539741\n"
     "DRAW_RDNA sans profondeur (decoupe) : 5091086799043099275\n"
     "profondeur d'une autre taille : -22\n"
     "surface de profondeur sans test : -22\n"
@@ -572,8 +575,26 @@ const char* const kScene3dOutput =
     "indices 32 bits non alignes : -22\n"
     "indices au-dela de la surface : -22\n"
     "etat inconnu : -22\n";
-// Its clipping counts, printed by the same script: 304 triangles, 175 inside, 76 clipped into 118, 53 rejected.
-constexpr gpu::ClipStats kScene3dClip{304, 175, 76, 118, 53, 0};
+// Its clipping counts, printed by the same script: 304 triangles, 137 inside, 99 clipped into 161, 68 rejected.
+constexpr gpu::ClipStats kScene3dClip{304, 137, 99, 161, 68, 0};
+// Output of the x86-64 program gbuffer (v0.14), recomputed by scripts/x86-test-outputs.py gbuffer: DRAW_RDNA_MRT
+// with 1, 2, 3 and 8 colour targets, the depth exported by the pixel shader (mrtz, test after the shader), face
+// culling (back faces, clockwise front faces) and the guard band only without depth and with one target
+// (docs/gpu-rdna.md section 12); gfx_ps_gbuffer exports depths outside [0, 1] and NaN (boxes of alpha 0.5).
+const char* const kGbufferOutput =
+    "chargement : 0\n"
+    "G-buffer (3 cibles et mrtz, faces arriere eliminees) : 3264669066503710864\n"
+    "8 cibles (profondeur, faces arriere eliminees) : 13834866674914387185\n"
+    "une cible sans profondeur, faces arriere eliminees : 6509199511214842208\n"
+    "une cible sans profondeur, faces avant horaires eliminees : 6509199511214842208\n"
+    "G-buffer sans mrt2 ni elimination : 3171027539634167286\n"
+    "cible non exportee : -22\n"
+    "meme surface pour deux cibles : -22\n"
+    "cibles de tailles differentes : -22\n"
+    "aucune cible : -22\n"
+    "etat inconnu : -22\n";
+// Its counts, printed by the same script: 720 triangles, 188 inside, 191 clipped into 341, 341 rejected, 298 culled.
+constexpr gpu::ClipStats kGbufferClip{720, 188, 191, 341, 341, 0, 298};
 }  // namespace
 
 TEST(X86RdnaTest, ProgramsGiveTheExpectedImagesInEveryMode) {
@@ -773,7 +794,7 @@ TEST(X86Scene3dTest, ScenesGiveTheExpectedImagesInEveryMode) {
             EXPECT_NE(g.errors[2].find("test ou ecriture de profondeur sans surface de profondeur"), std::string::npos);
             EXPECT_NE(g.errors[3].find("decalage des indices 554 non aligne sur 4 octets"), std::string::npos);
             EXPECT_NE(g.errors[4].find("au-dela des 768 octets de la surface 5"), std::string::npos);
-            EXPECT_NE(g.errors[5].find("etat 0x200 inconnu"), std::string::npos);
+            EXPECT_NE(g.errors[5].find("etat 0x1000 inconnu"), std::string::npos);
         }
     }
 }
@@ -806,7 +827,8 @@ TEST(X86Scene3dTest, VulkanColourAndDepthAreMeasured) {
                                  "valeur absolue au plus\n",
                                  kind, g.depthDifferingPixels, g.depthMaxUlp, g.depthMaxAbsolute);
         // The reference counts its own clipping; Vulkan's statistics count every primitive that reached the
-        // clipping stage (all of them) and the primitives that left it (Vulkan also clips against x and y).
+        // clipping stage (all of them) and the primitives that left it: on llvmpipe the same as the reference
+        // (v0.14, no culling here).
         EXPECT_EQ(g.clipReference.triangles, kScene3dClip.triangles) << kind;
         EXPECT_EQ(g.clipReference.produced, kScene3dClip.produced) << kind;
         if (g.vulkanStatistics) {
@@ -817,12 +839,102 @@ TEST(X86Scene3dTest, VulkanColourAndDepthAreMeasured) {
                                      kScene3dClip.produced);
         }
         if (g.device.find("llvmpipe") == std::string::npos) continue;
+        if (g.vulkanStatistics) {
+            EXPECT_EQ(g.vulkanClippingPrimitives, kScene3dClip.inside + kScene3dClip.produced) << kind;
+        }
         for (unsigned k = 0; k < 4; ++k) {
             EXPECT_LE(g.history[1 + k].maxDifference, 1U) << kind << " " << steps[k];
             EXPECT_LE(g.history[1 + k].differing, 64U * 48U / 8U) << kind << " " << steps[k];
         }
         EXPECT_GT(g.depthDifferingPixels, 0U) << "llvmpipe interpole la profondeur sans l'arrondi au 1/256 de pixel";
         EXPECT_LE(g.depthMaxAbsolute, 1e-3) << kind;
+    }
+}
+
+TEST(X86GbufferTest, TargetsDepthAndCullingGiveTheExpectedImagesInEveryMode) {
+    for (const char* kind : {"static", "pie"}) {
+        for (const auto& [m, jit] : {std::pair<Mode, bool>{kModes[0], false}, {kModes[2], true}}) {
+            auto processor = gpu::CommandProcessor::create(gpu::Mode::Reference).value();
+            SystemConfig cfg;
+            cfg.cores = 4;
+            cfg.parallel = m.parallel;
+            cfg.lockstep = m.lockstep;
+            cfg.quantum = 997;
+            cfg.jit.enabled = jit;
+            cfg.gpu = processor.get();
+            auto r = runSystem(load(std::string("gbuffer-") + kind), cfg);
+            ASSERT_TRUE(r);
+            EXPECT_EQ(r.value().stop.reason, StopReason::Exited) << r.value().stop.message;
+            EXPECT_EQ(r.value().output, kGbufferOutput) << kind << " " << m.name << " jit " << jit;
+            const gpu::GpuReport g = processor->report();
+            EXPECT_EQ(g.rdnaGraphicsLoaded, 4U);
+            EXPECT_EQ(g.rdnaDraws, 5U);
+            EXPECT_EQ(g.rdnaDrawsMrt, 5U);
+            EXPECT_EQ(g.rdnaCulledDraws, 4U);
+            EXPECT_EQ(g.rdnaIndexedDraws, 5U);
+            EXPECT_EQ(g.rdnaTriangles, 720U);
+            const gpu::ClipStats& c = g.clipReference;
+            EXPECT_EQ(c.triangles, kGbufferClip.triangles);
+            EXPECT_EQ(c.inside, kGbufferClip.inside);
+            EXPECT_EQ(c.clipped, kGbufferClip.clipped);
+            EXPECT_EQ(c.produced, kGbufferClip.produced);
+            EXPECT_EQ(c.rejected, kGbufferClip.rejected);
+            EXPECT_EQ(c.dropped, kGbufferClip.dropped);
+            EXPECT_EQ(c.culled, kGbufferClip.culled);
+            EXPECT_EQ(g.rejected, 5U);
+            ASSERT_EQ(g.errors.size(), 5U);
+            EXPECT_NE(g.errors[0].find("cible 1 liee, le shader de pixels 3 n'exporte pas mrt1"), std::string::npos);
+            EXPECT_NE(g.errors[1].find("la surface 0 serait les cibles 0 et 3"), std::string::npos);
+            EXPECT_NE(g.errors[2].find("cible 3 de 32x32, la premiere cible fait 64x48"), std::string::npos);
+            EXPECT_NE(g.errors[3].find("aucune cible de couleur"), std::string::npos);
+            EXPECT_NE(g.errors[4].find("etat 0x1000 inconnu"), std::string::npos);
+        }
+    }
+}
+
+// Compare mode: every bound target and the depth of Vulkan (llvmpipe here) against the reference after each
+// draw. The bounds are those measured on llvmpipe; the primitive counts are compared exactly there: every culled
+// draw of gbuffer has vertices outside the view volume, so llvmpipe leaves its culled triangles out of its count.
+TEST(X86GbufferTest, VulkanTargetsAndDepthAreMeasured) {
+    if (auto v = gpu::VulkanGpu::create(); !v) GTEST_SKIP() << v.error();
+    for (const char* kind : {"static", "pie"}) {
+        auto processor = gpu::CommandProcessor::create(gpu::Mode::Compare).value();
+        SystemConfig cfg;
+        cfg.cores = 2;
+        cfg.gpu = processor.get();
+        auto r = runSystem(load(std::string("gbuffer-") + kind), cfg);
+        ASSERT_TRUE(r);
+        EXPECT_EQ(r.value().output, kGbufferOutput) << kind;  // the guest reads the reference images
+        const gpu::GpuReport g = processor->report();
+        EXPECT_EQ(g.differingPixelsExact, 0U) << kind;
+        ASSERT_EQ(g.history.size(), 11U);  // load, 5 scenes, 5 refusals
+        const char* const steps[] = {"G-buffer", "8 cibles", "faces arriere", "faces avant horaires", "sans mrt2"};
+        for (unsigned k = 0; k < 5; ++k) {
+            const auto& h = g.history[1 + k];
+            std::cout << std::format("[ gbuffer ] {} : {} : couleur {} pixel(s) different(s), ecart max {} ; profondeur "
+                                     "{} pixel(s) different(s), {} ulp au plus\n",
+                                     kind, steps[k], h.differing, h.maxDifference, h.depthDiffering, h.depthMaxUlp);
+        }
+        std::cout << std::format("[ gbuffer ] {} : profondeur : {} pixel(s) different(s), {:.3g} en valeur absolue au plus\n",
+                                 kind, g.depthDifferingPixels, g.depthMaxAbsolute);
+        EXPECT_EQ(g.clipReference.triangles, kGbufferClip.triangles) << kind;
+        EXPECT_EQ(g.clipReference.culled, kGbufferClip.culled) << kind;
+        if (g.vulkanStatistics) {
+            EXPECT_EQ(g.vulkanClippingInvocations, kGbufferClip.triangles) << kind;
+            std::cout << std::format("[ gbuffer ] {} : statistiques Vulkan : {} primitive(s) entree(s), {} sortie(s) ; "
+                                     "reference : {} entier(s) + {} issu(s) du decoupage - {} elimine(s)\n",
+                                     kind, g.vulkanClippingInvocations, g.vulkanClippingPrimitives, kGbufferClip.inside,
+                                     kGbufferClip.produced, kGbufferClip.culled);
+        }
+        if (g.device.find("llvmpipe") == std::string::npos) continue;
+        if (g.vulkanStatistics) {
+            EXPECT_EQ(g.vulkanClippingPrimitives, kGbufferClip.inside + kGbufferClip.produced - kGbufferClip.culled) << kind;
+        }
+        for (unsigned k = 0; k < 5; ++k) {
+            EXPECT_LE(g.history[1 + k].maxDifference, 3U) << kind << " " << steps[k];
+            EXPECT_LE(g.history[1 + k].differing, 64U * 48U * 8U / 50U) << kind << " " << steps[k];
+        }
+        EXPECT_LE(g.depthMaxAbsolute, 8e-3) << kind;  // mrtz = 1.5 u - 0.25: 1.5 times the gap of the interpolated u
     }
 }
 

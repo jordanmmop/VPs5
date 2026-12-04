@@ -165,11 +165,21 @@ constexpr std::array kFeatures = {
             "point d'une arête calculé depuis son sommet intérieur, éventail), indices 16 / 32 bits, surface de "
             "profondeur float32 (test, écriture, 8 comparaisons VkCompareOp), mélange par l'alpha exporté sur les octets. "
             "Vulkan : indices lus par le shader de sommets, image de profondeur D32_SFLOAT, statistiques de découpage. "
-            "x et y non découpés ; profondeur interpolée sur les positions accrochées (choix du projet).",
+            "Profondeur interpolée sur les positions accrochées (choix du projet) ; x et y découpés depuis la v0.14.",
             "référence identique à un modèle C++ et au calcul Python du programme scene3d (couleur, profondeur, 304 "
             "triangles dont 76 découpés en 118) ; Vulkan (llvmpipe) : couleurs à ±1, écart de profondeur mesuré (547 ulp en "
             "moyenne, 1,57 contre les positions non accrochées), découpage identique triangle par triangle dans le cône de "
             "vue ; contre-épreuves détectées"},
+    Feature{"Rendu", "Faces, bande de garde et cibles multiples RDNA 2 (v0.14)", S::Experimental,
+            "Rejet contre les six plans du volume de vue et découpage en x et y : bande de garde (±2w) sans profondeur et "
+            "avec une seule cible, plans de la vue sinon (règle de llvmpipe, pas celle du matériel). Élimination des faces "
+            "avant / arrière (sens horaire ou antihoraire) après découpage. Paquet DRAW_RDNA_MRT : 8 cibles de couleur "
+            "(mrt0 à mrt7) ; profondeur écrite par le shader (mrtz : test après le shader, NaN -> 0, bornée à [0, 1]). "
+            "Vulkan : passes de rendu à plusieurs cibles, cullMode / frontFace, FragDepth. Rendu de référence sur un thread.",
+            "référence identique à un modèle C++ et au calcul Python du programme gbuffer (toutes les cibles et la "
+            "profondeur, 720 triangles dont 298 éliminés) ; primitives en sortie du découpage égales à celles de Vulkan "
+            "(llvmpipe) partout : 466 dessins sur 466, 495 sur 495 avec élimination ; couleurs à ±2 ; débit mesuré (3,6 à "
+            "7,4 M pixels/s à 1280 x 720) ; 8 contre-épreuves détectées"},
     Feature{"x86-64", "Exécution native comparée", S::Experimental,
             "Les programmes de test s'exécutent aussi directement sur le processeur hôte (syscall remplacé par un "
             "piège) pour servir de référence et mesurer l'écart de vitesse ; appels mémoire et horloge de l'ABI v2 "

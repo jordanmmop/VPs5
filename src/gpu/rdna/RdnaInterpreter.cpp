@@ -260,7 +260,9 @@ std::string buildRdnaProgram(std::span<const uint32_t> words, uint32_t flags, Rd
                 }
                 if (t >= 32) out.params = std::max(out.params, unsigned{t} - 31);
             } else if (out.pixelExport) {
-                if (t != 0 && t != 9) return where + " : un shader de pixels exporte mrt0 (ou null)";
+                if (t > 9) return where + " : un shader de pixels exporte mrt0 a mrt7, mrtz (ou null)";
+                if (t < kRdnaMaxTargets) out.exportMask = static_cast<uint8_t>(out.exportMask | (1U << t));
+                if (t == 8) out.exportsDepth = true;
             } else {
                 return where + " : export reserve au pipeline graphique (v0.12)";
             }
@@ -649,9 +651,13 @@ std::string runUntilBarrier(const RdnaProgram& p, WaveRun& run, const Env& env) 
                     } else if (in.expTarget >= 32) {
                         target = &ex.params[in.expTarget - 32U];
                         ex.paramMask |= 1U << (in.expTarget - 32U);
-                    } else if (in.expTarget == 0) {
-                        target = &ex.colour;
-                        ex.coloured = true;
+                    } else if (in.expTarget < kRdnaMaxTargets) {
+                        target = &ex.colours[in.expTarget];
+                        ex.colourMask |= 1U << in.expTarget;
+                    } else if (in.expTarget == 8) {  // mrtz: x = depth (the decoder refuses the other channels)
+                        ex.depth = w.vr(in.src[0].code - reg::Vgpr0, l);
+                        ex.depthExported = true;
+                        continue;
                     }
                     if (!target) continue;  // null
                     for (unsigned k = 0; k < 4; ++k) {

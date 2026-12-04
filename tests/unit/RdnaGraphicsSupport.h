@@ -1,6 +1,6 @@
 #pragma once
 
-// Helpers shared by the RDNA 2 graphics pipeline tests (RdnaGraphicsTest.cpp, v0.12; Rdna3dTest.cpp, v0.13):
+// Helpers shared by the RDNA 2 graphics pipeline tests (RdnaGraphicsTest.cpp, v0.12; Rdna3dTest.cpp, v0.13, v0.14):
 // the project's graphics shaders (tests/rdna/gfx_*.ll compiled by LLVM) and models of their sources.
 
 #include <gtest/gtest.h>
@@ -12,6 +12,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <random>
 #include <string>
 #include <vector>
@@ -124,6 +125,45 @@ inline uint32_t modelPixel(const std::string& ps, const std::array<RdnaExports, 
         for (std::size_t k = 0; k < 3; ++k) c[k] = 1.0F - c[k];
     }
     return outf(c);
+}
+
+// v0.14: the exports of `ps` at one pixel: the packed colour of each target it exports (bit k of `mask`: mrtk)
+// and the depth it exports (mrtz), if any.
+struct PixelExports {
+    std::array<uint32_t, kRdnaMaxTargets> colour{};
+    uint32_t mask = 0;
+    bool depth = false;
+    float z = 0.0F;
+};
+inline bool modelExportsDepth(const std::string& ps) { return ps == "gfx_ps_gbuffer"; }
+inline PixelExports modelPixelExports(const std::string& ps, const std::array<RdnaExports, 3>& t, const RdnaFragment& fr, const Texture& tex) {
+    PixelExports e;
+    const std::array<float, 4> c = {interp(t, 0, 0, fr.i, fr.j), interp(t, 0, 1, fr.i, fr.j), interp(t, 0, 2, fr.i, fr.j),
+                                    interp(t, 0, 3, fr.i, fr.j)};
+    if (ps == "gfx_ps_gbuffer") {  // mrt0 colour, mrt1 (u, v, 0, 1), mrt2 (1 - rgb, a), mrtz 1.5 u - 0.25 (fmul, fsub), NaN if a < 0.75
+        const float uu = interp(t, 1, 0, fr.i, fr.j), vv = interp(t, 1, 1, fr.i, fr.j);
+        e.colour[0] = outf(c);
+        e.colour[1] = outf({uu, vv, 0.0F, 1.0F});
+        e.colour[2] = outf({1.0F - c[0], 1.0F - c[1], 1.0F - c[2], c[3]});
+        e.mask = 7;
+        e.depth = true;
+        const float scaled = uu * 1.5F;
+        e.z = c[3] < 0.75F ? std::numeric_limits<float>::quiet_NaN() : scaled - 0.25F;
+        return e;
+    }
+    if (ps == "gfx_ps_mrt8") {  // mrtk: the channels turned by k mod 4, complemented for k >= 4
+        const std::array<float, 4> n = {1.0F - c[0], 1.0F - c[1], 1.0F - c[2], 1.0F - c[3]};
+        for (unsigned k = 0; k < 8; ++k) {
+            const std::array<float, 4>& src = k < 4 ? c : n;
+            const unsigned r = k % 4;
+            e.colour[k] = outf({src[r], src[(r + 1) % 4], src[(r + 2) % 4], src[(r + 3) % 4]});
+        }
+        e.mask = 0xFF;
+        return e;
+    }
+    e.colour[0] = modelPixel(ps, t, fr, tex);
+    e.mask = 1;
+    return e;
 }
 
 inline Texture randomTexture(std::mt19937& rng) {

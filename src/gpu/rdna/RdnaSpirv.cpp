@@ -753,8 +753,10 @@ private:
     std::array<std::array<uint32_t, 4>, 3> expPos_{};        // vertex shader: exports of the 3 evaluations
     std::array<std::vector<std::array<uint32_t, 4>>, 3> expParams_;
     unsigned copy_ = 0;
-    std::array<uint32_t, 4> colour_{};                       // pixel shader: mrt0
-    uint32_t coloured_ = 0;
+    // Pixel shader (v0.14): one output per exported target (location k = mrtk), FragDepth for mrtz.
+    std::array<std::array<uint32_t, 4>, kRdnaMaxTargets> colours_{};
+    std::array<uint32_t, kRdnaMaxTargets> vOuts_{};
+    uint32_t exported_ = 0, depth_ = 0, vFragDepth_ = 0;
 
     void declareBuffers(uint32_t set, bool readOnly) {
         std::vector<uint32_t>& g = m_.globals;
@@ -799,8 +801,17 @@ private:
             Module::emit(g, Op::TypeVector, {tV4Uint_, tUint, 4});
             vFragCoord = variable(tPtrInV4, kInput);
             Module::emit(m_.decorations, Op::Decorate, {vFragCoord, kDecBuiltIn, kBuiltInFragCoord});
-            vOut = variable(tPtrOutV4, kOutput);
-            Module::emit(m_.decorations, Op::Decorate, {vOut, kDecLocation, 0});
+            for (unsigned t = 0; t < kRdnaMaxTargets; ++t) {
+                if (!((p_.exportMask >> t) & 1)) continue;
+                vOuts_[t] = variable(tPtrOutV4, kOutput);
+                Module::emit(m_.decorations, Op::Decorate, {vOuts_[t], kDecLocation, t});
+            }
+            if (p_.exportsDepth) {
+                const uint32_t tPtrOutFloat = m_.id();
+                Module::emit(g, Op::TypePointer, {tPtrOutFloat, kOutput, tFloat});
+                vFragDepth_ = variable(tPtrOutFloat, kOutput);
+                Module::emit(m_.decorations, Op::Decorate, {vFragDepth_, kDecBuiltIn, 22 /* FragDepth */});
+            }
             for (unsigned s = 0; s < kTextureSlots; ++s) {
                 vTex[s] = variable(tPtrImage, kUniformConstant);
                 Module::emit(m_.decorations, Op::Decorate, {vTex[s], kDecDescriptorSet, 0});
@@ -836,7 +847,10 @@ private:
             w.push_back(vPosition_);
         } else {
             w.push_back(vFragCoord);
-            w.push_back(vOut);
+            for (uint32_t o : vOuts_) {
+                if (o) w.push_back(o);
+            }
+            if (vFragDepth_) w.push_back(vFragDepth_);
         }
         w.push_back(vBary_);
         w.push_back(vBaryLinear_);
@@ -844,6 +858,7 @@ private:
         m_.header.push_back((static_cast<uint32_t>(w.size() + 1) << 16) | Op::EntryPoint);
         m_.header.insert(m_.header.end(), w.begin(), w.end());
         if (!vertex_) Module::emit(m_.header, Op::ExecutionMode, {main, 7 /* OriginUpperLeft */});
+        if (vFragDepth_) Module::emit(m_.header, Op::ExecutionMode, {main, 12 /* DepthReplacing */});
         Module::emit(m_.code, Op::Function, {tVoid, main, 0, tFn});
         Module::emit(m_.code, Op::Label, {m_.id()});
     }
@@ -936,8 +951,13 @@ private:
     void pixelExportBody() {
         beginGraphics();
         declareLocals();
-        for (auto& c : colour_) c = local();
-        coloured_ = local();
+        for (unsigned t = 0; t < kRdnaMaxTargets; ++t) {
+            if ((p_.exportMask >> t) & 1) {
+                for (auto& c : colours_[t]) c = local();
+            }
+        }
+        exported_ = local();
+        depth_ = local();
         for (unsigned c = 0; c < 128; ++c) st(s_[c], u32(0));
         for (unsigned k = 0; k < kTextureSlots; ++k) {
             st(s_[8 * k], u32(k));
@@ -961,11 +981,44 @@ private:
         }
         if (p_.psInputs & (1U << 8)) st(v_[r++], asUint(op(Op::CompositeExtract, tFloat, {frag, 0})));
         if (p_.psInputs & (1U << 9)) st(v_[r++], asUint(op(Op::CompositeExtract, tFloat, {frag, 1})));
-        for (uint32_t var : {scc_, pc_, steps_, coloured_}) st(var, u32(0));
-        for (auto c : colour_) st(c, u32(0));
+        for (uint32_t var : {scc_, pc_, steps_, exported_}) st(var, u32(0));
+        for (unsigned t = 0; t < kRdnaMaxTargets; ++t) {
+            if ((p_.exportMask >> t) & 1) {
+                for (auto c : colours_[t]) st(c, u32(0));
+            }
+        }
+        st(depth_, asUint(op(Op::CompositeExtract, tFloat, {frag, 2})));  // no mrtz in this lane: its own depth
         dispatchLoop();
-        const uint32_t colour = packClamped({ld(colour_[0]), ld(colour_[1]), ld(colour_[2]), ld(colour_[3])});
-        endMain(colour, op(Op::Select, tUint, {isTrue(ld(coloured_)), u32(0), u32(1)}));  // no mrt0: the pixel stays
+        // Each exported target: packed like OUTF, then k / 255 per channel (the RGBA8 attachment gets k back);
+        // mrtz: NaN -> 0, clamped to [0, 1]. A lane that exported nothing is discarded (its pixel stays).
+        std::array<uint32_t, kRdnaMaxTargets> outs{};
+        for (unsigned t = 0; t < kRdnaMaxTargets; ++t) {
+            if (!((p_.exportMask >> t) & 1)) continue;
+            const uint32_t packed = packClamped({ld(colours_[t][0]), ld(colours_[t][1]), ld(colours_[t][2]), ld(colours_[t][3])});
+            std::array<uint32_t, 4> ch{};
+            for (uint32_t k = 0; k < 4; ++k) {
+                const uint32_t c = op(Op::BitwiseAnd, tUint, {op(Op::ShiftRightLogical, tUint, {packed, u32(8 * k)}), u32(255)});
+                ch[k] = farith(Op::FMul, op(Op::ConvertUToF, tFloat, {c}), f32(1.0F / 255.0F));
+            }
+            outs[t] = op(Op::CompositeConstruct, tV4Float, {ch[0], ch[1], ch[2], ch[3]});
+        }
+        uint32_t depth = 0;
+        if (vFragDepth_) depth = ext(81 /* NClamp */, tFloat, {asFloat(ld(depth_)), f32(0.0F), f32(1.0F)});
+        const uint32_t nothing = op(Op::IEqual, tBool, {ld(exported_), u32(0)});
+        const uint32_t kill = m_.id(), store = m_.id(), merge = m_.id();
+        Module::emit(m_.code, Op::SelectionMerge, {merge, 0});
+        Module::emit(m_.code, Op::BranchConditional, {nothing, kill, store});
+        Module::emit(m_.code, Op::Label, {kill});
+        Module::emit(m_.code, Op::Kill, {});
+        Module::emit(m_.code, Op::Label, {store});
+        for (unsigned t = 0; t < kRdnaMaxTargets; ++t) {
+            if (vOuts_[t]) Module::emit(m_.code, Op::Store, {vOuts_[t], outs[t]});
+        }
+        if (vFragDepth_) Module::emit(m_.code, Op::Store, {vFragDepth_, depth});
+        Module::emit(m_.code, Op::Branch, {merge});
+        Module::emit(m_.code, Op::Label, {merge});
+        Module::emit(m_.code, Op::Return, {});
+        Module::emit(m_.code, Op::FunctionEnd, {});
     }
 
     // exp: the enabled channels of this lane, if active (pos0 / param k of the current evaluation; mrt0).
@@ -975,9 +1028,11 @@ private:
         const std::array<uint32_t, 4>* target = nullptr;
         if (vertex_ && t == 12) target = &expPos_[copy_];
         if (vertex_ && t >= 32) target = &expParams_[copy_][t - 32U];
-        if (pixelExport_ && t == 0) {
-            target = &colour_;
-            st(coloured_, op(Op::Select, tUint, {on, u32(1), ld(coloured_)}));
+        if (pixelExport_ && t <= 8) st(exported_, op(Op::Select, tUint, {on, u32(1), ld(exported_)}));
+        if (pixelExport_ && t < kRdnaMaxTargets) target = &colours_[t];
+        if (pixelExport_ && t == 8) {  // mrtz: the depth, x channel (the decoder refuses the others)
+            st(depth_, op(Op::Select, tUint, {on, ld(v_[in.src[0].code - Vgpr0]), ld(depth_)}));
+            return;
         }
         if (!target) return;  // null
         for (unsigned k = 0; k < 4; ++k) {

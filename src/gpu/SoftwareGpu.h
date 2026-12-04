@@ -38,18 +38,38 @@ public:
 
     // Clipping counters of the RDNA 2 pipeline since the creation (v0.13).
     [[nodiscard]] ClipStats clipStats() const { return clip_; }
+    // Pixel shader invocations of the RDNA 2 pipeline since the creation (v0.14, for the throughput measures):
+    // the pixels covered that passed the early depth test.
+    [[nodiscard]] uint64_t rdnaFragments() const { return fragments_; }
 
     // A vertex of a clipped polygon: clip coordinates and weights of the triangle's three vertices.
     struct ClipVertex {
         std::array<float, 4> pos{};
         std::array<double, 3> weights{};
     };
-    // Clips a triangle against the near (z >= 0) and far (w - z >= 0) planes, in that order
-    // (Sutherland-Hodgman; distances and intersection parameters in double; an intersection is computed
-    // from the inside vertex to the outside one, so that two triangles sharing an edge get the same point;
-    // coordinates rounded to float, weights kept in double). Returns the polygon, empty when it is
-    // entirely outside a plane; `clipped` tells whether a vertex was outside. Exposed for the tests.
-    static std::vector<ClipVertex> clipNearFar(const std::array<ClipVertex, 3>& triangle, bool& clipped);
+    // Clipping of a triangle (v0.14, measured on llvmpipe): rejected when its three vertices are outside the
+    // same plane of the view volume (x > w, x < -w, y > w, y < -w, z < 0, z > w); otherwise clipped
+    // (Sutherland-Hodgman) against the planes it crosses among z >= 0, w - z >= 0 and, with `guardBand`, the
+    // guard band 2w - x >= 0, x + 2w >= 0, 2w - y >= 0, y + 2w >= 0 (without it, the planes of the view volume
+    // w - x, x + w, w - y, y + w), in that order (a triangle inside these planes is drawn whole, the
+    // rasterizer keeps the pixels of the surface). A vertex is inside a plane when its distance (in double) is
+    // >= 0; the point of an edge on a plane is computed from the edge's inside vertex I towards its outside
+    // vertex O: t = dI / (dI - dO), position = float(I + t (O - I)), weights (barycentric coordinates in the
+    // drawn triangle) = I + t (O - I) in double; so two triangles sharing an edge get the same point. Returns
+    // the polygon (empty: rejected, or fewer than 3 vertices left) and whether it was clipped. The draw uses the
+    // guard band when it has no depth surface and a single colour target (usesGuardBand), as llvmpipe does.
+    // Exposed for the tests.
+    enum class Clip { Inside, Clipped, Rejected };
+    static std::vector<ClipVertex> clipTriangle(const std::array<ClipVertex, 3>& triangle, Clip& outcome, bool guardBand = true);
+    // Guard band of a draw (docs/gpu-rdna.md section 12): on real hardware the driver chooses it
+    // (PA_CL_GB_*); the reference takes llvmpipe's choice (Mesa, check_linear_rasterizer: a guard band only
+    // without depth / stencil surface and with one colour buffer), so the primitive counts can be compared.
+    static bool usesGuardBand(const RdnaDraw& d);
+    // Facing of a (sub-)triangle from its framebuffer coordinates (float, before the rounding to 1/256 pixel),
+    // computed as llvmpipe does: det = ex fy - ey fx with e = v0 - v2, f = v1 - v2 (y down); counter-clockwise
+    // (Vulkan: area > 0) when det < 0. Front: counter-clockwise, or clockwise with frontClockwise; a
+    // zero-area triangle is a back face (measured on llvmpipe).
+    static bool frontFacing(const std::array<std::array<float, 2>, 3>& xy, bool frontClockwise);
     // Blending of DRAW_RDNA_3D on the bytes (source A = alpha): colour (S A + D (255 - A)) / 255, alpha
     // (A 255 + D (255 - A)) / 255, rounded to nearest (never a tie: 255 is odd).
     static uint32_t blendPixel(uint32_t source, uint32_t destination);
@@ -77,6 +97,7 @@ private:
     std::array<bool, kMaxPrograms> isRdna_{};
     unsigned rdnaLanes_ = 32;
     ClipStats clip_;
+    uint64_t fragments_ = 0;
     void drawRdna(const ProgramDraw& d, std::span<const Vertex> vertices);
 };
 

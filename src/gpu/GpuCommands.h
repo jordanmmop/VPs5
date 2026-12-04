@@ -66,7 +66,7 @@ namespace op {
 inline constexpr uint8_t Nop = 0x00, CreateSurface = 0x01, Clear = 0x02, Copy = 0x03, Upload = 0x04,
                          Download = 0x05, Draw = 0x06, LoadProgram = 0x07, DrawProgram = 0x08, Present = 0x09,
                          LoadRdna = 0x0A, LoadRdnaCs = 0x0B, DispatchRdna = 0x0C, LoadRdnaVs = 0x0D, LoadRdnaPs = 0x0E,
-                         DrawRdna = 0x0F, DrawRdna3d = 0x10;
+                         DrawRdna = 0x0F, DrawRdna3d = 0x10, DrawRdnaMrt = 0x11;
 }
 
 inline constexpr unsigned kMaxSurfaces = 16;              // ids 0..15
@@ -127,17 +127,37 @@ struct RdnaDraw {
     bool depthTest = false, depthWrite = false;
     uint8_t depthCompare = 0;                // VkCompareOp: never, <, ==, <=, >, !=, >=, always
     bool blend = false;
+    // v0.14: face culling (VkCullModeFlags, VkFrontFace) and colour targets 0..7 (kNoBuffer: none; DRAW_RDNA and
+    // DRAW_RDNA_3D bind `surface` as target 0 only).
+    bool cullFront = false, cullBack = false, frontClockwise = false;
+    std::array<uint32_t, 8> targets{kNoBuffer, kNoBuffer, kNoBuffer, kNoBuffer, kNoBuffer, kNoBuffer, kNoBuffer, kNoBuffer};
+    // Surface bound as colour target k: `targets` (DRAW_RDNA_MRT, `surface` = the first one), or `surface` as
+    // target 0 when no target is set (DRAW_RDNA, DRAW_RDNA_3D).
+    [[nodiscard]] uint32_t target(unsigned k) const {
+        bool any = false;
+        for (uint32_t t : targets) any = any || t != kNoBuffer;
+        return any ? targets[k] : (k == 0 ? surface : kNoBuffer);
+    }
+    [[nodiscard]] uint32_t targetMask() const {
+        uint32_t m = 0;
+        for (unsigned k = 0; k < targets.size(); ++k) m |= target(k) != kNoBuffer ? 1U << k : 0U;
+        return m;
+    }
 };
-// State bits of DRAW_RDNA_3D (v0.13).
+// State bits of DRAW_RDNA_3D (v0.13) and DRAW_RDNA_MRT (v0.14).
 inline constexpr uint32_t kDraw3dIndex32 = 1U << 0, kDraw3dDepthTest = 1U << 1, kDraw3dDepthWrite = 1U << 2,
-                          kDraw3dCompareShift = 4, kDraw3dCompareMask = 7U << 4, kDraw3dBlend = 1U << 8;
-inline constexpr uint32_t kDraw3dKnownBits = kDraw3dIndex32 | kDraw3dDepthTest | kDraw3dDepthWrite | kDraw3dCompareMask | kDraw3dBlend;
+                          kDraw3dCompareShift = 4, kDraw3dCompareMask = 7U << 4, kDraw3dBlend = 1U << 8,
+                          kDraw3dCullFront = 1U << 9, kDraw3dCullBack = 1U << 10, kDraw3dFrontClockwise = 1U << 11;
+inline constexpr uint32_t kDraw3dKnownBits = kDraw3dIndex32 | kDraw3dDepthTest | kDraw3dDepthWrite | kDraw3dCompareMask | kDraw3dBlend |
+                                             kDraw3dCullFront | kDraw3dCullBack | kDraw3dFrontClockwise;
 
-// Clipping counters of the RDNA 2 graphics pipeline (v0.13): triangles drawn, those entirely inside the
-// near and far planes, those clipped (and the triangles their polygons became), those entirely outside,
-// and those left out (vertex without position, non-finite coordinate, beyond the coordinate limits).
+// Clipping counters of the RDNA 2 graphics pipeline (v0.13, v0.14): triangles drawn, those drawn whole (inside
+// the guard band and the near and far planes), those clipped (and the triangles their polygons became), those
+// rejected (outside one plane of the view volume, or nothing left after clipping), those left out (vertex
+// without position, non-finite coordinate); and, among the triangles leaving the clipping (inside + produced),
+// those eliminated by face culling (v0.14).
 struct ClipStats {
-    uint64_t triangles = 0, inside = 0, clipped = 0, produced = 0, rejected = 0, dropped = 0;
+    uint64_t triangles = 0, inside = 0, clipped = 0, produced = 0, rejected = 0, dropped = 0, culled = 0;
 };
 
 inline constexpr uint32_t header(uint8_t opcode, uint32_t payloadWords) {

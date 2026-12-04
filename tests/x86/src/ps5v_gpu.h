@@ -9,7 +9,8 @@
 
 enum { PVG_NOP = 0, PVG_CREATE_SURFACE = 1, PVG_CLEAR = 2, PVG_COPY = 3, PVG_UPLOAD = 4, PVG_DOWNLOAD = 5, PVG_DRAW = 6,
        PVG_LOAD_PROGRAM = 7, PVG_DRAW_PROGRAM = 8, PVG_PRESENT = 9, PVG_LOAD_RDNA = 10, PVG_LOAD_RDNA_CS = 11,
-       PVG_DISPATCH_RDNA = 12, PVG_LOAD_RDNA_VS = 13, PVG_LOAD_RDNA_PS = 14, PVG_DRAW_RDNA = 15, PVG_DRAW_RDNA_3D = 16 };
+       PVG_DISPATCH_RDNA = 12, PVG_LOAD_RDNA_VS = 13, PVG_LOAD_RDNA_PS = 14, PVG_DRAW_RDNA = 15, PVG_DRAW_RDNA_3D = 16,
+       PVG_DRAW_RDNA_MRT = 17 };
 #define PVG_NO_BUFFER 0xFFFFFFFFu
 // Etat de DRAW_RDNA_3D (v0.13) : indices 32 bits, test et ecriture de profondeur, comparaison
 // (numerotation VkCompareOp, bits 6..4), melange avec l'alpha exporte.
@@ -18,6 +19,11 @@ enum { PVG_NOP = 0, PVG_CREATE_SURFACE = 1, PVG_CLEAR = 2, PVG_COPY = 3, PVG_UPL
 #define PVG_3D_DEPTH_WRITE 0x4u
 #define PVG_3D_COMPARE(op) ((u32)(op) << 4)
 #define PVG_3D_BLEND 0x100u
+// v0.14 (aussi DRAW_RDNA_MRT, 31 mots : cibles 0 a 7 puis les champs de DRAW_RDNA_3D) : elimination
+// des faces avant, arriere, face avant dans le sens horaire (VkCullModeFlags, VkFrontFace).
+#define PVG_3D_CULL_FRONT 0x200u
+#define PVG_3D_CULL_BACK 0x400u
+#define PVG_3D_FRONT_CLOCKWISE 0x800u
 enum { PVG_NEVER = 0, PVG_LESS = 1, PVG_EQUAL = 2, PVG_LESS_OR_EQUAL = 3, PVG_GREATER = 4, PVG_NOT_EQUAL = 5,
        PVG_GREATER_OR_EQUAL = 6, PVG_ALWAYS = 7 };
 #define PVG_NO_TEXTURE 0xFFFFFFFFu

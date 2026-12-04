@@ -11,9 +11,10 @@ set, written from docs/gpu-shaders.md, not from the C++ code). v0.10 adds
 rdna.c: PVS branches and loops, and the RDNA 2 shaders of tests/rdna computed
 from their LLVM IR source (float32 arithmetic emulated exactly). v0.11 adds
 compute.c (compute shaders) and v0.12 graphics.c (graphics pipeline: own
-rasterizer with 8 subpixel bits, barycentrics, v_interp_* with exact FMA). v0.13 adds scene3d (clipping
-against the near and far planes, indices, depth test and blending; the clipping counts on stderr).
-Usage: scripts/x86-test-outputs.py [vector|calls|gpu|shaders|rdna|compute|graphics|scene3d]  (all by default)
+rasterizer with 8 subpixel bits, barycentrics, v_interp_* with exact FMA). v0.13 adds scene3d (clipping,
+indices, depth test and blending; the clipping counts on stderr); v0.14 its clipping (rejection, guard band)
+and gbuffer (several targets, depth written by the shader, face culling).
+Usage: scripts/x86-test-outputs.py [vector|calls|gpu|shaders|rdna|compute|graphics|scene3d|gbuffer]  (all by default)
 """
 import sys
 
@@ -766,6 +767,43 @@ def compute():
     return out
 
 
+# --- clipping of the graphics pipeline (v0.14), shared by graphics and scene3d ---
+def clip_polygon(poly, guard):
+    """[(pos (4 float32), weights (3 doubles))] -> (polygon, clipped): [] when the three vertices are outside
+    one plane of the view volume, or fewer than 3 vertices remain. v0.14 (docs/gpu-rdna.md section 12):
+    Sutherland-Hodgman against z, w - z, then x and y against 2w (guard band: no depth surface, one target)
+    or w. Distances in double (Python floats), from the float32 coordinates."""
+    def dist(v, plane, g):
+        x, y, z, w = v[0]
+        gw = 2.0 * w if g else w
+        return (z, w - z, gw - x, x + gw, gw - y, y + gw)[plane]
+    for plane in range(6):
+        if all(dist(v, plane, False) < 0.0 for v in poly):
+            return [], False
+    clipped = False
+    for plane in range(6):
+        if all(dist(v, plane, guard) >= 0.0 for v in poly):
+            continue
+        clipped = True
+        out = []
+        for k in range(len(poly)):
+            cur, nx = poly[k], poly[(k + 1) % len(poly)]
+            dc, dn = dist(cur, plane, guard), dist(nx, plane, guard)
+            if dc >= 0.0:
+                out.append(cur)
+            if (dc >= 0.0) != (dn >= 0.0):
+                vin, vout = (cur, nx) if dc >= 0.0 else (nx, cur)
+                di, do = dist(vin, plane, guard), dist(vout, plane, guard)
+                t = di / (di - do)
+                pos = [f32(vin[0][c] + t * (vout[0][c] - vin[0][c])) for c in range(4)]
+                wts = [vin[1][c] + t * (vout[1][c] - vin[1][c]) for c in range(3)]
+                out.append((pos, wts))
+        if len(out) < 3:
+            return [], True
+        poly = out
+    return poly, clipped
+
+
 # --- graphics (v0.12): the RDNA 2 graphics pipeline, from docs/gpu-rdna.md and the LLVM IR sources ---
 def raster_weights(a, b, c, width, height, one):
     """Pixels covered by triangle a, b, c (coordinates in 1/one pixel, centre of pixel x at one * x + one / 2,
@@ -862,27 +900,34 @@ def graphics():
         outs = [vs(v, matrix) for v in vb]
         for t in range(0, 3 * T, 3):
             tri = outs[t:t + 3]
-            screen, ws = [], []
-            for pos, _ in tri:
-                x, y, z, w = pos
-                if not (w > 0.0 and 0.0 <= z <= w):
-                    break
-                fx = f32(f32(32.0 * f32(x / w)) + 32.0)
-                fy = f32(f32(24.0 * f32(y / w)) + 24.0)
-                sx, sy = round(fx * 256.0), round(fy * 256.0)  # round(): halves to even
-                if abs(sx) >= 2048 * 256 or abs(sy) >= 2048 * 256:
-                    break
-                screen.append((sx, sy))
-                ws.append(w)
-            if len(screen) < 3:
-                continue  # not drawn: no clipping
+            # v0.14: clipped like every draw (DRAW_RDNA: no depth surface, one target, so the guard band).
+            poly, _ = clip_polygon([(tri[k][0], [1.0 if c == k else 0.0 for c in range(3)]) for k in range(3)], True)
             params = [p for _, p in tri]
-            for x, y, la, lb, lc in raster_weights(screen[0], screen[1], screen[2], W, H, 256):
-                qa, qb, qc = la / ws[0], lb / ws[1], lc / ws[2]
-                total = qa + qb + qc
-                frag = {"i": f32(qb / total), "j": f32(qc / total), "li": f32(lb), "lj": f32(lc), "x": x, "y": y,
-                        "params": params}
-                px[y * W + x] = outf(ps(frag))
+            for f in range(1, len(poly) - 1):
+                sub = [poly[0], poly[f], poly[f + 1]]
+                screen, ws = [], []
+                for pos, _ in sub:
+                    x, y, z, w = pos
+                    if not (w > 0.0):
+                        break
+                    fx = f32(f32(32.0 * f32(x / w)) + 32.0)
+                    fy = f32(f32(24.0 * f32(y / w)) + 24.0)
+                    sx, sy = round(fx * 256.0), round(fy * 256.0)  # round(): halves to even
+                    if abs(sx) >= 8192 * 256 or abs(sy) >= 8192 * 256:
+                        break
+                    screen.append((sx, sy))
+                    ws.append(w)
+                if len(screen) < 3:
+                    continue
+                def compose(c, corner):  # weights of the sub-triangle -> of the drawn triangle
+                    return c[0] * sub[0][1][corner] + c[1] * sub[1][1][corner] + c[2] * sub[2][1][corner]
+                for x, y, la, lb, lc in raster_weights(screen[0], screen[1], screen[2], W, H, 256):
+                    qa, qb, qc = la / ws[0], lb / ws[1], lc / ws[2]
+                    total = qa + qb + qc
+                    beta = (qa / total, qb / total, qc / total)
+                    frag = {"i": f32(compose(beta, 1)), "j": f32(compose(beta, 2)), "li": f32(compose((la, lb, lc), 1)),
+                            "lj": f32(compose((la, lb, lc), 2)), "x": x, "y": y, "params": params}
+                    px[y * W + x] = outf(ps(frag))
         return fnv(b"".join(v.to_bytes(4, "little") for v in px))
 
     out = "chargement : 0\n"
@@ -908,14 +953,15 @@ def graphics():
     return out
 
 
-# --- scene3d (v0.13): clipping against the near and far planes, indices, depth, blending ---
+# --- scene3d (v0.13, clipping of v0.14): view volume, guard band, near and far planes; indices, depth, blending ---
 CLIP3D = {}
 
 
 def scene3d():
     """The x86-64 program scene3d (v0.13): gfx_vs_transform.ll and gfx_ps_colour.ll, the fixed functions of
-    docs/gpu-rdna.md section 11 (Sutherland-Hodgman clipping against z >= 0 then w - z >= 0, fan, depth z / w
-    interpolated without perspective, comparison, blending on the bytes). Fills CLIP3D with the counts."""
+    docs/gpu-rdna.md sections 11 and 12 (rejection, Sutherland-Hodgman clipping against z >= 0, w - z >= 0 and
+    the guard band or the view volume, fan, depth z / w interpolated without perspective, comparison, blending
+    on the bytes). Fills CLIP3D with the counts."""
     st = [0x3D5CE7E0B1A5]
     def nxt():
         st[0] = (st[0] * 6364136223846793005 + 1442695040888963407) & M64
@@ -985,32 +1031,6 @@ def scene3d():
     def passes(op, frag, stored):
         return [False, frag < stored, frag == stored, frag <= stored, frag > stored, frag != stored, frag >= stored, True][op]
 
-    def clip(poly):
-        """[(pos (4 float32), weights (3 doubles))] -> clipped polygon, or [] when fewer than 3 vertices remain."""
-        clipped = False
-        for plane in (0, 1):
-            dist = (lambda v: v[0][2]) if plane == 0 else (lambda v: v[0][3] - v[0][2])
-            if all(dist(v) >= 0.0 for v in poly):
-                continue
-            clipped = True
-            out = []
-            for k in range(len(poly)):
-                cur, nx = poly[k], poly[(k + 1) % len(poly)]
-                dc, dn = dist(cur), dist(nx)
-                if dc >= 0.0:
-                    out.append(cur)
-                if (dc >= 0.0) != (dn >= 0.0):
-                    vin, vout = (cur, nx) if dc >= 0.0 else (nx, cur)
-                    di, do = dist(vin), dist(vout)
-                    t = di / (di - do)
-                    pos = [f32(vin[0][c] + t * (vout[0][c] - vin[0][c])) for c in range(4)]
-                    wts = [vin[1][c] + t * (vout[1][c] - vin[1][c]) for c in range(3)]
-                    out.append((pos, wts))
-            if len(out) < 3:
-                return [], True
-            poly = out
-        return poly, clipped
-
     counts = {"triangles": 0, "inside": 0, "clipped": 0, "produced": 0, "rejected": 0, "dropped": 0}
     def draw(colour, depth, ids, m, test, write, op, use_blend):
         outs = {}
@@ -1022,7 +1042,7 @@ def scene3d():
                     outs[ids[t + k]] = vs_transform(pool[ids[t + k]], m)
                 tri.append(outs[ids[t + k]])
             poly = [(tri[k][0], [1.0 if c == k else 0.0 for c in range(3)]) for k in range(3)]
-            poly, clipped = clip(poly)
+            poly, clipped = clip_polygon(poly, not test)  # depth surface bound iff the test is on
             if not poly:
                 counts["rejected"] += 1
                 continue
@@ -1040,7 +1060,7 @@ def scene3d():
                     fx = f32(f32(32.0 * f32(x / w)) + 32.0)
                     fy = f32(f32(24.0 * f32(y / w)) + 24.0)
                     sx, sy = round(fx * 256.0), round(fy * 256.0)  # round(): halves to even
-                    if not (w > 0.0) or abs(sx) >= 2048 * 256 or abs(sy) >= 2048 * 256:
+                    if not (w > 0.0) or abs(sx) >= 8192 * 256 or abs(sy) >= 8192 * 256:
                         break
                     screen.append((sx, sy))
                     ws.append(w)
@@ -1092,12 +1112,178 @@ def scene3d():
     return out
 
 
+# --- gbuffer (v0.14): several targets, depth written by the shader, face culling, guard band ---
+CLIPMRT = {}
+
+
+def gbuffer():
+    """The x86-64 program gbuffer (v0.14): parallelepipeds with integer half-edges drawn with DRAW_RDNA_MRT, from the
+    LLVM IR sources (gfx_vs_transform, gfx_ps_gbuffer, gfx_ps_mrt8, gfx_ps_colour) and docs/gpu-rdna.md section 12:
+    rejection and clipping (guard band without depth surface and with one target), facing from the float pixel
+    coordinates (det = ex fy - ey fx, counter-clockwise when det < 0, zero area: back), culling, every bound target
+    given its export, the depth test after the shader when it exports mrtz. Fills CLIPMRT with the counts."""
+    st = [0x6B0FFE12C0BE]
+    def nxt():
+        st[0] = (st[0] * 6364136223846793005 + 1442695040888963407) & M64
+        return st[0] >> 33
+    W, H, BOXES = 64, 48, 12
+
+    def fl(x):  # float mode 0x00: f32 denormals flushed
+        return flush(f32(x))
+    def fma(a, b, c):
+        return flush(f32_round(Fraction(a) * Fraction(b) + Fraction(c)))
+    def milli(v):
+        return f32(float(v) / 1000.0)
+    def cdiv(a, b):  # C division of integers (toward zero)
+        q = abs(a) // abs(b)
+        return q if (a >= 0) == (b >= 0) else -q
+
+    pool = []
+    for c in range(BOXES):
+        big = c % 4 == 0
+        h = 1500 + nxt() % 1501 if big else 300 + nxt() % 701
+        cx, cy = nxt() % 8001 - 4000, nxt() % 6001 - 3000
+        cz = 600 + nxt() % 1801 if big else 1200 + nxt() % 8001
+        e = [[h if a == k else nxt() % (2 * cdiv(h, 3) + 1) - cdiv(h, 3) for k in range(3)] for a in range(3)]
+        alpha = 0.5 if c % 3 == 1 else 1.0  # the same at the 8 corners (gfx_ps_gbuffer: NaN depth below 0.75)
+        for i in range(8):
+            sx, sy, sz = (1 if i & 1 else -1), (1 if i & 2 else -1), (1 if i & 4 else -1)
+            v = [milli(cx + sx * e[0][0] + sy * e[1][0] + sz * e[2][0]), milli(cy + sx * e[0][1] + sy * e[1][1] + sz * e[2][1]),
+                 milli(cz + sx * e[0][2] + sy * e[1][2] + sz * e[2][2]), 1.0]
+            v += [f32(float(nxt() % 256) / 255.0) for _ in range(3)] + [alpha]
+            v += [float(nxt() % 1024) / 1024.0, float(nxt() % 1024) / 1024.0, 0.0, 0.0]
+            pool.append(v)
+    faces = [(0, 4, 6, 2), (1, 3, 7, 5), (0, 1, 5, 4), (2, 6, 7, 3), (0, 2, 3, 1), (4, 5, 7, 6)]
+    ids = [8 * c + q[k] for c in range(BOXES) for q in faces for k in (0, 1, 2, 0, 2, 3)]
+    a, cc = f32(8.0 / 7.0), f32(-8.0 / 7.0)
+    m = [0.0] * 16
+    m[0], m[5], m[10], m[11], m[14] = f32(1.2), f32(1.6), a, cc, 1.0
+
+    def vs_transform(v):  # gfx_vs_transform.ll: pos0 = m x position (rows, fmul then fadd in order)
+        pos = []
+        for r in range(4):
+            acc = fl(fl(m[4 * r] * v[0]) + fl(m[4 * r + 1] * v[1]))
+            acc = fl(acc + fl(m[4 * r + 2] * v[2]))
+            pos.append(fl(acc + m[4 * r + 3]))
+        return pos, [v[4:8], [v[8], v[9], 0.0, 1.0]]
+    outs = [vs_transform(v) for v in pool]
+    def interp(params, attr, chan, i, j):  # v_interp_p1 then v_interp_p2 (fused, P10 = p1 - p0)
+        p0, p1, p2 = (params[k][attr][chan] for k in range(3))
+        return fma(fl(p2 - p0), j, fma(fl(p1 - p0), i, p0))
+
+    def ps_exports(name, params, i, j):
+        """{target: packed colour}, depth or None (the LLVM IR sources)."""
+        col = [interp(params, 0, ch, i, j) for ch in range(4)]
+        if name == "gbuffer":
+            u, v = interp(params, 1, 0, i, j), interp(params, 1, 1, i, j)
+            inv = [fl(1.0 - x) for x in col[:3]]
+            z = float("nan") if col[3] < 0.75 else fl(fl(u * 1.5) - 0.25)  # mrtz: 1.5 u - 0.25, NaN where alpha < 0.75
+            return {0: outf(col), 1: outf([u, v, 0.0, 1.0]), 2: outf(inv + [col[3]])}, z
+        if name == "mrt8":
+            neg = [fl(1.0 - x) for x in col]
+            out = {}
+            for k in range(8):
+                src, r = (col if k < 4 else neg), k % 4
+                out[k] = outf([src[(r + q) % 4] for q in range(4)])
+            return out, None
+        return {0: outf(col)}, None  # gfx_ps_colour
+
+    counts = {"triangles": 0, "inside": 0, "clipped": 0, "produced": 0, "rejected": 0, "dropped": 0, "culled": 0}
+    def draw(targets, depth, ps, test, write, op, cull_front, cull_back, clockwise):
+        """targets: {k: list of packed colours}; depth: list of floats or None."""
+        guard = depth is None and len(targets) == 1
+        for t in range(0, len(ids), 3):
+            counts["triangles"] += 1
+            tri = [outs[ids[t + k]] for k in range(3)]
+            poly, clipped = clip_polygon([(tri[k][0], [1.0 if c == k else 0.0 for c in range(3)]) for k in range(3)], guard)
+            if not poly:
+                counts["rejected"] += 1
+                continue
+            if clipped:
+                counts["clipped"] += 1
+                counts["produced"] += len(poly) - 2
+            else:
+                counts["inside"] += 1
+            params = [p for _, p in tri]
+            for f in range(1, len(poly) - 1):
+                sub = [poly[0], poly[f], poly[f + 1]]
+                screen, ws, zn, fxy = [], [], [], []
+                for pos, _ in sub:
+                    x, y, z, w = pos
+                    fx = f32(f32(32.0 * f32(x / w)) + 32.0)
+                    fy = f32(f32(24.0 * f32(y / w)) + 24.0)
+                    sx, sy = round(fx * 256.0), round(fy * 256.0)  # round(): halves to even
+                    if not (w > 0.0) or abs(sx) >= 8192 * 256 or abs(sy) >= 8192 * 256:
+                        break
+                    screen.append((sx, sy))
+                    ws.append(w)
+                    zn.append(f32(z / w))
+                    fxy.append((fx, fy))
+                if len(screen) < 3:
+                    counts["dropped"] += 1
+                    continue
+                if cull_front or cull_back:  # facing in float32 (fixed function: denormals kept)
+                    ex, ey = f32(fxy[0][0] - fxy[2][0]), f32(fxy[0][1] - fxy[2][1])
+                    gx, gy = f32(fxy[1][0] - fxy[2][0]), f32(fxy[1][1] - fxy[2][1])
+                    det = f32(f32(ex * gy) - f32(ey * gx))
+                    front = det > 0.0 if clockwise else det < 0.0
+                    if (cull_front if front else cull_back):
+                        counts["culled"] += 1
+                        continue
+                def compose(cf, corner):
+                    return cf[0] * sub[0][1][corner] + cf[1] * sub[1][1][corner] + cf[2] * sub[2][1][corner]
+                for x, y, la, lb, lc in raster_weights(screen[0], screen[1], screen[2], W, H, 256):
+                    zf = min(max(f32(la * zn[0] + lb * zn[1] + lc * zn[2]), 0.0), 1.0)
+                    at = y * W + x
+                    late = ps == "gbuffer"
+                    if test and not late and not passes(op, zf, depth[at]):
+                        continue
+                    qa, qb, qc = la / ws[0], lb / ws[1], lc / ws[2]
+                    total = qa + qb + qc
+                    beta = (qa / total, qb / total, qc / total)
+                    exports, zs = ps_exports(ps, params, f32(compose(beta, 1)), f32(compose(beta, 2)))
+                    if zs is not None:
+                        zf = 0.0 if zs != zs else min(max(zs, 0.0), 1.0)
+                    if test and late and not passes(op, zf, depth[at]):
+                        continue
+                    for k, surface in targets.items():
+                        surface[at] = exports.get(k, 0)
+                    if test and write:
+                        depth[at] = zf
+    def passes(op, frag, stored):
+        return [False, frag < stored, frag == stored, frag <= stored, frag > stored, frag != stored, frag >= stored, True][op]
+
+    def scene(label, bound, ps, use_depth, cull_front=False, cull_back=False, clockwise=False):
+        targets = {k: [0xFF302010] * (W * H) for k in bound}
+        depth = [1.0] * (W * H) if use_depth else None
+        draw(targets, depth, ps, use_depth, use_depth, 1, cull_front, cull_back, clockwise)
+        data = b"".join(b"".join(v.to_bytes(4, "little") for v in targets[k]) for k in sorted(targets))
+        if depth is not None:
+            data += b"".join(struct.pack("<f", v) for v in depth)
+        return f"{label} : {fnv(data)}\n"
+
+    out = "chargement : 0\n"
+    out += scene("G-buffer (3 cibles et mrtz, faces arriere eliminees)", (0, 1, 2), "gbuffer", True, cull_back=True)
+    out += scene("8 cibles (profondeur, faces arriere eliminees)", range(8), "mrt8", True, cull_back=True)
+    out += scene("une cible sans profondeur, faces arriere eliminees", (0,), "colour", False, cull_back=True)
+    out += scene("une cible sans profondeur, faces avant horaires eliminees", (0,), "colour", False, cull_front=True, clockwise=True)
+    out += scene("G-buffer sans mrt2 ni elimination", (0, 1), "gbuffer", True)
+    out += ("cible non exportee : -22\nmeme surface pour deux cibles : -22\ncibles de tailles differentes : -22\n"
+            "aucune cible : -22\netat inconnu : -22\n")
+    CLIPMRT.update(counts)
+    return out
+
+
 if __name__ == "__main__":
-    which = sys.argv[1:] or ["vector", "calls", "gpu", "shaders", "rdna", "compute", "graphics", "scene3d"]
+    which = sys.argv[1:] or ["vector", "calls", "gpu", "shaders", "rdna", "compute", "graphics", "scene3d", "gbuffer"]
     for name in which:
         sys.stdout.write({"vector": vector, "calls": calls, "gpu": gpu, "shaders": shaders, "rdna": rdna,
-                          "compute": compute, "graphics": graphics, "scene3d": scene3d}[name]())
+                          "compute": compute, "graphics": graphics, "scene3d": scene3d, "gbuffer": gbuffer}[name]())
         if name == "scene3d":  # clipping counts of the reference renderer, for the test of the program
             c = CLIP3D
             sys.stderr.write(f"decoupage : {c['triangles']} triangles, {c['inside']} entiers, {c['clipped']} decoupes "
                              f"en {c['produced']}, {c['rejected']} rejetes, {c['dropped']} ecartes\n")
+        if name == "gbuffer":
+            c = CLIPMRT
+            sys.stderr.write(f"decoupage : {c['triangles']} triangles, {c['inside']} entiers, {c['clipped']} decoupes "
+                             f"en {c['produced']}, {c['rejected']} rejetes, {c['dropped']} ecartes, {c['culled']} elimines\n")

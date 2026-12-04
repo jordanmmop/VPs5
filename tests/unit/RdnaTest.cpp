@@ -72,10 +72,10 @@ TEST(RdnaDecoderTest, ProjectShadersAreIdenticalToLlvmObjdump) {
     std::size_t compared = 0;
     for (const char* name : {"pattern", "branches", "mandelbrot_int", "mandelbrot_float", "gcd", "blur", "shading", "cs_reduce",
                              "cs_scan", "cs_transpose", "cs_histogram", "cs_wave", "cs_heat", "gfx_vs_basic", "gfx_vs_transform",
-                             "gfx_ps_colour", "gfx_ps_texture", "gfx_ps_bits", "gfx_ps_checker"}) {
+                             "gfx_ps_colour", "gfx_ps_texture", "gfx_ps_bits", "gfx_ps_checker", "gfx_ps_gbuffer", "gfx_ps_mrt8"}) {
         compareWithObjdump(name, compared);
     }
-    std::cout << std::format("[ rdna ] 19 shaders compiles par LLVM (7 de pixels, 6 de calcul, 6 du pipeline graphique) : {} "
+    std::cout << std::format("[ rdna ] 21 shaders compiles par LLVM (7 de pixels, 6 de calcul, 8 du pipeline graphique) : {} "
                              "instructions identiques a llvm-objdump\n", compared);
 }
 

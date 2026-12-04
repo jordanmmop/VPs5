@@ -1,6 +1,7 @@
 #include "gpu/SoftwareGpu.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <format>
@@ -28,6 +29,7 @@ std::string_view opcodeName(uint8_t opcode) {
         case op::LoadRdnaPs: return "LOAD_RDNA_PS";
         case op::DrawRdna: return "DRAW_RDNA";
         case op::DrawRdna3d: return "DRAW_RDNA_3D";
+        case op::DrawRdnaMrt: return "DRAW_RDNA_MRT";
         default: return "?";
     }
 }
@@ -217,19 +219,33 @@ void SoftwareGpu::dispatchRdna(const RdnaDispatch& d) {
     }
 }
 
-// Clipping against the near (z = 0) and far (z = w) planes (v0.13), Sutherland-Hodgman: a vertex is inside a
-// plane when its distance (z, then w - z, in double) is >= 0; the point of an edge on the plane is computed
-// from the edge's inside vertex I towards its outside vertex O: t = dI / (dI - dO), position = float(I + t (O - I))
-// and weights (barycentric coordinates in the drawn triangle) = I + t (O - I), in double. Computed from the
-// inside vertex, the point of an edge shared by two triangles is the same in both. Fewer than 3 vertices
-// left: the triangle is rejected.
-std::vector<SoftwareGpu::ClipVertex> SoftwareGpu::clipNearFar(const std::array<ClipVertex, 3>& triangle, bool& clipped) {
-    auto distance = [](const ClipVertex& v, int plane) {
-        return plane == 0 ? static_cast<double>(v.pos[2]) : static_cast<double>(v.pos[3]) - static_cast<double>(v.pos[2]);
-    };
+namespace {
+// Distance of a clip-space point to a clipping plane (0 z, 1 w - z, 2..5 the guard band 2w -+ x, 2w -+ y) and
+// to a plane of the view volume (same order, x and y against w), in double.
+double clipDistance(const std::array<float, 4>& p, int plane, bool guardBand) {
+    const double x = p[0], y = p[1], z = p[2], w = p[3];
+    const double g = guardBand ? 2.0 * w : w;
+    switch (plane) {
+        case 0: return z;
+        case 1: return w - z;
+        case 2: return g - x;
+        case 3: return x + g;
+        case 4: return g - y;
+        default: return y + g;
+    }
+}
+}  // namespace
+
+std::vector<SoftwareGpu::ClipVertex> SoftwareGpu::clipTriangle(const std::array<ClipVertex, 3>& triangle, Clip& outcome, bool guardBand) {
+    outcome = Clip::Rejected;
+    for (int plane = 0; plane < 6; ++plane) {
+        bool allOut = true;
+        for (const ClipVertex& v : triangle) allOut = allOut && clipDistance(v.pos, plane, false) < 0.0;
+        if (allOut) return {};
+    }
     // Point of the edge inside -> outside where the distance is 0.
     auto intersect = [&](const ClipVertex& in, const ClipVertex& out, int plane) {
-        const double di = distance(in, plane), dout = distance(out, plane);
+        const double di = clipDistance(in.pos, plane, guardBand), dout = clipDistance(out.pos, plane, guardBand);
         const double t = di / (di - dout);
         ClipVertex v;
         for (unsigned c = 0; c < 4; ++c) {
@@ -246,24 +262,35 @@ std::vector<SoftwareGpu::ClipVertex> SoftwareGpu::clipNearFar(const std::array<C
         return v;
     };
     std::vector<ClipVertex> poly(triangle.begin(), triangle.end());
-    clipped = false;
-    for (int plane = 0; plane < 2; ++plane) {
-        bool anyOut = false;
-        for (const ClipVertex& v : poly) anyOut = anyOut || !(distance(v, plane) >= 0.0);
-        if (!anyOut) continue;
+    bool clipped = false;
+    for (int plane = 0; plane < 6; ++plane) {
+        auto inside = [&](const ClipVertex& v) { return clipDistance(v.pos, plane, guardBand) >= 0.0; };
+        if (std::all_of(poly.begin(), poly.end(), inside)) continue;
         clipped = true;
         std::vector<ClipVertex> out;
         for (std::size_t i = 0; i < poly.size(); ++i) {
             const ClipVertex& a = poly[i];
             const ClipVertex& b = poly[(i + 1) % poly.size()];
-            const bool aIn = distance(a, plane) >= 0.0, bIn = distance(b, plane) >= 0.0;
+            const bool aIn = inside(a), bIn = inside(b);
             if (aIn) out.push_back(a);
             if (aIn != bIn) out.push_back(aIn ? intersect(a, b, plane) : intersect(b, a, plane));
         }
         if (out.size() < 3) return {};
         poly = std::move(out);
     }
+    outcome = clipped ? Clip::Clipped : Clip::Inside;
     return poly;
+}
+
+bool SoftwareGpu::usesGuardBand(const RdnaDraw& d) { return d.depth == kNoBuffer && std::popcount(d.targetMask()) == 1; }
+
+bool SoftwareGpu::frontFacing(const std::array<std::array<float, 2>, 3>& xy, bool frontClockwise) {
+    const float ex = xy[0][0] - xy[2][0], ey = xy[0][1] - xy[2][1];
+    const float fx = xy[1][0] - xy[2][0], fy = xy[1][1] - xy[2][1];
+    const float a = ex * fy;
+    const float b = ey * fx;
+    const float det = a - b;
+    return frontClockwise ? det > 0.0F : det < 0.0F;
 }
 
 uint32_t SoftwareGpu::blendPixel(uint32_t source, uint32_t destination) {
@@ -291,20 +318,32 @@ bool SoftwareGpu::depthPasses(uint8_t compare, float fragment, float stored) {
     }
 }
 
-// Graphics pipeline (v0.12, v0.13). Vertex shader by waves on the vertex ids (indices or positions); each
-// triangle clipped against the near and far planes, its polygon drawn as a fan (0, k, k + 1); clip coordinates
-// -> pixels (viewport 0, 0, width, height, as Vulkan: (width / 2) * x / w + width / 2, y down) -> 1/256 pixel (to
-// nearest, even); a sub-triangle with a non-finite coordinate or beyond the fixed-point range is left out
-// (x and y are not clipped); rasterization with the top-left rule; barycentric coordinates at the pixel centre
-// from the exact edge functions, perspective-correct with the w of the vertices (doubles), composed with the
-// clipping weights, then float; depth = z / w (float per vertex) interpolated without perspective, float,
-// clamped to [0, 1], tested before the pixel shader; pixel shader by waves of the pixels of each sub-triangle;
-// mrt0 converted like OUTF, blended on the bytes if asked; depth written for the pixels exporting mrt0.
+// Graphics pipeline (v0.12 to v0.14). Vertex shader by waves on the vertex ids (indices or positions); each
+// triangle rejected or clipped (clipTriangle: view volume, near and far planes, guard band when usesGuardBand),
+// its polygon drawn as a fan (0, k, k + 1); clip coordinates -> pixels (viewport 0, 0, width, height, as Vulkan: (width / 2) * x / w +
+// width / 2, y down); facing from these float coordinates (frontFacing), culled sub-triangles counted and left
+// out; then 1/256 pixel (to nearest, even); a sub-triangle with a non-finite coordinate or beyond +-8192 pixels
+// is left out (cannot happen after the guard band, kept as a safeguard); rasterization with the top-left rule;
+// barycentric coordinates at the pixel centre from the exact edge functions, perspective-correct with the w of
+// the vertices (doubles), composed with the clipping weights, then float; depth = z / w (float per vertex)
+// interpolated without perspective, float, clamped to [0, 1], tested before the pixel shader, or after it when
+// the shader exports mrtz (v0.14: its x, NaN -> 0, clamped to [0, 1]; lanes without mrtz keep the interpolated
+// depth); pixel shader by waves of the pixels of each sub-triangle; a lane that exported nothing is discarded;
+// each bound target k gets mrtk converted like OUTF (0 when the lane did not export it), blended on the bytes if
+// asked; depth written for the pixels kept.
 void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
     const RdnaProgram& vs = rdna_[d.vertexProgram];
     const RdnaProgram& ps = rdna_[d.pixelProgram];
-    Surface& s = surfaces_[d.surface];
+    std::array<Surface*, kRdnaMaxTargets> targets{};
+    const Surface* size = nullptr;
+    for (unsigned k = 0; k < kRdnaMaxTargets; ++k) {
+        const uint32_t id = d.target(k);
+        if (id == kNoBuffer) continue;
+        targets[k] = &surfaces_[id];
+        if (!size) size = targets[k];
+    }
     Surface* depth = d.depth != kNoBuffer ? &surfaces_[d.depth] : nullptr;
+    if (!size) size = depth;
     std::array<RdnaBuffer, kRdnaBufferSlots> buffers{};
     for (unsigned k = 0; k < kRdnaBufferSlots; ++k) {
         if (d.buffers[k] != kNoBuffer) buffers[k].bytes = std::span<uint8_t>(surfaces_[d.buffers[k]].pixels);
@@ -338,7 +377,10 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
         std::memcpy(&v, t.pixels.data() + (std::size_t{y} * t.width + x) * 4, 4);
         return v;
     };
-    const float halfW = 0.5F * static_cast<float>(s.width), halfH = 0.5F * static_cast<float>(s.height);
+    const uint32_t width = size->width, height = size->height;
+    const float halfW = 0.5F * static_cast<float>(width), halfH = 0.5F * static_cast<float>(height);
+    const bool lateDepth = ps.exportsDepth;  // the depth test needs the shader's depth
+    const bool guardBand = usesGuardBand(d);
     std::vector<RdnaFragment> fragments;
     std::vector<float> fragmentDepth;
     std::vector<RdnaExports> out;
@@ -357,13 +399,13 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
             ++clip_.dropped;
             continue;
         }
-        bool clipped = false;
-        const std::vector<ClipVertex> poly = clipNearFar(corners, clipped);
-        if (poly.empty()) {
+        Clip outcome = Clip::Rejected;
+        const std::vector<ClipVertex> poly = clipTriangle(corners, outcome, guardBand);
+        if (outcome == Clip::Rejected) {
             ++clip_.rejected;
             continue;
         }
-        if (clipped) {
+        if (outcome == Clip::Clipped) {
             ++clip_.clipped;
             clip_.produced += poly.size() - 2;
         } else {
@@ -372,16 +414,17 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
         // Fan of the polygon (the triangle itself when nothing was clipped).
         for (std::size_t f = 1; f + 1 < poly.size(); ++f) {
             const std::array<const ClipVertex*, 3> sub = {&poly[0], &poly[f], &poly[f + 1]};
+            std::array<std::array<float, 2>, 3> xy{};
             std::array<Vertex, 3> screen{};
             std::array<double, 3> w{};
             std::array<double, 3> zn{};
             bool visible = true;
             for (unsigned k = 0; k < 3 && visible; ++k) {
                 const std::array<float, 4>& p = sub[k]->pos;
-                const float fx = halfW * (p[0] / p[3]) + halfW, fy = halfH * (p[1] / p[3]) + halfH;
-                visible = p[3] > 0.0F && std::isfinite(fx) && std::isfinite(fy);
-                const float sx = std::nearbyint(fx * 256.0F), sy = std::nearbyint(fy * 256.0F);
-                const float limit = static_cast<float>(kCoordinateLimit) * 16.0F;  // [-2048, 2048) pixels
+                xy[k] = {halfW * (p[0] / p[3]) + halfW, halfH * (p[1] / p[3]) + halfH};
+                visible = p[3] > 0.0F && std::isfinite(xy[k][0]) && std::isfinite(xy[k][1]);
+                const float sx = std::nearbyint(xy[k][0] * 256.0F), sy = std::nearbyint(xy[k][1] * 256.0F);
+                const float limit = 8192.0F * 256.0F;  // +-8192 pixels (the guard band keeps them in [-1024, 3072])
                 visible = visible && std::fabs(sx) < limit && std::fabs(sy) < limit;
                 if (!visible) break;
                 screen[k] = {static_cast<int32_t>(sx), static_cast<int32_t>(sy), 0};
@@ -392,9 +435,16 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
                 ++clip_.dropped;
                 continue;
             }
+            if (d.cullFront || d.cullBack) {
+                const bool front = frontFacing(xy, d.frontClockwise);
+                if (front ? d.cullFront : d.cullBack) {
+                    ++clip_.culled;
+                    continue;
+                }
+            }
             fragments.clear();
             fragmentDepth.clear();
-            rasterize(screen[0], screen[1], screen[2], s.width, s.height,
+            rasterize(screen[0], screen[1], screen[2], width, height,
                       [&](uint32_t x, uint32_t y, int64_t wa, int64_t wb, int64_t wc, int64_t area) {
                           const double a = static_cast<double>(area);
                           const std::array<double, 3> l = {static_cast<double>(wa) / a, static_cast<double>(wb) / a,
@@ -402,7 +452,7 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
                           // Depth: z / w interpolated without perspective, clamped to [0, 1].
                           float z = static_cast<float>(l[0] * zn[0] + l[1] * zn[1] + l[2] * zn[2]);
                           z = std::clamp(z, 0.0F, 1.0F);
-                          if (depth && d.depthTest) {
+                          if (depth && d.depthTest && !lateDepth) {
                               float stored = 0;
                               std::memcpy(&stored, depth->pixels.data() + (std::size_t{y} * depth->width + x) * 4, 4);
                               if (!depthPasses(d.depthCompare, z, stored)) return;
@@ -426,7 +476,8 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
                           fragmentDepth.push_back(z);
                       },
                       8);
-            out.resize(fragments.size());
+            fragments_ += fragments.size();
+            out.assign(fragments.size(), RdnaExports{});
             for (std::size_t p = 0; p < fragments.size(); p += rdnaLanes_) {
                 const std::size_t n = std::min<std::size_t>(rdnaLanes_, fragments.size() - p);
                 const std::string why = runRdnaPixelWave(ps, std::span(fragments).subspan(p, n), textures, d.constants,
@@ -434,23 +485,36 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
                 if (!why.empty()) throw std::runtime_error(std::format("shader de pixels RDNA 2 {} : {}", d.pixelProgram, why));
             }
             for (std::size_t p = 0; p < fragments.size(); ++p) {
-                if (!out[p].coloured) continue;  // no mrt0 export: the pixel stays (and its depth)
-                uint32_t c = 0;
-                for (unsigned k = 0; k < 4; ++k) {
-                    float v = 0;
-                    std::memcpy(&v, &out[p].colour[k], 4);
-                    if (std::isnan(v) || v < 0.0F) v = 0.0F;
-                    if (v > 1.0F) v = 1.0F;
-                    c |= static_cast<uint32_t>(std::nearbyint(v * 255.0F)) << (8 * k);
+                if (!out[p].exported()) continue;  // nothing exported: the pixel stays (and its depth)
+                const std::size_t at = (std::size_t{fragments[p].y} * width + fragments[p].x) * 4;
+                float z = fragmentDepth[p];
+                if (out[p].depthExported) {
+                    std::memcpy(&z, &out[p].depth, 4);
+                    z = std::isnan(z) ? 0.0F : std::clamp(z, 0.0F, 1.0F);
                 }
-                const std::size_t at = (std::size_t{fragments[p].y} * s.width + fragments[p].x) * 4;
-                if (d.blend) {
-                    uint32_t dst = 0;
-                    std::memcpy(&dst, s.pixels.data() + at, 4);
-                    c = blendPixel(c, dst);
+                if (depth && d.depthTest && lateDepth) {
+                    float stored = 0;
+                    std::memcpy(&stored, depth->pixels.data() + at, 4);
+                    if (!depthPasses(d.depthCompare, z, stored)) continue;
                 }
-                std::memcpy(s.pixels.data() + at, &c, 4);
-                if (depth && d.depthTest && d.depthWrite) std::memcpy(depth->pixels.data() + at, &fragmentDepth[p], 4);
+                for (unsigned k = 0; k < kRdnaMaxTargets; ++k) {
+                    if (!targets[k]) continue;
+                    uint32_t c = 0;
+                    for (unsigned ch = 0; ch < 4; ++ch) {
+                        float v = 0;
+                        std::memcpy(&v, &out[p].colours[k][ch], 4);
+                        if (std::isnan(v) || v < 0.0F) v = 0.0F;
+                        if (v > 1.0F) v = 1.0F;
+                        c |= static_cast<uint32_t>(std::nearbyint(v * 255.0F)) << (8 * ch);
+                    }
+                    if (d.blend) {
+                        uint32_t dst = 0;
+                        std::memcpy(&dst, targets[k]->pixels.data() + at, 4);
+                        c = blendPixel(c, dst);
+                    }
+                    std::memcpy(targets[k]->pixels.data() + at, &c, 4);
+                }
+                if (depth && d.depthTest && d.depthWrite) std::memcpy(depth->pixels.data() + at, &z, 4);
             }
         }
     }

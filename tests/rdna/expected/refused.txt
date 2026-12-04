@@ -15,15 +15,16 @@
 000064  s_load_dword s1, s[2:3], null
 00006c  exp mrt0 v0, v0, v1, v1 compr
 000074  exp pos1 v0, v1, v2, v3
-00007c  exp mrtz v0, off, off, off
-000084  exp mrt1 v0, v1, v2, v3
-00008c  v_interp_p1_f32_e64 v2, v0, attr1.x
-000094  v_interp_p1ll_f16 v1, v0, attr0.x
-00009c  image_sample v[0:3], v[4:5], s[8:15], s[16:19] dmask:0xf dim:SQ_RSRC_IMG_2D
-0000a4  image_load v[4:8], v[8:9], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm tfe
-0000ac  image_load v[4:7], v[8:10], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D_ARRAY unorm
-0000b4  v_add_f16_e32 v1, v2, v3
-0000b8  v_pk_add_f16 v1, v2, v3
-0000c0  v_cndmask_b32_e64 v8, v1, v2, exec_lo/*Invalid register, operand has 'SReg_1_XEXEC' register class*/
-0000c8  v_add_f32_sdwa v1, v2, v3 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_1 src1_sel:DWORD
-0000d0  v_mad_u32_u16 v1, v2, v3, v4 op_sel:[1,0,0,0]
+00007c  exp mrtz v0, v1, off, off
+000084  exp mrtz off, off, off, v3
+00008c  exp prim v0, off, off, off
+000094  v_interp_p1_f32_e64 v2, v0, attr1.x
+00009c  v_interp_p1ll_f16 v1, v0, attr0.x
+0000a4  image_sample v[0:3], v[4:5], s[8:15], s[16:19] dmask:0xf dim:SQ_RSRC_IMG_2D
+0000ac  image_load v[4:8], v[8:9], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm tfe
+0000b4  image_load v[4:7], v[8:10], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D_ARRAY unorm
+0000bc  v_add_f16_e32 v1, v2, v3
+0000c0  v_pk_add_f16 v1, v2, v3
+0000c8  v_cndmask_b32_e64 v8, v1, v2, exec_lo/*Invalid register, operand has 'SReg_1_XEXEC' register class*/
+0000d0  v_add_f32_sdwa v1, v2, v3 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_1 src1_sel:DWORD
+0000d8  v_mad_u32_u16 v1, v2, v3, v4 op_sel:[1,0,0,0]

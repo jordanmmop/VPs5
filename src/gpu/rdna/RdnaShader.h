@@ -51,6 +51,7 @@ inline constexpr uint32_t kRdnaMaxWaveSteps = 1U << 22;  // executed instruction
 inline constexpr unsigned kRdnaMaxLdsBytes = 32768;      // LDS of a group, at most (limit of the project)
 inline constexpr unsigned kRdnaMaxGroupThreads = 1024;   // threads of a group, at most
 inline constexpr unsigned kRdnaBufferSlots = 4;
+inline constexpr unsigned kRdnaMaxTargets = 8;           // colour targets of a pixel shader: mrt0..mrt7 (v0.14)
 
 struct RdnaProgram {
     std::vector<rdna::Instruction> code;
@@ -66,7 +67,9 @@ struct RdnaProgram {
     bool barrier = false;         // s_barrier
     // graphics pipeline (v0.12)
     bool vertex = false;          // vertex shader: exports pos0 and param0..7
-    bool pixelExport = false;     // pixel shader: v_interp_* of the parameters, exp mrt0
+    bool pixelExport = false;     // pixel shader: v_interp_* of the parameters, exp mrt0..mrt7, mrtz
+    uint8_t exportMask = 0;       // pixel shader: colour targets exported somewhere in the code (bit k: mrtk, v0.14)
+    bool exportsDepth = false;    // pixel shader: exp mrtz (depth in x) somewhere in the code (v0.14)
     uint32_t psInputs = 0;        // SPI_PS_INPUT_ADDR of a pixel shader with export
     unsigned params = 0;          // vertex shader: parameters exported (1 + highest); pixel: attributes read
     [[nodiscard]] bool flushInputs() const { return ((floatMode >> 4) & 3) == 0 || ((floatMode >> 4) & 3) == 2; }
@@ -100,15 +103,20 @@ std::string runRdnaGroup(const RdnaProgram& p, const std::array<uint32_t, 3>& gr
 // SPI_PS_INPUT_ADDR in hardware order: PERSP_CENTER (i, j), LINEAR_CENTER (i, j), POS_X_FLOAT, POS_Y_FLOAT
 // (pixel centre). v_interp_p1_f32: D = fma(P10, i, P0), v_interp_p2_f32: D = fma(P20, j, D), with P0 the
 // parameter at the triangle's first vertex, P10 = P1 - P0, P20 = P2 - P0 (float32); one rounding chosen for
-// the interpolation (not verified on hardware). exp mrt0: the colour (converted like OUTF); a lane that has
-// not exported mrt0 leaves its pixel unchanged.
+// the interpolation (not verified on hardware). exp mrt0..mrt7: the colour of target k (converted like OUTF;
+// channels not exported: 0); exp mrtz: the depth (x channel only, v0.14). A lane that has exported neither a
+// colour nor the depth leaves its pixel unchanged (discarded).
 struct RdnaExports {
     std::array<uint32_t, 4> pos{};
     std::array<std::array<uint32_t, 4>, kRdnaMaxParams> params{};
     bool position = false;
     uint32_t paramMask = 0;
-    std::array<uint32_t, 4> colour{};  // mrt0
-    bool coloured = false;
+    // Pixel shader (v0.14): mrt0..mrt7 (bit k of colourMask: the lane executed exp mrtk) and mrtz (x channel).
+    std::array<std::array<uint32_t, 4>, kRdnaMaxTargets> colours{};
+    uint32_t colourMask = 0;
+    uint32_t depth = 0;
+    bool depthExported = false;
+    [[nodiscard]] bool exported() const { return colourMask != 0 || depthExported; }
 };
 // A pixel of a triangle: barycentric coordinates of its 2nd and 3rd vertices (perspective-correct i, j and
 // linear), centre, and the exports of the triangle's vertices.

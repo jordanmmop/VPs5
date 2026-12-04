@@ -1375,7 +1375,7 @@ Disassembly of section .text:
     290b: be ff ff ff ff               	mov	esi, 0xffffffff
     2910: ba 03 00 00 00               	mov	edx, 0x3
     2915: 31 c9                        	xor	ecx, ecx
-    2917: 41 b8 00 02 00 00            	mov	r8d, 0x200
+    2917: 41 b8 00 10 00 00            	mov	r8d, 0x1000
     291d: e8 3e 0b 00 00               	call	0x3460 <draw3d>
     2922: 48 89 df                     	mov	rdi, rbx
     2925: e8 b6 03 00 00               	call	0x2ce0 <pvg_submit>

@@ -2,6 +2,60 @@
 
 Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable).
 
+## [0.14.0] — 2026-12-04 — faces, bande de garde, cibles multiples et profondeur écrite par le shader
+
+### Ajouté
+- **Rejet et découpage en x et y** dans le rendu de référence : un triangle dont les trois sommets sont hors
+  d'un même plan du volume de vue est rejeté ; les autres sont découpés contre `z ≥ 0`, `w − z ≥ 0`, puis
+  contre la **bande de garde** (±2w) quand le dessin n'a pas de profondeur et une seule cible, contre les
+  plans de la vue sinon. Cette règle est celle de llvmpipe (Mesa, `check_linear_rasterizer`) : sur RDNA 2,
+  la bande de garde est choisie par le pilote ; la référence prend celle de llvmpipe pour pouvoir comparer
+  les comptes.
+- **Élimination des faces** (bits d'état 9, 10 et 11 : faces avant, faces arrière, face avant horaire) pour
+  `DRAW_RDNA_3D` et le nouveau paquet, sur les sous-triangles après découpage, l'orientation calculée comme
+  llvmpipe sur les coordonnées de fenêtre en float ; compteur « éliminés » dans le rapport et `ps5v-cli`.
+- Paquet **`DRAW_RDNA_MRT`** (`0x11`, 31 mots) : **8 cibles de couleur** (`exp mrt0`–`mrt7`), refus
+  explicites (aucune cible, cibles confondues ou de tailles différentes, cible liée non exportée...).
+- **Profondeur écrite par le shader** (`exp mrtz`, canal x) : test de profondeur après le shader, NaN → 0,
+  bornée à [0, 1] ; Vulkan : `FragDepth` (`NClamp`) et `DepthReplacing`.
+- Vulkan : passe de rendu et framebuffer par ensemble de cibles, `cullMode` / `frontFace` dans l'état du
+  pipeline.
+- Shaders écrits pour le projet `gfx_ps_gbuffer` (3 cibles, `mrtz` de −0,25 à 1,25 et NaN là où alpha < 0,75)
+  et `gfx_ps_mrt8` (8 cibles), compilés par LLVM.
+- Programme de test x86-64 **`gbuffer`** (12 parallélépipèdes, 5 dessins, 5 refus) et son calcul
+  indépendant `scripts/x86-test-outputs.py gbuffer`.
+- **Mesure de débit** du rendu de référence (`Rdna3dTest.ReferenceThroughput`, `PS5V_SHADER_BENCH=1`) et
+  compteur de pixels ombrés (`SoftwareGpu::rdnaFragments`).
+- `ps5v-cli` affiche les dessins `DRAW_RDNA_MRT` et ceux avec élimination des faces.
+
+### Modifié
+- `graphics` (v0.12), image « perspective libre » : des triangles au-delà de la bande de garde sont
+  maintenant découpés (sortie recalculée par le script Python, qui découpe aussi).
+- `scene3d` (v0.13) : ses comptes de découpage changent (304 triangles : 137 entiers, 99 découpés → 161,
+  68 rejetés) et égalent ceux de Vulkan.
+
+### Mesuré (Vulkan = llvmpipe)
+- Primitives en sortie du découpage **égales** à celles de Vulkan **partout** (1 998 triangles autour du
+  volume de vue, derrière la caméra, au-delà de la bande de garde) : 466 dessins sur 466 sans élimination,
+  495 sur 495 avec (llvmpipe ne compte pas les faces éliminées quand un sommet du dessin sort du volume de
+  vue, et les compte sinon : mesuré, appliqué par les tests).
+- Référence **identique** au modèle C++ (cubes dans les 4 modes d'élimination ; 8 cibles et `mrtz` :
+  294 912 pixels, 652 profondeurs NaN et 538 hors de [0, 1]) et au calcul Python de `gbuffer`.
+- Vulkan contre référence : couleurs à ±2 sur toutes les cibles ; profondeur de `mrtz` à 0,0051 au plus ;
+  cubes avec élimination : 3 pixels à 82 d'écart, tous expliqués par la profondeur des positions non
+  accrochées (deux faces qui se croisent).
+- **Débit du rendu de référence** (un thread, Xeon 2,3 GHz) : 3,6 à 7,4 M pixels ombrés/s à 1280 × 720
+  (166 à 654 ms par dessin), llvmpipe 11 à 24 fois plus rapide ; 71 % des instructions dans l'interprétation
+  des shaders de pixels (callgrind).
+- 8 contre-épreuves (sens des faces, bande de garde, cibles échangées dans la référence et dans Vulkan,
+  test avant le shader, `mrtz` non bornée, NaN → 1, `FragDepth` sans bornage) : toutes détectées.
+
+### Limites
+- Bande de garde prise à llvmpipe, pas au matériel ; NaN → 0 pour `mrtz` choisi par le projet.
+- Toute cible liée doit être exportée ; un seul mélange pour toutes les cibles ; ni stencil, ni masque
+  d'écriture, ni multi-échantillonnage ; rendu de référence sur un thread.
+- Aucun logiciel PS5 n'est exécuté ; rien n'est vérifié sur un vrai GPU RDNA 2.
+
 ## [0.13.0] — 2026-12-03 — scènes 3D sur le pipeline RDNA 2 : découpage, indices, profondeur, mélange
 
 ### Ajouté

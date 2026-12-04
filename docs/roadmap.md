@@ -144,18 +144,29 @@ vrai GPU RDNA 2 ; pas de découpage.
 Détails : [gpu-rdna.md](gpu-rdna.md) §11. x et y non découpés par la référence ; profondeur interpolée sur les
 positions accrochées (choix du projet) ; rien n'est vérifié sur un vrai GPU RDNA 2.
 
-## Étape 0.14 — prochaine étape proposée : faces, bande de garde et cibles multiples
+## Étape 0.14 — faces, bande de garde et cibles multiples (faite)
+
+| Objectif | Statut | Vérification |
+|---|---|---|
+| Élimination des faces (avant, arrière, sens horaire) et découpage en x et y au-delà d'une marge, pour que les comptes de primitives égalent ceux de Vulkan partout | fait | rejet contre les six plans du volume de vue ; découpage contre la bande de garde (±2w) sans profondeur et avec une seule cible, contre les plans de la vue sinon (règle de llvmpipe, lue dans Mesa) ; orientation sur les coordonnées de fenêtre en float ; primitives en sortie du découpage égales à celles de Vulkan : **466 dessins sur 466**, **495 sur 495** avec élimination (1 998 triangles autour du volume de vue) ; `scene3d` : 298 = 137 + 161 |
+| Plusieurs cibles de couleur (`exp mrt1`–`mrt7`) et profondeur exportée par le shader (`exp mrtz`) | fait | paquet `DRAW_RDNA_MRT` (`0x11`, 8 cibles) ; test de profondeur après le shader, NaN → 0, bornée à [0, 1] ; 2 shaders écrits pour le projet (`gfx_ps_gbuffer`, `gfx_ps_mrt8`) ; référence identique au modèle C++ (294 912 pixels) ; Vulkan à ±2, profondeur à 0,0051 au plus ; 11 refus testés |
+| Images et profondeurs comparées à Vulkan et recalculées en Python ; refus testés ; débit du rendu de référence mesuré | fait | programme x86 `gbuffer` identique au calcul Python (toutes les cibles, profondeur, 720 triangles dont 298 éliminés) ; 8 contre-épreuves détectées ; débit : 3,6 à 7,4 M pixels/s à 1280 × 720 sur un thread, 71 % du temps dans l'interprétation des shaders de pixels (callgrind) ; llvmpipe 11 à 24 fois plus rapide |
+
+Détails : [gpu-rdna.md](gpu-rdna.md) §12. Bande de garde prise à llvmpipe pour comparer, pas au matériel ;
+traitement du NaN de `mrtz` choisi par le projet ; rien n'est vérifié sur un vrai GPU RDNA 2.
+
+## Étape 0.15 — prochaine étape proposée : rendu de référence plus rapide et échantillonnage des textures
 
 Toujours sur des shaders écrits pour le projet et compilés par LLVM, sans donnée de la PS5 :
 
-1. **Élimination des faces** (sens de rotation, face avant / arrière dans l'état) et **découpage contre x et
-   y** au-delà d'une bande de garde, pour que les comptes de primitives égalent ceux de Vulkan dans toutes
-   les scènes, pas seulement dans le cône de vue.
-2. **Plusieurs cibles de couleur** (`exp mrt1`–`mrt7`) et **profondeur exportée par le shader** (`exp mrtz`),
-   aujourd'hui refusées.
-3. *Critères* : images et profondeurs comparées à Vulkan et recalculées en Python ; comptes de primitives
-   égaux à ceux de Vulkan partout ; refus testés ; débit du rendu de référence mesuré (triangles et pixels
-   par seconde).
+1. **Rendu de référence parallèle** : rastérisation et shaders de pixels répartis par tuiles d'écran sur
+   plusieurs threads hôtes, triangles traités dans l'ordre dans chaque tuile, pour des images **identiques
+   au bit près** à celles d'un seul thread ; vagues de pixels mieux remplies (fragments de plusieurs
+   sous-triangles quand l'ordre le permet). Accélération mesurée de 1 à 4 threads sur les dessins de §12.7.
+2. **Échantillonnage des textures** (`image_sample` : coordonnées normalisées, filtre au plus proche et
+   bilinéaire, répétition et bornage), aujourd'hui refusé ; écart avec l'échantillonneur de Vulkan mesuré.
+3. *Critères* : images identiques entre 1 et N threads ; débit mesuré avant et après ; textures comparées à
+   Vulkan et recalculées en Python ; refus testés.
 
 ## Étapes suivantes (ordre indicatif)
 - Code traduit : accès mémoire moins coûteux (registres de travail sans sauvegarde quand ils sont morts,
@@ -165,7 +176,8 @@ Toujours sur des shaders écrits pour le projet et compilés par LLVM, sans donn
 - ~~Processeur de commandes GPU expérimental~~ (0.8) et ~~shaders traduits en SPIR-V~~ (0.9, jeu
   d'instructions inventé) ; ~~recompilation de shaders RDNA 2 → SPIR-V~~ (0.10, shaders de pixels écrits
   pour le projet) ; ~~calcul et mémoire~~ (0.11) ; ~~pipeline graphique~~ (0.12) ; ~~scènes 3D (découpage, indices,
-  profondeur, mélange)~~ (0.13) ; faces, bande de garde, cibles multiples (proposé en 0.14).
+  profondeur, mélange)~~ (0.13) ; ~~faces, bande de garde, cibles multiples~~ (0.14) ; rendu de référence
+  parallèle et échantillonnage des textures (proposé en 0.15).
 - Audio, stockage, puis compatibilité avec des homebrew dont la distribution est autorisée.
 
 La compatibilité avec des logiciels PS5 réels ne sera annoncée qu'avec des tests démontrant leur exécution.

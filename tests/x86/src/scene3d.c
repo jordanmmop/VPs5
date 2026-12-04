@@ -1,5 +1,6 @@
-// Scenes 3D sur le pipeline graphique RDNA 2 (v0.13) : un sol en grille qui traverse
-// les plans proche et lointain, des triangles devant la camera, des triangles
+// Scenes 3D sur le pipeline graphique RDNA 2 (v0.13 ; decoupage de la v0.14 : rejet
+// hors du volume de vue, bande de garde sans profondeur, plans de la vue avec) : un sol
+// en grille qui traverse les plans proche et lointain, des triangles devant la camera, des triangles
 // transparents ; dessin indexe (indices 16 bits pour les opaques, 32 bits pour les
 // transparents), surface de profondeur (test et ecriture), melange avec l'alpha
 // exporte (DRAW_RDNA_3D), trois positions de camera. Shaders du projet compiles par
@@ -211,7 +212,7 @@ void _start(void) {
     report("indices 32 bits non alignes : ", pvg_submit(&b));
     draw3d(&b, PVG_NO_BUFFER, N_CLEAR, 5, INDEX_BYTES - 8, PVG_3D_INDEX32);
     report("indices au-dela de la surface : ", pvg_submit(&b));
-    draw3d(&b, PVG_NO_BUFFER, 3, 5, 0, 0x200);
+    draw3d(&b, PVG_NO_BUFFER, 3, 5, 0, 0x1000);
     report("etat inconnu : ", pvg_submit(&b));
     ps5v_exit(0);
 }

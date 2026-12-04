@@ -296,12 +296,19 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                 break;
             }
             case op::DrawRdna:
-            case op::DrawRdna3d: {
-                const bool full = opcode == op::DrawRdna3d;  // v0.13: indices, depth, blending
-                if (!expect(full ? 24 : 20)) return fail(kErrInvalid, std::format("{} : {} mots attendus, {} recus", name, full ? 24 : 20, n));
+            case op::DrawRdna3d:
+            case op::DrawRdnaMrt: {
+                const bool mrt = opcode == op::DrawRdnaMrt;                 // v0.14: colour targets 0..7
+                const bool full = opcode == op::DrawRdna3d || mrt;          // v0.13: indices, depth, state
+                const uint32_t words = mrt ? 31 : full ? 24 : 20;
+                if (!expect(words)) return fail(kErrInvalid, std::format("{} : {} mots attendus, {} recus", name, words, n));
                 RdnaDraw d;
                 const uint32_t* q = p;
-                d.surface = *q++;
+                if (mrt) {
+                    for (unsigned k = 0; k < kRdnaMaxTargets; ++k) d.targets[k] = *q++;
+                } else {
+                    d.surface = *q++;
+                }
                 uint32_t state = 0;
                 if (full) d.depth = *q++;
                 d.vertexProgram = *q++;
@@ -320,11 +327,42 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                 d.depthWrite = (state & kDraw3dDepthWrite) != 0;
                 d.depthCompare = static_cast<uint8_t>((state & kDraw3dCompareMask) >> kDraw3dCompareShift);
                 d.blend = (state & kDraw3dBlend) != 0;
-                if (!surfaceOk(d.surface)) return fail(kErrInvalid, std::format("{} : surface {} inexistante", name, d.surface));
+                d.cullFront = (state & kDraw3dCullFront) != 0;
+                d.cullBack = (state & kDraw3dCullBack) != 0;
+                d.frontClockwise = (state & kDraw3dFrontClockwise) != 0;
+                if (mrt) {
+                    // Bound targets: existing, distinct, all of the first one's size; `surface` = the first one.
+                    bool first = true;
+                    for (unsigned k = 0; k < kRdnaMaxTargets; ++k) {
+                        const uint32_t t = d.targets[k];
+                        if (t == kNoBuffer) continue;
+                        if (!surfaceOk(t)) return fail(kErrInvalid, std::format("{} : cible {} : surface {} inexistante", name, k, t));
+                        for (unsigned j = 0; j < k; ++j) {
+                            if (d.targets[j] == t) return fail(kErrInvalid, std::format("{} : la surface {} serait les cibles {} et {}", name, t, j, k));
+                        }
+                        if (first) {
+                            d.surface = t;
+                            first = false;
+                        } else if (surfaces_[t].width != surfaces_[d.surface].width || surfaces_[t].height != surfaces_[d.surface].height) {
+                            return fail(kErrInvalid, std::format("{} : cible {} de {}x{}, la premiere cible fait {}x{}", name, k, surfaces_[t].width,
+                                                                 surfaces_[t].height, surfaces_[d.surface].width, surfaces_[d.surface].height));
+                        }
+                    }
+                    if (first) return fail(kErrInvalid, std::format("{} : aucune cible de couleur", name));
+                } else if (!surfaceOk(d.surface)) {
+                    return fail(kErrInvalid, std::format("{} : surface {} inexistante", name, d.surface));
+                }
+                const uint32_t targetMask = d.targetMask();
+                auto isTarget = [&](uint32_t id) {
+                    for (unsigned k = 0; k < kRdnaMaxTargets; ++k) {
+                        if (d.target(k) == id) return true;
+                    }
+                    return false;
+                };
                 if (state & ~kDraw3dKnownBits) return fail(kErrInvalid, std::format("{} : etat 0x{:X} inconnu", name, state));
                 if (d.depth != kNoBuffer) {
                     if (!surfaceOk(d.depth)) return fail(kErrInvalid, std::format("{} : profondeur : surface {} inexistante", name, d.depth));
-                    if (d.depth == d.surface) return fail(kErrInvalid, std::format("{} : la surface {} serait couleur et profondeur a la fois", name, d.surface));
+                    if (isTarget(d.depth)) return fail(kErrInvalid, std::format("{} : la surface {} serait couleur et profondeur a la fois", name, d.depth));
                     if (surfaces_[d.depth].width != surfaces_[d.surface].width || surfaces_[d.depth].height != surfaces_[d.surface].height) {
                         return fail(kErrInvalid, std::format("{} : profondeur {}x{} pour une cible {}x{}", name, surfaces_[d.depth].width,
                                                              surfaces_[d.depth].height, surfaces_[d.surface].width, surfaces_[d.surface].height));
@@ -335,7 +373,7 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                 }
                 if (d.indices != kNoBuffer) {
                     if (!surfaceOk(d.indices)) return fail(kErrInvalid, std::format("{} : indices : surface {} inexistante", name, d.indices));
-                    if (d.indices == d.surface || d.indices == d.depth) {
+                    if (isTarget(d.indices) || d.indices == d.depth) {
                         return fail(kErrInvalid, std::format("{} : la surface {} serait lue (indices) et dessinee a la fois", name, d.indices));
                     }
                     const uint64_t size = d.index32 ? 4 : 2;
@@ -366,6 +404,14 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                     return fail(kErrInvalid, std::format("{} : le shader de pixels lit {} parametre(s), le shader de sommets en exporte {}",
                                                          name, psp.params, vsp.params));
                 }
+                // v0.14: every bound target is written by the pixel shader (an attachment without output would be
+                // undefined in Vulkan); the exports to targets not bound are ignored.
+                for (unsigned k = 0; k < kRdnaMaxTargets; ++k) {
+                    if (((targetMask >> k) & 1) && !((psp.exportMask >> k) & 1)) {
+                        return fail(kErrInvalid, std::format("{} : cible {} liee, le shader de pixels {} n'exporte pas mrt{}", name, k,
+                                                             d.pixelProgram, k));
+                    }
+                }
                 if (d.count == 0 || d.count % 3 != 0 || d.count > kMaxDrawVertices) {
                     return fail(kErrInvalid, std::format("{} : {} sommets (multiple de 3, de 3 a {})", name, d.count, kMaxDrawVertices));
                 }
@@ -373,13 +419,13 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                 for (unsigned k = 0; k < 4; ++k) {
                     if (d.buffers[k] != kNoBuffer) {
                         if (!surfaceOk(d.buffers[k])) return fail(kErrInvalid, std::format("{} : tampon {} : surface {} inexistante", name, k, d.buffers[k]));
-                        if (d.buffers[k] == d.surface || d.buffers[k] == d.depth) {
+                        if (isTarget(d.buffers[k]) || d.buffers[k] == d.depth) {
                             return fail(kErrInvalid, std::format("{} : la surface {} serait lue (tampon {}) et dessinee a la fois", name, d.buffers[k], k));
                         }
                     }
                     if (d.textures[k] != kNoTexture) {
                         if (!surfaceOk(d.textures[k])) return fail(kErrInvalid, std::format("{} : texture {} : surface {} inexistante", name, k, d.textures[k]));
-                        if (d.textures[k] == d.surface || d.textures[k] == d.depth) {
+                        if (isTarget(d.textures[k]) || d.textures[k] == d.depth) {
                             return fail(kErrInvalid, std::format("{} : la surface {} serait lue (texture {}) et dessinee a la fois", name, d.textures[k], k));
                         }
                         texturesInexact = texturesInexact || surfaces_[d.textures[k]].smooth || surfaces_[d.textures[k]].floats;
@@ -387,12 +433,16 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                 }
                 onBackends([&](Backend& b) { b.drawRdnaPipeline(d); });
                 // Interpolated: compared with a measured tolerance (the GPU computes its own barycentric coordinates).
-                surfaces_[d.surface].floats = true;
+                for (unsigned k = 0; k < kRdnaMaxTargets; ++k) {
+                    if ((targetMask >> k) & 1) surfaces_[d.target(k)].floats = true;
+                }
                 if (d.depth != kNoBuffer) surfaces_[d.depth].depth = true;  // compared in ulp of float32
                 (void)texturesInexact;
                 ++report_.rdnaDraws;
                 report_.rdnaTriangles += d.count / 3;
-                if (full) ++report_.rdnaDraws3d;
+                if (opcode == op::DrawRdna3d) ++report_.rdnaDraws3d;
+                if (mrt) ++report_.rdnaDrawsMrt;
+                if (d.cullFront || d.cullBack) ++report_.rdnaCulledDraws;
                 if (d.indices != kNoBuffer) ++report_.rdnaIndexedDraws;
                 break;
             }

@@ -62,6 +62,7 @@ struct GpuReport {
     uint64_t rdnaComputeLoaded = 0, rdnaDispatches = 0, rdnaGroups = 0;              // v0.11
     uint64_t rdnaGraphicsLoaded = 0, rdnaDraws = 0, rdnaTriangles = 0;               // v0.12
     uint64_t rdnaDraws3d = 0, rdnaIndexedDraws = 0;                                  // v0.13
+    uint64_t rdnaDrawsMrt = 0, rdnaCulledDraws = 0;                                  // v0.14
     ClipStats clipReference;  // clipping of the reference renderer (v0.13)
     // Vulkan pipeline statistics (v0.13), when the device has them: primitives that reached the clipping
     // stage and primitives it produced (implementation-defined counts).

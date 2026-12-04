@@ -1,18 +1,21 @@
-// RDNA 2 graphics pipeline, 3D scenes (v0.13): triangles clipped against the near and far planes, index
-// buffers, depth surface and blending with the exported alpha. The reference rendering is compared with a
-// model written from the specification (docs/gpu-rdna.md, section 11); Vulkan with the reference, the depth
-// difference measured in ulp and the clipped triangles counted by both.
+// RDNA 2 graphics pipeline, 3D scenes (v0.13, v0.14): triangles rejected or clipped against the view volume,
+// the guard band and the near and far planes, face culling, index buffers, depth surface and blending with the
+// exported alpha. The reference rendering is compared with a model written from the specification
+// (docs/gpu-rdna.md, sections 11 and 12); Vulkan with the reference, the depth difference measured in ulp and the
+// primitives leaving the clipping counted by both.
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <format>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <random>
 #include <string>
@@ -84,20 +87,33 @@ Scene3d scene3d(std::mt19937& rng, unsigned grid, unsigned extra, unsigned trans
     return s;
 }
 
-// Triangles inside the cone of the view volume (|x| <= 0.9 w, |y| <= 0.9 w, the same projection), their
-// vertices within 1.5 of a depth between 0 and 10: only the near and far planes cut them, never the sides.
-Scene3d frustumScene(std::mt19937& rng, unsigned triangles) {
+// Closed cubes (8 vertices, 12 triangles each), rotated, wound counter-clockwise on the screen when seen from
+// outside (front faces with the default front face): faces (v1 - v0) x (v2 - v0) along the outward normal. Some
+// cross the near plane, some reach beyond the guard band (large and close), some lie outside the view.
+Scene3d cubeScene(std::mt19937& rng, unsigned cubes) {
     Scene3d s = scene3d(rng, 2, 0, 0);
     s.pool.vertices.clear();
     s.opaque.clear();
-    auto unit = [&] { return static_cast<float>(rng() % 1001) / 1000.0F; };
-    float centre = 0;
-    for (uint32_t k = 0; k < 3 * triangles; ++k) {
-        if (k % 3 == 0) centre = 10.0F * unit();
-        const float z = std::max(0.2F, centre + 3.0F * unit() - 1.5F);
-        const float x = (2.0F * unit() - 1.0F) * 0.9F * z / 1.2F, y = (2.0F * unit() - 1.0F) * 0.9F * z / 1.6F;
-        s.pool.vertices.insert(s.pool.vertices.end(), {x, y, z, 1.0F, unit(), unit(), unit(), 1.0F, unit(), unit(), 0.0F, 0.0F});
-        s.opaque.push_back(k);
+    auto unit = [&] { return static_cast<double>(rng() % 1001) / 1000.0; };
+    static constexpr std::array<std::array<uint32_t, 4>, 6> kFaces = {
+        {{0, 4, 6, 2}, {1, 3, 7, 5}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 2, 3, 1}, {4, 5, 7, 6}}};  // -x +x -y +y -z +z
+    for (unsigned c = 0; c < cubes; ++c) {
+        const double h = c % 5 == 0 ? 1.5 + 2.0 * unit() : 0.3 + 0.9 * unit();
+        const std::array<double, 3> centre = {-5.0 + 10.0 * unit(), -3.5 + 7.0 * unit(), c % 5 == 0 ? 0.5 + 2.0 * unit() : 0.8 + 9.0 * unit()};
+        const double a = 6.283185307179586 * unit(), b = 6.283185307179586 * unit();
+        const uint32_t base = s.pool.count();
+        for (uint32_t i = 0; i < 8; ++i) {
+            const double x = (i & 1) ? h : -h, y = (i & 2) ? h : -h, z = (i & 4) ? h : -h;
+            const double x1 = std::cos(a) * x + std::sin(a) * z, z1 = -std::sin(a) * x + std::cos(a) * z;
+            const double y2 = std::cos(b) * y - std::sin(b) * z1, z2 = std::sin(b) * y + std::cos(b) * z1;
+            s.pool.vertices.insert(s.pool.vertices.end(), {static_cast<float>(centre[0] + x1), static_cast<float>(centre[1] + y2),
+                                                           static_cast<float>(centre[2] + z2), 1.0F});
+            for (int k = 0; k < 3; ++k) s.pool.vertices.push_back(static_cast<float>(rng() % 256) / 255.0F);
+            s.pool.vertices.insert(s.pool.vertices.end(), {1.0F, static_cast<float>(unit()), static_cast<float>(unit()), 0.0F, 0.0F});
+        }
+        for (const auto& q : kFaces) {
+            s.opaque.insert(s.opaque.end(), {base + q[0], base + q[1], base + q[2], base + q[0], base + q[2], base + q[3]});
+        }
     }
     return s;
 }
@@ -112,27 +128,37 @@ struct ModelVertex {
     std::array<double, 3> b{};  // weights of the corners of the drawn triangle
 };
 
-double planeDistance(const ModelVertex& v, int plane) {
-    return plane == 0 ? static_cast<double>(v.p[2]) : static_cast<double>(v.p[3]) - static_cast<double>(v.p[2]);
+// Distance to a plane: 0 z, 1 w - z, 2..5 the guard band (2w - x, x + 2w, 2w - y, y + 2w); `view`: the planes of
+// the view volume (x and y against w), used for the rejection and for the clipping without guard band.
+double planeDistance(const ModelVertex& v, int plane, bool view = false) {
+    const double x = v.p[0], y = v.p[1], z = v.p[2], w = v.p[3], g = view ? w : 2.0 * w;
+    const std::array<double, 6> d = {z, w - z, g - x, x + g, g - y, y + g};
+    return d[static_cast<std::size_t>(plane)];
 }
 
-// Sutherland-Hodgman against z >= 0 then w - z >= 0; the point on an edge computed from its inside vertex.
-std::vector<ModelVertex> modelClip(std::vector<ModelVertex> polygon, bool& clipped) {
+// Rejected when the three vertices are outside one plane of the view volume; otherwise Sutherland-Hodgman
+// against z >= 0, w - z >= 0 and the four planes of the guard band (without `guardBand`: of the view volume), in
+// that order; the point on an edge computed from its inside vertex. The guard band is used without depth surface
+// and with one colour target (docs/gpu-rdna.md section 12).
+std::vector<ModelVertex> modelClip(std::vector<ModelVertex> polygon, bool& clipped, bool guardBand = true) {
     clipped = false;
-    for (int plane = 0; plane < 2; ++plane) {
-        if (std::all_of(polygon.begin(), polygon.end(), [&](const ModelVertex& v) { return planeDistance(v, plane) >= 0.0; })) continue;
+    for (int plane = 0; plane < 6; ++plane) {
+        if (std::all_of(polygon.begin(), polygon.end(), [&](const ModelVertex& v) { return planeDistance(v, plane, true) < 0.0; })) return {};
+    }
+    for (int plane = 0; plane < 6; ++plane) {
+        if (std::all_of(polygon.begin(), polygon.end(), [&](const ModelVertex& v) { return planeDistance(v, plane, !guardBand) >= 0.0; })) continue;
         clipped = true;
         std::vector<ModelVertex> next;
         const std::size_t count = polygon.size();
         for (std::size_t k = 0; k < count; ++k) {
             const ModelVertex& cur = polygon[k];
             const ModelVertex& nxt = polygon[(k + 1) % count];
-            const double dc = planeDistance(cur, plane), dn = planeDistance(nxt, plane);
+            const double dc = planeDistance(cur, plane, !guardBand), dn = planeDistance(nxt, plane, !guardBand);
             if (dc >= 0.0) next.push_back(cur);
             if ((dc >= 0.0) == (dn >= 0.0)) continue;
             const ModelVertex& in = dc >= 0.0 ? cur : nxt;
             const ModelVertex& out = dc >= 0.0 ? nxt : cur;
-            const double di = planeDistance(in, plane), dout = planeDistance(out, plane);
+            const double di = planeDistance(in, plane, !guardBand), dout = planeDistance(out, plane, !guardBand);
             const double t = di / (di - dout);
             ModelVertex m;
             for (std::size_t c = 0; c < 4; ++c) {
@@ -150,6 +176,16 @@ std::vector<ModelVertex> modelClip(std::vector<ModelVertex> polygon, bool& clipp
         polygon = std::move(next);
     }
     return polygon;
+}
+
+// Facing (docs/gpu-rdna.md section 12): det = ex fy - ey fx in float, e = v0 - v2, f = v1 - v2 in pixels (y down);
+// counter-clockwise when det < 0; zero area: back.
+bool modelFront(const std::array<double, 3>& fx, const std::array<double, 3>& fy, bool clockwise) {
+    const float ex = static_cast<float>(fx[0]) - static_cast<float>(fx[2]), ey = static_cast<float>(fy[0]) - static_cast<float>(fy[2]);
+    const float gx = static_cast<float>(fx[1]) - static_cast<float>(fx[2]), gy = static_cast<float>(fy[1]) - static_cast<float>(fy[2]);
+    const float first = ex * gy, second = ey * gx;
+    const float det = first - second;
+    return clockwise ? det > 0.0F : det < 0.0F;
 }
 
 // Nearest integer to n / 255 from the quotient and the remainder (n / 255 is never halfway: 255 is odd).
@@ -174,6 +210,8 @@ bool modelCompare(uint8_t op, float fragment, float stored) {
 struct DrawState {
     bool depthTest = false, depthWrite = false, blend = false;
     uint8_t compare = 1;
+    bool cullFront = false, cullBack = false, clockwise = false;  // v0.14
+    uint32_t targets = 1;                                         // v0.14: bound colour targets (bit k: target k)
 };
 
 // Options of the model. unsnappedDepth: the depth interpolated with barycentric coordinates computed from the
@@ -182,14 +220,24 @@ struct DrawState {
 struct ModelOptions {
     bool unsnappedDepth = false;
     uint64_t* failedTests = nullptr;  // fragments hidden by the depth test
+    uint64_t* nanDepths = nullptr;    // depths exported as NaN (mrtz), turned into 0
+    uint64_t* clampedDepths = nullptr;  // depths exported outside [0, 1], clamped
 };
 
 struct Frame {
-    std::vector<uint32_t> colour = std::vector<uint32_t>(std::size_t{kW} * kH, kBackground);
+    std::vector<uint32_t> colour = std::vector<uint32_t>(std::size_t{kW} * kH, kBackground);  // target 0
     std::vector<uint32_t> depth = std::vector<uint32_t>(std::size_t{kW} * kH, kDepthFar);
+    std::array<std::vector<uint32_t>, kRdnaMaxTargets - 1> more = [] {  // targets 1 to 7 (v0.14)
+        std::array<std::vector<uint32_t>, kRdnaMaxTargets - 1> m;
+        for (auto& v : m) v.assign(std::size_t{kW} * kH, kBackground);
+        return m;
+    }();
+    std::vector<uint32_t>& target(unsigned k) { return k == 0 ? colour : more[k - 1]; }
 };
 
-// One draw of the list `ids` (vertex ids, 3 per triangle) with gfx_vs_transform and `ps`.
+// One draw of the list `ids` (vertex ids, 3 per triangle) with gfx_vs_transform and `ps`, into the targets of
+// st.targets: each gets the shader's export to it (0 if none), blended if asked; the depth test before the shader,
+// or after it with the depth the shader exports (mrtz: NaN -> 0, clamped to [0, 1]).
 ClipStats modelDraw(const Scene& pool, const std::vector<uint32_t>& ids, const std::string& ps, const Texture& tex,
                     const DrawState& st, Frame& frame, const ModelOptions& options = {}) {
     ClipStats c;
@@ -203,7 +251,8 @@ ClipStats modelDraw(const Scene& pool, const std::vector<uint32_t>& ids, const s
             polygon[k].b[k] = 1.0;
         }
         bool clipped = false;
-        const std::vector<ModelVertex> poly = modelClip(polygon, clipped);
+        // Guard band: no depth surface (bound iff the test is on) and one target.
+        const std::vector<ModelVertex> poly = modelClip(polygon, clipped, !st.depthTest && std::popcount(st.targets) == 1);
         if (poly.empty()) {
             ++c.rejected;
             continue;
@@ -222,7 +271,7 @@ ClipStats modelDraw(const Scene& pool, const std::vector<uint32_t>& ids, const s
             for (std::size_t k = 0; k < 3; ++k) {
                 const auto& p = sub[k]->p;
                 const float x = 32.0F * (p[0] / p[3]) + 32.0F, y = 24.0F * (p[1] / p[3]) + 24.0F;
-                ok = ok && p[3] > 0.0F && std::fabs(x) < 2048.0F && std::fabs(y) < 2048.0F;
+                ok = ok && p[3] > 0.0F && std::fabs(x) < 8192.0F && std::fabs(y) < 8192.0F;
                 screen[k] = {static_cast<int32_t>(std::nearbyint(x * 256.0F)), static_cast<int32_t>(std::nearbyint(y * 256.0F)), 0};
                 zn[k] = p[2] / p[3];
                 w[k] = p[3];
@@ -231,6 +280,10 @@ ClipStats modelDraw(const Scene& pool, const std::vector<uint32_t>& ids, const s
             }
             if (!ok) {
                 ++c.dropped;
+                continue;
+            }
+            if ((st.cullFront || st.cullBack) && (modelFront(fx, fy, st.clockwise) ? st.cullFront : st.cullBack)) {
+                ++c.culled;
                 continue;
             }
             SoftwareGpu::rasterize(screen[0], screen[1], screen[2], kW, kH, [&](uint32_t x, uint32_t y, int64_t wa, int64_t wb, int64_t wc, int64_t area) {
@@ -247,7 +300,8 @@ ClipStats modelDraw(const Scene& pool, const std::vector<uint32_t>& ids, const s
                     z = std::clamp(static_cast<float>(l0 * zn[0] + l1 * zn[1] + l2 * zn[2]), 0.0F, 1.0F);
                 }
                 const std::size_t at = std::size_t{y} * kW + x;
-                if (st.depthTest && !modelCompare(st.compare, z, f(frame.depth[at]))) {
+                const bool late = modelExportsDepth(ps);
+                if (st.depthTest && !late && !modelCompare(st.compare, z, f(frame.depth[at]))) {
                     if (options.failedTests) ++*options.failedTests;
                     return;
                 }
@@ -264,8 +318,22 @@ ClipStats modelDraw(const Scene& pool, const std::vector<uint32_t>& ids, const s
                 fr.lj = static_cast<float>(weight(l, 2));
                 fr.x = x;
                 fr.y = y;
-                const uint32_t colour = modelPixel(ps, tri, fr, tex);
-                frame.colour[at] = st.blend ? modelBlend(colour, frame.colour[at]) : colour;
+                const PixelExports e = modelPixelExports(ps, tri, fr, tex);
+                if (e.depth) {
+                    if (options.nanDepths && std::isnan(e.z)) ++*options.nanDepths;
+                    if (options.clampedDepths && (e.z < 0.0F || e.z > 1.0F)) ++*options.clampedDepths;
+                    z = std::isnan(e.z) ? 0.0F : std::clamp(e.z, 0.0F, 1.0F);
+                }
+                if (st.depthTest && late && !modelCompare(st.compare, z, f(frame.depth[at]))) {
+                    if (options.failedTests) ++*options.failedTests;
+                    return;
+                }
+                for (unsigned k = 0; k < kRdnaMaxTargets; ++k) {
+                    if (!((st.targets >> k) & 1)) continue;
+                    const uint32_t colour = (e.mask >> k) & 1 ? e.colour[k] : 0U;
+                    std::vector<uint32_t>& target = frame.target(k);
+                    target[at] = st.blend ? modelBlend(colour, target[at]) : colour;
+                }
                 if (st.depthTest && st.depthWrite) frame.depth[at] = u(z);
             }, 8);
         }
@@ -275,13 +343,14 @@ ClipStats modelDraw(const Scene& pool, const std::vector<uint32_t>& ids, const s
 
 // --------------------------------------------------------------------------------------------------
 // Executors: 0 = target (64 x 48), 1 = vertex pool, 2 = matrix, 3 = texture, 4 = depth (64 x 48),
-// 5 = indices (16-bit opaque list at byte 6, 32-bit transparent list after it).
+// 5 = indices (16-bit opaque list at byte 6, 32-bit transparent list after it), 6 to 12 = targets 1 to 7.
 // --------------------------------------------------------------------------------------------------
 
 struct Executors3d {
     SoftwareGpu reference;
     std::unique_ptr<VulkanGpu> vulkan;
     uint32_t offset16 = 6, offset32 = 0;
+    uint32_t width = kW, height = kH;  // targets and depth (other sizes: the throughput measure)
     explicit Executors3d(bool withVulkan) {
         if (withVulkan) vulkan = VulkanGpu::create().value();
     }
@@ -299,14 +368,14 @@ struct Executors3d {
         });
     }
     void setup(const Scene3d& s, const Texture& tex) {
-        surface(0, kW, kH, std::vector<uint32_t>(std::size_t{kW} * kH, kBackground));
+        surface(0, width, height, std::vector<uint32_t>(std::size_t{width} * height, kBackground));
         std::vector<uint32_t> vb(s.pool.vertices.size()), m(16);
         std::memcpy(vb.data(), s.pool.vertices.data(), vb.size() * 4);
         std::memcpy(m.data(), s.pool.matrix.data(), 64);
         surface(1, 12, s.pool.count(), vb);
         surface(2, 16, 1, m);
         surface(3, tex.w, tex.h, tex.texels);
-        surface(4, kW, kH, std::vector<uint32_t>(std::size_t{kW} * kH, kDepthFar));
+        surface(4, width, height, std::vector<uint32_t>(std::size_t{width} * height, kDepthFar));
         offset32 = (offset16 + 2 * static_cast<uint32_t>(s.opaque.size()) + 3) / 4 * 4 + 4;
         std::vector<uint8_t> bytes(offset32 + 4 * s.transparent.size() + 256, 0xEE);
         for (std::size_t k = 0; k < s.opaque.size(); ++k) {
@@ -320,6 +389,13 @@ struct Executors3d {
         std::vector<uint32_t> words(std::size_t{rows} * 64, 0);
         std::memcpy(words.data(), bytes.data(), bytes.size());
         surface(5, 64, rows, words);
+    }
+    // Surface of colour target k: 0, then 6 to 12 (v0.14).
+    static uint32_t targetId(unsigned k) { return k == 0 ? 0 : 5 + k; }
+    void setupTargets() {
+        for (unsigned k = 1; k < kRdnaMaxTargets; ++k) {
+            surface(targetId(k), width, height, std::vector<uint32_t>(std::size_t{width} * height, kBackground));
+        }
     }
     void loadPrograms(const std::string& ps) {
         const RdnaProgram v = loadGraphics("gfx_vs_transform"), p = loadGraphics(ps);
@@ -344,6 +420,18 @@ struct Executors3d {
         d.depthWrite = st.depthWrite;
         d.depthCompare = st.compare;
         d.blend = st.blend;
+        d.cullFront = st.cullFront;
+        d.cullBack = st.cullBack;
+        d.frontClockwise = st.clockwise;
+        if (st.targets != 1) {  // DRAW_RDNA_MRT: the targets of the mask, `surface` the first one
+            bool first = true;
+            for (unsigned k = 0; k < kRdnaMaxTargets; ++k) {
+                if (!((st.targets >> k) & 1)) continue;
+                d.targets[k] = targetId(k);
+                if (first) d.surface = targetId(k);
+                first = false;
+            }
+        }
         return d;
     }
     void run(const RdnaDraw& d) {
@@ -364,92 +452,125 @@ const DrawState kTransparent{true, false, true, 3};  // depth test <=, no write,
 
 bool sameStats(const ClipStats& a, const ClipStats& b) {
     return a.triangles == b.triangles && a.inside == b.inside && a.clipped == b.clipped && a.produced == b.produced &&
-           a.rejected == b.rejected && a.dropped == b.dropped;
+           a.rejected == b.rejected && a.dropped == b.dropped && a.culled == b.culled;
 }
 ClipStats minus(const ClipStats& a, const ClipStats& b) {
     return {a.triangles - b.triangles, a.inside - b.inside, a.clipped - b.clipped, a.produced - b.produced, a.rejected - b.rejected,
-            a.dropped - b.dropped};
+            a.dropped - b.dropped, a.culled - b.culled};
+}
+void add(ClipStats& a, const ClipStats& b) {
+    a.triangles += b.triangles, a.inside += b.inside, a.clipped += b.clipped, a.produced += b.produced;
+    a.rejected += b.rejected, a.dropped += b.dropped, a.culled += b.culled;
 }
 std::string describe(const ClipStats& c) {
-    return std::format("{} triangles : {} entiers, {} decoupes (-> {}), {} rejetes, {} ecartes", c.triangles, c.inside, c.clipped,
-                       c.produced, c.rejected, c.dropped);
+    return std::format("{} triangles : {} entiers, {} decoupes (-> {}), {} rejetes, {} ecartes, {} elimines (faces)", c.triangles,
+                       c.inside, c.clipped, c.produced, c.rejected, c.dropped, c.culled);
 }
 
 }  // namespace
 
-// Clipping of random triangles: what is inside is kept bit for bit, what is outside a plane disappears, the
-// new vertices lie on the planes and are the weighted sums of the corners their weights say.
-TEST(Rdna3dTest, ClippingKeepsThePartBetweenTheNearAndFarPlanes) {
+// Clipping of random triangles spread around the view volume (x / w and y / w in [-1.25, 1.25] or [-2.5, 2.5],
+// z / w in [-0.25, 1.25]), with the guard band and without it (planes of the view volume): a triangle outside
+// one plane of the view volume is rejected; one inside the clipping planes is kept bit for bit; otherwise the
+// polygon's vertices lie inside the clipping planes (rounded to float) and are the weighted sums of the corners
+// their weights say.
+TEST(Rdna3dTest, ClippingKeepsThePartInsideTheGuardBand) {
     std::mt19937 rng(13);
-    uint64_t inside = 0, rejected = 0, clipped = 0, maxVertices = 0;
+    struct Counts {
+        uint64_t inside = 0, rejected = 0, clipped = 0, emptied = 0, maxVertices = 0;
+    };
+    std::array<Counts, 2> counts{};  // 0 guard band, 1 planes of the view volume
+    auto value = [&](float range) { return range * (static_cast<float>(rng() % 2001) / 1000.0F - 1.0F); };
+    auto dist = [](const std::array<float, 4>& v, int plane, bool view) {
+        const double x = v[0], y = v[1], z = v[2], w = v[3], g = view ? w : 2.0 * w;
+        const std::array<double, 6> d = {z, w - z, g - x, x + g, g - y, y + g};
+        return d[static_cast<std::size_t>(plane)];
+    };
     for (int round = 0; round < 20000; ++round) {
+        const float range = round % 2 == 0 ? 1.25F : 2.5F;
         std::array<SoftwareGpu::ClipVertex, 3> tri{};
         for (std::size_t k = 0; k < 3; ++k) {
             const float w = 0.5F + static_cast<float>(rng() % 1000) / 100.0F;
-            const float z = w * (static_cast<float>(rng() % 3001) / 1000.0F - 1.0F);  // z / w in [-1, 2]
-            tri[k].pos = {static_cast<float>(rng() % 2001) / 1000.0F - 1.0F, static_cast<float>(rng() % 2001) / 1000.0F - 1.0F, z, w};
+            tri[k].pos = {w * value(range), w * value(range), w * (0.5F + value(0.75F)), w};
             tri[k].weights[k] = 1.0;
         }
-        bool isClipped = false;
-        const auto poly = SoftwareGpu::clipNearFar(tri, isClipped);
-        bool allIn = true, allOutNear = true, allOutFar = true;
-        for (const auto& v : tri) {
-            const bool near = v.pos[2] >= 0.0F, far = static_cast<double>(v.pos[3]) - static_cast<double>(v.pos[2]) >= 0.0;
-            allIn = allIn && near && far;
-            allOutNear = allOutNear && !near;
-            allOutFar = allOutFar && !far;
-        }
-        if (allIn) {
-            ++inside;
-            EXPECT_FALSE(isClipped);
-            ASSERT_EQ(poly.size(), 3U);
-            for (std::size_t k = 0; k < 3; ++k) EXPECT_EQ(std::memcmp(poly[k].pos.data(), tri[k].pos.data(), 16), 0);
-            continue;
-        }
-        EXPECT_TRUE(isClipped);
-        if (allOutNear || allOutFar) {
-            EXPECT_TRUE(poly.empty());
-        }
-        if (poly.empty()) {
-            ++rejected;
-            continue;
-        }
-        ++clipped;
-        maxVertices = std::max<uint64_t>(maxVertices, poly.size());
-        EXPECT_LE(poly.size(), 5U);  // a triangle cut by two planes
-        for (const auto& v : poly) {
-            double sum = 0, x[4] = {0, 0, 0, 0};
-            for (std::size_t k = 0; k < 3; ++k) {
-                EXPECT_GE(v.weights[k], -1e-12);
-                sum += v.weights[k];
-                for (std::size_t c = 0; c < 4; ++c) x[c] += v.weights[k] * static_cast<double>(tri[k].pos[c]);
+        for (const bool view : {false, true}) {
+            Counts& n = counts[view ? 1 : 0];
+            SoftwareGpu::Clip outcome = SoftwareGpu::Clip::Inside;
+            const auto poly = SoftwareGpu::clipTriangle(tri, outcome, !view);
+            bool outsideOne = false, allIn = true;
+            for (int plane = 0; plane < 6; ++plane) {
+                bool allOut = true;
+                for (const auto& v : tri) {
+                    allOut = allOut && dist(v.pos, plane, true) < 0.0;
+                    allIn = allIn && dist(v.pos, plane, view) >= 0.0;
+                }
+                outsideOne = outsideOne || allOut;
             }
-            EXPECT_NEAR(sum, 1.0, 1e-12);
-            const double w = v.pos[3];
-            for (std::size_t c = 0; c < 4; ++c) EXPECT_NEAR(v.pos[c], x[c], 1e-5 * (1.0 + std::fabs(x[c])));
-            EXPECT_GE(v.pos[2], -1e-6 * w);  // on or inside the near plane (rounded to float)
-            EXPECT_GE(w - static_cast<double>(v.pos[2]), -1e-6 * w);
+            if (outsideOne) {
+                ++n.rejected;
+                EXPECT_EQ(outcome, SoftwareGpu::Clip::Rejected);
+                EXPECT_TRUE(poly.empty());
+                continue;
+            }
+            if (allIn) {
+                ++n.inside;
+                EXPECT_EQ(outcome, SoftwareGpu::Clip::Inside);
+                ASSERT_EQ(poly.size(), 3U);
+                for (std::size_t k = 0; k < 3; ++k) EXPECT_EQ(std::memcmp(poly[k].pos.data(), tri[k].pos.data(), 16), 0);
+                continue;
+            }
+            if (poly.empty()) {  // crossing several planes, nothing of it inside the clipping planes
+                ++n.emptied;
+                EXPECT_EQ(outcome, SoftwareGpu::Clip::Rejected);
+                continue;
+            }
+            EXPECT_EQ(outcome, SoftwareGpu::Clip::Clipped);
+            ++n.clipped;
+            n.maxVertices = std::max<uint64_t>(n.maxVertices, poly.size());
+            EXPECT_LE(poly.size(), 9U);  // a triangle cut by six planes at most
+            for (const auto& v : poly) {
+                double sum = 0, x[4] = {0, 0, 0, 0};
+                for (std::size_t k = 0; k < 3; ++k) {
+                    EXPECT_GE(v.weights[k], -1e-12);
+                    sum += v.weights[k];
+                    for (std::size_t c = 0; c < 4; ++c) x[c] += v.weights[k] * static_cast<double>(tri[k].pos[c]);
+                }
+                EXPECT_NEAR(sum, 1.0, 1e-12);
+                for (std::size_t c = 0; c < 4; ++c) EXPECT_NEAR(v.pos[c], x[c], 1e-5 * (1.0 + std::fabs(x[c])));
+                const double scale = 1e-5 * (std::fabs(static_cast<double>(v.pos[0])) + std::fabs(static_cast<double>(v.pos[1])) +
+                                             static_cast<double>(v.pos[3]));
+                for (int plane = 0; plane < 6; ++plane) EXPECT_GE(dist(v.pos, plane, view), -scale) << "plan " << plane;
+            }
         }
     }
-    std::cout << std::format("[ rdna ] decoupage de 20000 triangles : {} entiers, {} decoupes (jusqu'a {} sommets), {} rejetes\n",
-                             inside, clipped, maxVertices, rejected);
-    EXPECT_GT(inside, 500U);
-    EXPECT_GT(clipped, 1000U);
-    EXPECT_GT(rejected, 1000U);
-    EXPECT_EQ(maxVertices, 5U);
+    for (const bool view : {false, true}) {
+        const Counts& n = counts[view ? 1 : 0];
+        std::cout << std::format("[ rdna ] decoupage de 20000 triangles ({}) : {} entiers, {} decoupes (jusqu'a {} sommets), {} rejetes, "
+                                 "{} sans reste\n",
+                                 view ? "plans de la vue" : "bande de garde", n.inside, n.clipped, n.maxVertices, n.rejected, n.emptied);
+        EXPECT_GT(n.inside, 300U);
+        EXPECT_GT(n.clipped, 1000U);
+        EXPECT_GT(n.rejected, 1000U);
+        EXPECT_GE(n.maxVertices, 6U);
+    }
+    EXPECT_GT(counts[0].inside, counts[1].inside);  // the guard band keeps whole more triangles
 }
 
-// Two triangles sharing an edge that crosses a plane, the edge given in both orders: the clipped points
-// on it are the same bits (computed from the inside vertex), so no crack opens between them.
+// Two triangles sharing an edge that crosses a plane (near, far, a side of the guard band), the edge given in
+// both orders: the clipped points on it are the same bits (computed from the inside vertex), so no crack opens.
 TEST(Rdna3dTest, SharedEdgesAreClippedAtTheSamePoints) {
     std::mt19937 rng(5);
-    for (int round = 0; round < 2000; ++round) {
+    for (int round = 0; round < 4000; ++round) {
         auto random = [&](float zw) {
             const float w = 1.0F + static_cast<float>(rng() % 1000) / 200.0F;
             return std::array<float, 4>{static_cast<float>(rng() % 2001) / 1000.0F - 1.0F, static_cast<float>(rng() % 2001) / 1000.0F - 1.0F, zw * w, w};
         };
-        const int plane = round % 2;
-        const auto in = random(0.5F), out = random(plane == 0 ? -0.5F : 1.5F), c = random(0.4F), d = random(0.6F);
+        const int plane = round % 4;
+        const auto in = random(0.5F), c = random(0.4F), d = random(0.6F);
+        auto out = random(plane == 0 ? -0.5F : plane == 1 ? 1.5F : 0.5F);
+        if (plane == 2) out[0] = 3.0F * out[3];   // beyond x = 2w
+        if (plane == 3) out[1] = -3.0F * out[3];  // beyond y = -2w
         std::array<SoftwareGpu::ClipVertex, 3> t1{}, t2{};
         t1[0].pos = in;
         t1[1].pos = out;
@@ -458,9 +579,9 @@ TEST(Rdna3dTest, SharedEdgesAreClippedAtTheSamePoints) {
         t2[1].pos = in;
         t2[2].pos = d;
         for (std::size_t k = 0; k < 3; ++k) t1[k].weights[k] = t2[k].weights[k] = 1.0;
-        bool clipped = false;
-        const auto p1 = SoftwareGpu::clipNearFar(t1, clipped);
-        const auto p2 = SoftwareGpu::clipNearFar(t2, clipped);
+        SoftwareGpu::Clip outcome = SoftwareGpu::Clip::Inside;
+        const auto p1 = SoftwareGpu::clipTriangle(t1, outcome);
+        const auto p2 = SoftwareGpu::clipTriangle(t2, outcome);
         // The point of the shared edge: weight 0 on the third corner.
         auto onEdge = [](const std::vector<SoftwareGpu::ClipVertex>& p, std::size_t third) {
             for (const auto& v : p) {
@@ -472,6 +593,41 @@ TEST(Rdna3dTest, SharedEdgesAreClippedAtTheSamePoints) {
         ASSERT_TRUE(std::isfinite(a[0])) << round;
         EXPECT_EQ(std::memcmp(a.data(), b.data(), 16), 0) << "manche " << round;
     }
+}
+
+// Facing: the sign of the area in framebuffer coordinates (y down), as Vulkan; front = counter-clockwise by
+// default, clockwise with frontClockwise; zero area: back either way (measured on llvmpipe); the same for
+// every rotation of the vertices, and the sign of Vulkan's area formula (in double) whenever it is not tiny.
+TEST(Rdna3dTest, FacingFollowsTheAreaInFramebufferCoordinates) {
+    using Tri = std::array<std::array<float, 2>, 3>;
+    const Tri cw = {{{32, 24}, {48, 24}, {32, 36}}}, ccw = {{{32, 24}, {32, 36}, {48, 24}}}, flat = {{{32, 24}, {40, 30}, {48, 36}}};
+    EXPECT_FALSE(SoftwareGpu::frontFacing(cw, false));
+    EXPECT_TRUE(SoftwareGpu::frontFacing(cw, true));
+    EXPECT_TRUE(SoftwareGpu::frontFacing(ccw, false));
+    EXPECT_FALSE(SoftwareGpu::frontFacing(ccw, true));
+    EXPECT_FALSE(SoftwareGpu::frontFacing(flat, false));
+    EXPECT_FALSE(SoftwareGpu::frontFacing(flat, true));
+    std::mt19937 rng(17);
+    uint64_t checked = 0;
+    for (int round = 0; round < 100000; ++round) {
+        Tri t{};
+        for (auto& v : t) v = {static_cast<float>(rng() % 200001) / 100.0F - 1000.0F, static_cast<float>(rng() % 200001) / 100.0F - 1000.0F};
+        double sum = 0;  // Vulkan: a = -1/2 sum (x_i y_i+1 - x_i+1 y_i), counter-clockwise when a > 0
+        for (std::size_t i = 0; i < 3; ++i) {
+            const auto& p = t[i];
+            const auto& q = t[(i + 1) % 3];
+            sum += static_cast<double>(p[0]) * static_cast<double>(q[1]) - static_cast<double>(q[0]) * static_cast<double>(p[1]);
+        }
+        const double area = -0.5 * sum;
+        const bool front = SoftwareGpu::frontFacing(t, false);
+        if (std::fabs(area) > 1.0) {
+            EXPECT_EQ(front, SoftwareGpu::frontFacing({t[1], t[2], t[0]}, false));
+            EXPECT_EQ(front, !SoftwareGpu::frontFacing({t[0], t[2], t[1]}, false));
+            EXPECT_EQ(front, area > 0.0) << area;
+            ++checked;
+        }
+    }
+    EXPECT_GT(checked, 99000U);
 }
 
 // Blending on the bytes: every source, alpha and destination, against the nearest integer of the exact
@@ -574,6 +730,53 @@ TEST(Rdna3dTest, ReferenceScenesMatchTheModel) {
     EXPECT_GT(hidden, 100U);
 }
 
+// Closed cubes in the four cull modes and both front faces (v0.14): the reference renders them like the model,
+// colours and depth bit for bit, with the same counts (culled sub-triangles included).
+TEST(Rdna3dTest, ReferenceCubesMatchTheModelInEveryCullMode) {
+    std::mt19937 rng(515);
+    Executors3d ex(false);
+    ClipStats total;
+    uint64_t culledBack = 0, culledFront = 0;
+    for (int round = 0; round < 3; ++round) {
+        const Scene3d s = cubeScene(rng, 16);
+        const Texture tex = randomTexture(rng);
+        for (unsigned mode = 0; mode < 8; ++mode) {
+            DrawState st = kOpaque;
+            st.cullFront = (mode & 1) != 0;
+            st.cullBack = (mode & 2) != 0;
+            st.clockwise = (mode & 4) != 0;
+            ex.setup(s, tex);
+            ex.loadPrograms("gfx_ps_colour");
+            Frame model;
+            const ClipStats before = ex.reference.clipStats();
+            const ClipStats want = modelDraw(s.pool, s.opaque, "gfx_ps_colour", tex, st, model);
+            ex.run(Executors3d::draw(static_cast<uint32_t>(s.opaque.size()), false, ex.offset16, st));
+            const ClipStats got = minus(ex.reference.clipStats(), before);
+            EXPECT_EQ(Executors3d::words(ex.reference.image(0)), model.colour) << "manche " << round << ", mode " << mode;
+            EXPECT_EQ(Executors3d::words(ex.reference.image(4)), model.depth) << "manche " << round << ", mode " << mode;
+            EXPECT_TRUE(sameStats(got, want)) << describe(got) << " / modele : " << describe(want);
+            const uint64_t out = want.inside + want.produced;
+            if (st.cullFront && st.cullBack) {
+                EXPECT_EQ(want.culled, out);
+            }
+            if (!st.cullFront && !st.cullBack) {
+                EXPECT_EQ(want.culled, 0U);
+            }
+            if (mode == 2) culledBack += want.culled;
+            if (mode == 1) culledFront += want.culled;
+            if (mode == 2) add(total, want);
+        }
+    }
+    std::cout << std::format("[ rdna ] cubes fermes, faces arriere eliminees : {} ; faces avant eliminees : {}\n", describe(total), culledFront);
+    // Back faces of closed cubes: about half of what leaves the clipping; front and back together: all of it.
+    const uint64_t out = total.inside + total.produced;
+    EXPECT_GT(total.clipped, 10U);
+    EXPECT_GT(total.rejected, 10U);
+    EXPECT_GT(culledBack, out / 3);
+    EXPECT_LT(culledBack, 2 * out / 3);
+    EXPECT_EQ(culledBack + culledFront, out);  // every sub-triangle is a front or a back face
+}
+
 // An indexed draw gives the image of the same triangles listed vertex by vertex (the vertex shader runs
 // on the ids read from the index buffer); 16- and 32-bit indices, offsets.
 TEST(Rdna3dTest, IndexedDrawsEqualTheExpandedLists) {
@@ -640,7 +843,7 @@ TEST(Rdna3dCommandsTest, RefusalsAreExplicitAndDrawsAreCounted) {
     shortPacket.raw({header(op::DrawRdna3d, 23), 0, kNone, 0, 1, 3, kNone, 0, 0, kNone, kNone, kNone, kNone, kNone, kNone, kNone, kNone, 0, 0, 0, 0, 0,
                      0, 0});
     cases.push_back({"paquet court", shortPacket, "24 mots attendus, 23 recus"});
-    cases.push_back({"etat inconnu", draw3d(kNone, 3, kNone, 0, 1U << 9), "etat 0x200 inconnu"});
+    cases.push_back({"etat inconnu", draw3d(kNone, 3, kNone, 0, 1U << 12), "etat 0x1000 inconnu"});
     cases.push_back({"profondeur inexistante", draw3d(7, 3, kNone, 0, test | less), "profondeur : surface 7 inexistante"});
     cases.push_back({"profondeur = cible", draw3d(0, 3, kNone, 0, test | less), "couleur et profondeur a la fois"});
     cases.push_back({"profondeur d'une autre taille", draw3d(2, 3, kNone, 0, test | less), "profondeur 8x8 pour une cible 16x16"});
@@ -775,11 +978,65 @@ TEST(Rdna3dVulkanTest, ScenesAreComparedAndTheDepthIsMeasured) {
     }
 }
 
-// Triangles inside the view cone (only the near and far planes cut them), drawn one by one: the number
-// of triangles leaving the Vulkan clipping stage (pipeline statistics) against the reference's (whole
-// triangles + triangles of the clipped polygons). Outside the cone, Vulkan also clips against the side
-// planes, which the reference does not (the rasterizer bounds the pixels): the counts are then not comparable.
-TEST(Rdna3dVulkanTest, ClippedTrianglesAreCountedTriangleByTriangle) {
+// llvmpipe's count of the primitives leaving its clipping stage for one draw of at most 1365 triangles (measured
+// on llvmpipe, docs/gpu-rdna.md section 12): what leaves the clipping (inside + produced) without culling; nothing
+// when both faces are culled; with one face culled, the culled sub-triangles are left out of the count when a
+// vertex of the draw is outside the view volume (the draw goes through llvmpipe's clipping pipeline, which also
+// culls), and counted otherwise (culled after the count, by the rasterizer). Vulkan defines the count before the
+// culling: the reference keeps both numbers.
+uint64_t llvmpipePrimitives(const ClipStats& c, bool outside, const DrawState& st) {
+    if (st.cullFront && st.cullBack) return 0;
+    const uint64_t out = c.inside + c.produced;
+    if (!st.cullFront && !st.cullBack) return out;
+    return outside ? out - c.culled : out;
+}
+// A vertex of the list outside the view volume (strict comparisons, measured: a vertex on a plane is inside).
+bool anyOutside(const Scene& pool, const std::vector<uint32_t>& ids) {
+    for (uint32_t id : ids) {
+        const RdnaExports v = modelVertex("gfx_vs_transform", pool, id);
+        const float x = f(v.pos[0]), y = f(v.pos[1]), z = f(v.pos[2]), w = f(v.pos[3]);
+        if (x > w || x < -w || y > w || y < -w || z < 0.0F || z > w) return true;
+    }
+    return false;
+}
+
+// Random triangles everywhere around the view volume: kind 0 flat (w = 1, z / w in [-0.5, 1.5]), kinds 1 and 2
+// in perspective (w = z of either sign, kind 1 with the near and far planes of scene3d); vertices up to 3.6 w
+// (kind 0: 6) from the centre, a third of the triangles small and inside the view volume.
+Scene3d everywhereScene(std::mt19937& rng, unsigned kind, unsigned triangles) {
+    Scene3d s = scene3d(rng, 2, 0, 0);
+    s.pool.vertices.clear();
+    s.opaque.clear();
+    if (kind == 0) s.pool.matrix = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    if (kind == 2) s.pool.matrix = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0};
+    std::uniform_real_distribution<float> big(-6.0F, 6.0F), zz(-0.5F, 1.5F), depth(-3.0F, 12.0F), small(-0.25F, 0.25F);
+    auto unit = [&] { return static_cast<float>(rng() % 1001) / 1000.0F; };
+    for (uint32_t k = 0; k < 3 * triangles; ++k) {
+        const bool inside = (k / 3) % 3 == 0;
+        float x = 0, y = 0, z = 0;
+        if (inside) {  // small, inside the view volume whatever the kind
+            const float zc = kind == 0 ? 0.5F : 4.0F;
+            z = zc + small(rng) * (kind == 0 ? 1.0F : 4.0F);
+            const float scale = kind == 0 ? 1.0F : std::fabs(z) * 0.5F;
+            x = (0.4F + small(rng)) * scale;
+            y = (-0.3F + small(rng)) * scale;
+        } else if (kind == 0) {
+            x = big(rng), y = big(rng), z = zz(rng);
+        } else {
+            z = depth(rng);
+            x = big(rng) * std::fabs(z) * 0.6F, y = big(rng) * std::fabs(z) * 0.6F;
+        }
+        s.pool.vertices.insert(s.pool.vertices.end(), {x, y, z, 1.0F, unit(), unit(), unit(), 1.0F, unit(), unit(), 0.0F, 0.0F});
+        s.opaque.push_back(k);
+    }
+    return s;
+}
+
+// Primitives leaving the clipping, Vulkan (pipeline statistics) against the reference, everywhere (beyond the
+// guard band, outside the view, behind the camera) and in every cull mode: random triangles drawn one by one,
+// then in batches of 10; and batches whose vertices are all inside the view volume, with and without one
+// triangle outside. Without culling the reference's count is Vulkan's; with culling, llvmpipe's rule above.
+TEST(Rdna3dVulkanTest, PrimitiveCountsEqualVulkanEverywhere) {
     auto probe = VulkanGpu::create();
     if (!probe) GTEST_SKIP() << probe.error();
     const bool llvmpipe = probe.value()->deviceName().find("llvmpipe") != std::string::npos;
@@ -787,34 +1044,528 @@ TEST(Rdna3dVulkanTest, ClippedTrianglesAreCountedTriangleByTriangle) {
     Executors3d ex(true);
     uint64_t probeIn = 0, probeOut = 0;
     if (!ex.vulkan->clippingStatistics(probeIn, probeOut)) GTEST_SKIP() << "statistiques du pipeline indisponibles";
-    uint64_t same = 0, different = 0;
+    uint64_t draws = 0, same = 0, sameUnculled = 0, drawsUnculled = 0, shown = 0;
     ClipStats total;
-    for (int round = 0; round < 2; ++round) {
-        const Scene3d s = frustumScene(rng, 100);
-        const Texture tex = randomTexture(rng);
-        ex.setup(s, tex);
+    auto measure = [&](const Scene3d& s, uint32_t first, uint32_t triangles, const DrawState& st, const char* what) {
+        const ClipStats before = ex.reference.clipStats();
+        uint64_t in0 = 0, out0 = 0, in1 = 0, out1 = 0;
+        (void)ex.vulkan->clippingStatistics(in0, out0);
+        ex.run(Executors3d::draw(3 * triangles, false, ex.offset16 + 6 * first, st));
+        (void)ex.vulkan->clippingStatistics(in1, out1);
+        const ClipStats c = minus(ex.reference.clipStats(), before);
+        const std::vector<uint32_t> ids(s.opaque.begin() + 3 * first, s.opaque.begin() + 3 * (first + triangles));
+        const uint64_t want = llvmpipePrimitives(c, anyOutside(s.pool, ids), st);
+        const bool equal = in1 - in0 == triangles && out1 - out0 == want;
+        ++draws;
+        same += equal ? 1U : 0U;
+        if (!st.cullFront && !st.cullBack) {
+            ++drawsUnculled;
+            sameUnculled += equal ? 1U : 0U;
+        }
+        if (!equal && ++shown <= 8) {
+            std::cout << std::format("[ rdna ] {} {} (faces {}{}{}) : reference {} ; attendu {} ; Vulkan {} -> {}\n", what, first,
+                                     st.cullFront ? "avant " : "", st.cullBack ? "arriere " : "", st.clockwise ? "horaire" : "",
+                                     describe(c), want, in1 - in0, out1 - out0);
+        }
+        add(total, c);
+    };
+    for (unsigned kind = 0; kind < 3; ++kind) {
+        const Scene3d s = everywhereScene(rng, kind, 150);
+        ex.setup(s, randomTexture(rng));
         ex.loadPrograms("gfx_ps_colour");
-        for (uint32_t t = 0; t < s.opaque.size() / 3; ++t) {
-            const ClipStats before = ex.reference.clipStats();
-            uint64_t in0 = 0, out0 = 0, in1 = 0, out1 = 0;
-            (void)ex.vulkan->clippingStatistics(in0, out0);
-            ex.run(Executors3d::draw(3, false, ex.offset16 + 6 * t, DrawState{}));
-            (void)ex.vulkan->clippingStatistics(in1, out1);
-            const ClipStats c = minus(ex.reference.clipStats(), before);
-            const bool equal = in1 - in0 == 1 && out1 - out0 == c.inside + c.produced;
-            (equal ? same : different) += 1;
-            if (!equal && different <= 5) {
-                std::cout << std::format("[ rdna ] triangle {} : reference {} ; Vulkan {} -> {}\n", t, describe(c), in1 - in0, out1 - out0);
-            }
-            total.triangles += c.triangles, total.inside += c.inside, total.clipped += c.clipped, total.produced += c.produced;
-            total.rejected += c.rejected, total.dropped += c.dropped;
+        for (uint32_t t = 0; t < 150; ++t) {
+            measure(s, t, 1, DrawState{}, "triangle");
+            DrawState st;
+            st.cullFront = (t % 3) != 1;
+            st.cullBack = (t % 3) != 0;
+            st.clockwise = (t / 3) % 2 == 1;
+            measure(s, t, 1, st, "triangle");
+        }
+        for (uint32_t b = 0; b < 15; ++b) {
+            DrawState st;
+            st.cullFront = (b & 1) != 0;
+            st.cullBack = (b & 2) != 0;
+            st.clockwise = (b & 4) != 0;
+            measure(s, 10 * b, 10, st, "lot");
         }
     }
-    std::cout << std::format("[ rdna ] decoupage triangle par triangle (cone de vue) : {} ; meme nombre en sortie de Vulkan : {} sur {}\n",
-                             describe(total), same, same + different);
-    EXPECT_GT(total.clipped, 30U);
-    EXPECT_GT(total.rejected, 10U);
+    // Batches inside the view volume (kind 0, every third triangle of everywhereScene is inside): culled after the
+    // count; the same batch with a triangle outside: culled before it.
+    {
+        Scene3d s = everywhereScene(rng, 0, 120);
+        std::vector<uint32_t> inside;
+        for (uint32_t t = 0; t < 120; t += 3) inside.insert(inside.end(), {3 * t, 3 * t + 1, 3 * t + 2});
+        inside.insert(inside.end(), {3 * 1, 3 * 1 + 1, 3 * 1 + 2});  // triangle 1: outside
+        s.opaque = inside;
+        ex.setup(s, randomTexture(rng));
+        ex.loadPrograms("gfx_ps_colour");
+        const uint32_t n = static_cast<uint32_t>(inside.size() / 3);
+        for (unsigned mode = 0; mode < 8; ++mode) {
+            DrawState st;
+            st.cullFront = (mode & 1) != 0;
+            st.cullBack = (mode & 2) != 0;
+            st.clockwise = (mode & 4) != 0;
+            EXPECT_FALSE(anyOutside(s.pool, std::vector<uint32_t>(inside.begin(), inside.end() - 3)));
+            EXPECT_TRUE(anyOutside(s.pool, inside));
+            measure(s, 0, n - 1, st, "lot interieur");
+            measure(s, 0, n, st, "lot interieur + exterieur");
+        }
+    }
+    std::cout << std::format("[ rdna ] primitives en sortie du decoupage, partout : {} ; Vulkan = reference sans elimination : {} sur {} "
+                             "dessins ; avec elimination (regle de llvmpipe) : {} sur {}\n",
+                             describe(total), sameUnculled, drawsUnculled, same - sameUnculled, draws - drawsUnculled);
+    EXPECT_GT(total.clipped, 200U);
+    EXPECT_GT(total.rejected, 200U);
+    EXPECT_GT(total.culled, 100U);
     if (llvmpipe) {
-        EXPECT_EQ(different, 0U);
+        EXPECT_EQ(same, draws);
+    }
+}
+
+// Closed cubes with face culling: Vulkan's colours and depth against the reference's (bounds measured on
+// llvmpipe, as for the scenes of v0.13), and the primitives counted by both. The cubes intersect: on the line
+// where two faces cross, the depths differ by less than the gap between the reference's depth (snapped
+// positions) and llvmpipe's (unsnapped), so the depth test may keep another face; every pixel differing by more
+// than 1 must be explained so: the model with the depth of the unsnapped positions gives Vulkan's colour there.
+TEST(Rdna3dVulkanTest, CulledCubesAreCompared) {
+    auto probe = VulkanGpu::create();
+    if (!probe) GTEST_SKIP() << probe.error();
+    const bool llvmpipe = probe.value()->deviceName().find("llvmpipe") != std::string::npos;
+    std::mt19937 rng(9191);
+    Executors3d ex(true);
+    uint64_t pixels = 0, colourDiff = 0, colourOver1 = 0, depthCoverage = 0, countsEqual = 0, draws = 0, explained = 0;
+    unsigned maxChannel = 0, maxUnexplained = 0;
+    auto channelGap = [](uint32_t a, uint32_t b) {
+        unsigned m = 0;
+        for (unsigned ch = 0; ch < 4; ++ch) {
+            const int x = static_cast<int>((a >> (8 * ch)) & 0xFF), y = static_cast<int>((b >> (8 * ch)) & 0xFF);
+            m = std::max(m, static_cast<unsigned>(std::abs(x - y)));
+        }
+        return m;
+    };
+    for (int round = 0; round < 3; ++round) {
+        const Scene3d s = cubeScene(rng, 16);
+        const Texture tex = randomTexture(rng);
+        for (unsigned mode : {2U, 5U, 3U, 0U}) {  // back faces; front faces with the clockwise front; both; none
+            DrawState st = kOpaque;
+            st.cullFront = (mode & 1) != 0;
+            st.cullBack = (mode & 2) != 0;
+            st.clockwise = (mode & 4) != 0;
+            ex.setup(s, tex);
+            ex.loadPrograms("gfx_ps_colour");
+            const ClipStats before = ex.reference.clipStats();
+            uint64_t in0 = 0, out0 = 0, in1 = 0, out1 = 0;
+            const bool statistics = ex.vulkan->clippingStatistics(in0, out0);
+            ex.run(Executors3d::draw(static_cast<uint32_t>(s.opaque.size()), false, ex.offset16, st));
+            (void)ex.vulkan->clippingStatistics(in1, out1);
+            const ClipStats c = minus(ex.reference.clipStats(), before);
+            if (statistics) {
+                ++draws;
+                countsEqual += out1 - out0 == llvmpipePrimitives(c, anyOutside(s.pool, s.opaque), st) ? 1U : 0U;
+            }
+            Frame unsnapped;
+            modelDraw(s.pool, s.opaque, "gfx_ps_colour", tex, st, unsnapped, {true, nullptr});
+            const auto refColour = Executors3d::words(ex.reference.image(0)), vkColour = Executors3d::words(ex.vulkan->image(0));
+            const auto refDepth = Executors3d::words(ex.reference.image(4)), vkDepth = Executors3d::words(ex.vulkan->image(4));
+            for (std::size_t k = 0; k < refColour.size(); ++k) {
+                pixels += refColour[k] != kBackground ? 1U : 0U;
+                if ((refDepth[k] != kDepthFar) != (vkDepth[k] != kDepthFar)) ++depthCoverage;
+                if (refColour[k] == vkColour[k]) continue;
+                ++colourDiff;
+                const unsigned m = channelGap(refColour[k], vkColour[k]);
+                maxChannel = std::max(maxChannel, m);
+                if (m <= 1) continue;
+                ++colourOver1;
+                if (channelGap(unsnapped.colour[k], vkColour[k]) <= 1) {
+                    ++explained;
+                } else {
+                    maxUnexplained = std::max(maxUnexplained, m);
+                }
+            }
+            if (mode == 3) {
+                EXPECT_EQ(Executors3d::words(ex.reference.image(0)), std::vector<uint32_t>(std::size_t{kW} * kH, kBackground));
+            }
+        }
+    }
+    std::cout << std::format("[ rdna ] cubes avec elimination des faces (Vulkan) : {} pixels dessines ; couleur : {} pixels differents ({} de "
+                             "plus de 1, dont {} expliques par la profondeur des positions non arrondies), ecart max {} ({} hors de ces "
+                             "pixels) ; profondeur ecrite d'un seul cote : {} ; comptes egaux : {} sur {} dessins\n",
+                             pixels, colourDiff, colourOver1, explained, maxChannel, maxUnexplained, depthCoverage, countsEqual, draws);
+    EXPECT_GT(pixels, 3000U);
+    if (llvmpipe) {
+        EXPECT_EQ(explained, colourOver1);
+        EXPECT_LE(colourOver1, pixels / 200);
+        EXPECT_LE(depthCoverage, pixels / 200);
+        EXPECT_EQ(countsEqual, draws);
+    }
+}
+
+// --------------------------------------------------------------------------------------------------
+// v0.14: several colour targets (mrt0 to mrt7) and the depth written by the pixel shader (mrtz).
+// --------------------------------------------------------------------------------------------------
+
+namespace {
+
+struct MrtCase {
+    const char* what;
+    const char* ps;
+    uint32_t opaqueTargets, transparentTargets;
+    bool depth;
+};
+// gfx_ps_mrt8: 8 targets, or targets 1, 2, 5 and 7 (holes, target 0 unbound) without depth surface;
+// gfx_ps_gbuffer: mrt0 to mrt2 and mrtz (the depth test after the shader; NaN and values outside [0, 1] among the
+// depths it exports), then mrt2 unbound (its export ignored);
+// mrtz with one target.
+const MrtCase kMrtCases[] = {{"8 cibles", "gfx_ps_mrt8", 0xFF, 0xFF, true},
+                             {"cibles 1, 2, 5, 7 sans profondeur", "gfx_ps_mrt8", 0xA6, 0xA6, false},
+                             {"G-buffer et mrtz", "gfx_ps_gbuffer", 0x07, 0x03, true},
+                             {"mrtz, une cible", "gfx_ps_gbuffer", 0x01, 0x01, true}};
+
+std::pair<DrawState, DrawState> mrtStates(const MrtCase& c) {
+    DrawState opaque = c.depth ? kOpaque : DrawState{}, transparent = c.depth ? kTransparent : DrawState{false, false, true, 1};
+    opaque.targets = c.opaqueTargets;
+    transparent.targets = c.transparentTargets;
+    return {opaque, transparent};
+}
+
+}  // namespace
+
+// The reference against the model: every target (bound or not: an unbound target stays untouched), the depth
+// and the clipping counts identical, for the cases above and for culled cubes drawn into 8 targets.
+TEST(Rdna3dTest, MultipleTargetsAndShaderDepthMatchTheModel) {
+    std::mt19937 rng(1414);
+    Executors3d ex(false);
+    uint64_t compared = 0, written = 0, nanDepths = 0, clampedDepths = 0;
+    ModelOptions options;
+    options.nanDepths = &nanDepths;
+    options.clampedDepths = &clampedDepths;
+    auto check = [&](const Frame& model, const char* what) {
+        for (unsigned k = 0; k < kRdnaMaxTargets; ++k) {
+            const auto got = Executors3d::words(ex.reference.image(Executors3d::targetId(k)));
+            Frame& m = const_cast<Frame&>(model);
+            EXPECT_EQ(got, m.target(k)) << what << " : cible " << k;
+            for (uint32_t v : got) written += v != kBackground ? 1U : 0U;
+            compared += got.size();
+        }
+        EXPECT_EQ(Executors3d::words(ex.reference.image(4)), model.depth) << what << " : profondeur";
+    };
+    for (int round = 0; round < 2; ++round) {
+        const Scene3d s = scene3d(rng, 7, 24, 10);
+        const Texture tex = randomTexture(rng);
+        for (const MrtCase& c : kMrtCases) {
+            ex.setup(s, tex);
+            ex.setupTargets();
+            ex.loadPrograms(c.ps);
+            const auto [opaque, transparent] = mrtStates(c);
+            Frame model;
+            const ClipStats before = ex.reference.clipStats();
+            ex.run(Executors3d::draw(static_cast<uint32_t>(s.opaque.size()), false, ex.offset16, opaque));
+            ex.run(Executors3d::draw(static_cast<uint32_t>(s.transparent.size()), true, ex.offset32, transparent));
+            ClipStats want = modelDraw(s.pool, s.opaque, c.ps, tex, opaque, model, options);
+            add(want, modelDraw(s.pool, s.transparent, c.ps, tex, transparent, model, options));
+            const ClipStats got = minus(ex.reference.clipStats(), before);
+            EXPECT_TRUE(sameStats(got, want)) << c.what << " : " << describe(got) << " ; modele " << describe(want);
+            check(model, c.what);
+        }
+        const Scene3d cubes = cubeScene(rng, 12);
+        for (unsigned mode : {2U, 5U}) {
+            DrawState st = kOpaque;
+            st.cullFront = (mode & 1) != 0;
+            st.cullBack = (mode & 2) != 0;
+            st.clockwise = (mode & 4) != 0;
+            st.targets = 0xFF;
+            ex.setup(cubes, tex);
+            ex.setupTargets();
+            ex.loadPrograms("gfx_ps_mrt8");
+            Frame model;
+            const ClipStats before = ex.reference.clipStats();
+            ex.run(Executors3d::draw(static_cast<uint32_t>(cubes.opaque.size()), false, ex.offset16, st));
+            const ClipStats want = modelDraw(cubes.pool, cubes.opaque, "gfx_ps_mrt8", tex, st, model);
+            EXPECT_TRUE(sameStats(minus(ex.reference.clipStats(), before), want)) << "cubes";
+            check(model, "cubes, 8 cibles");
+        }
+    }
+    std::cout << std::format("[ rdna ] cibles multiples, reference = modele : {} pixels compares (8 cibles par dessin), {} ecrits ; "
+                             "mrtz : {} profondeur(s) NaN, {} hors de [0, 1]\n",
+                             compared, written, nanDepths, clampedDepths);
+    EXPECT_GT(written, 30000U);
+    EXPECT_GT(nanDepths, 100U);  // gfx_ps_gbuffer: NaN where alpha < 0.75 (transparent triangles), 1.5 u - 0.25 elsewhere
+    EXPECT_GT(clampedDepths, 100U);
+}
+
+// Vulkan against the reference with several targets and mrtz: every target compared pixel by pixel, the depth in
+// ulp, the primitives counted by both (llvmpipe: no guard band with several targets, as with a depth surface).
+TEST(Rdna3dVulkanTest, MultipleTargetsAndShaderDepthAreCompared) {
+    auto probe = VulkanGpu::create();
+    if (!probe) GTEST_SKIP() << probe.error();
+    const bool llvmpipe = probe.value()->deviceName().find("llvmpipe") != std::string::npos;
+    std::mt19937 rng(2828);
+    Executors3d ex(true);
+    uint64_t probeIn = 0, probeOut = 0;
+    const bool statistics = ex.vulkan->clippingStatistics(probeIn, probeOut);
+    struct Measure {
+        uint64_t pixels = 0, differing = 0, over1 = 0, depthPixels = 0, depthDiffering = 0, depthCoverage = 0, depthMaxUlp = 0;
+        unsigned maxChannel = 0;
+        double depthMaxAbsolute = 0.0;
+        uint64_t draws = 0, countsEqual = 0;
+    };
+    std::map<std::string, Measure> measures;
+    auto compare = [&](Measure& m, uint32_t targets) {
+        for (unsigned k = 0; k < kRdnaMaxTargets; ++k) {
+            const auto ref = Executors3d::words(ex.reference.image(Executors3d::targetId(k)));
+            const auto vk = Executors3d::words(ex.vulkan->image(Executors3d::targetId(k)));
+            if (!((targets >> k) & 1)) {
+                EXPECT_EQ(vk, std::vector<uint32_t>(std::size_t{kW} * kH, kBackground)) << "cible " << k << " non liee";
+                continue;
+            }
+            for (std::size_t p = 0; p < ref.size(); ++p) {
+                m.pixels += ref[p] != kBackground ? 1U : 0U;
+                if (ref[p] == vk[p]) continue;
+                ++m.differing;
+                unsigned gap = 0;
+                for (unsigned ch = 0; ch < 4; ++ch) {
+                    const int a = static_cast<int>((ref[p] >> (8 * ch)) & 0xFF), b = static_cast<int>((vk[p] >> (8 * ch)) & 0xFF);
+                    gap = std::max(gap, static_cast<unsigned>(std::abs(a - b)));
+                }
+                m.maxChannel = std::max(m.maxChannel, gap);
+                m.over1 += gap > 1 ? 1U : 0U;
+            }
+        }
+        const auto refDepth = Executors3d::words(ex.reference.image(4)), vkDepth = Executors3d::words(ex.vulkan->image(4));
+        for (std::size_t p = 0; p < refDepth.size(); ++p) {
+            const bool a = refDepth[p] != kDepthFar, b = vkDepth[p] != kDepthFar;
+            m.depthPixels += a ? 1U : 0U;
+            if (a != b) {
+                ++m.depthCoverage;
+            } else if (refDepth[p] != vkDepth[p]) {
+                ++m.depthDiffering;
+                m.depthMaxUlp = std::max(m.depthMaxUlp, floatUlpDistance(refDepth[p], vkDepth[p]));
+                m.depthMaxAbsolute = std::max(m.depthMaxAbsolute, std::fabs(static_cast<double>(f(refDepth[p])) - static_cast<double>(f(vkDepth[p]))));
+            }
+        }
+    };
+    auto drawCounted = [&](Measure& m, const Scene3d& s, const std::vector<uint32_t>& ids, bool indexed32, uint32_t offset, const DrawState& st) {
+        const ClipStats before = ex.reference.clipStats();
+        uint64_t in0 = 0, out0 = 0, in1 = 0, out1 = 0;
+        (void)ex.vulkan->clippingStatistics(in0, out0);
+        ex.run(Executors3d::draw(static_cast<uint32_t>(ids.size()), indexed32, offset, st));
+        (void)ex.vulkan->clippingStatistics(in1, out1);
+        if (!statistics) return;
+        const ClipStats c = minus(ex.reference.clipStats(), before);
+        ++m.draws;
+        m.countsEqual += in1 - in0 == c.triangles && out1 - out0 == llvmpipePrimitives(c, anyOutside(s.pool, ids), st) ? 1U : 0U;
+    };
+    for (int round = 0; round < 3; ++round) {
+        const Scene3d s = scene3d(rng, 7, 24, 10);
+        const Texture tex = randomTexture(rng);
+        for (const MrtCase& c : kMrtCases) {
+            ex.setup(s, tex);
+            ex.setupTargets();
+            ex.loadPrograms(c.ps);
+            const auto [opaque, transparent] = mrtStates(c);
+            Measure& m = measures[c.what];
+            drawCounted(m, s, s.opaque, false, ex.offset16, opaque);
+            drawCounted(m, s, s.transparent, true, ex.offset32, transparent);
+            compare(m, c.opaqueTargets | c.transparentTargets);
+        }
+        const Scene3d cubes = cubeScene(rng, 12);
+        for (unsigned mode : {2U, 5U}) {
+            DrawState st = kOpaque;
+            st.cullFront = (mode & 1) != 0;
+            st.cullBack = (mode & 2) != 0;
+            st.clockwise = (mode & 4) != 0;
+            st.targets = 0xFF;
+            ex.setup(cubes, tex);
+            ex.setupTargets();
+            ex.loadPrograms("gfx_ps_mrt8");
+            Measure& m = measures["cubes, 8 cibles, faces eliminees"];
+            drawCounted(m, cubes, cubes.opaque, false, ex.offset16, st);
+            compare(m, 0xFF);
+        }
+    }
+    for (const auto& [what, m] : measures) {
+        std::cout << std::format("[ rdna ] Vulkan, {} : {} pixels dessines (toutes cibles) ; {} differents ({} de plus de 1), ecart max {} ; "
+                                 "profondeur : {} pixels ecrits, {} differents ({} ulp et {:.3g} en valeur absolue au plus), {} ecrits d'un "
+                                 "seul cote ; comptes egaux : {} sur {} dessins\n",
+                                 what, m.pixels, m.differing, m.over1, m.maxChannel, m.depthPixels, m.depthDiffering, m.depthMaxUlp,
+                                 m.depthMaxAbsolute, m.depthCoverage, m.countsEqual, m.draws);
+        EXPECT_GT(m.pixels, 1000U) << what;
+        if (!llvmpipe) continue;
+        // Bounds measured on llvmpipe, as for the scenes of v0.13 (the depth of the shader, 1.5 u - 0.25, comes
+        // from the interpolated u: 1.5 times its rounding gap, the one of the colours; 0.0051 measured).
+        EXPECT_EQ(m.countsEqual, m.draws) << what;
+        EXPECT_LE(m.maxChannel, 3U) << what;
+        EXPECT_LE(m.over1, m.pixels / 500) << what;
+        EXPECT_LE(m.depthCoverage, m.depthPixels / 500) << what;
+        EXPECT_LE(m.depthMaxAbsolute, 8e-3) << what;
+    }
+}
+
+// DRAW_RDNA_MRT (0x11) through the processor: what it refuses, with the reason; valid draws counted.
+TEST(Rdna3dCommandsTest, MultipleTargetRefusalsAreExplicit) {
+    uint32_t vsFlags = 0, colourFlags = 0, mrtFlags = 0, gbufferFlags = 0;
+    loadGraphics("gfx_vs_basic", &vsFlags);
+    loadGraphics("gfx_ps_colour", &colourFlags);
+    loadGraphics("gfx_ps_mrt8", &mrtFlags);
+    loadGraphics("gfx_ps_gbuffer", &gbufferFlags);
+    const std::vector<uint32_t> vs = readWords("gfx_vs_basic"), colour = readWords("gfx_ps_colour"), mrt8 = readWords("gfx_ps_mrt8"),
+                                gbuffer = readWords("gfx_ps_gbuffer");
+    auto base = [&] {
+        Builder b;
+        for (uint32_t id = 0; id < 8; ++id) b.create(id, 16, 16);
+        b.create(8, 8, 8).create(9, 4, 1).create(10, 16, 16);
+        auto load = [&](uint8_t opcode, uint32_t id, uint32_t flags, const std::vector<uint32_t>& code) {
+            b.raw({header(opcode, static_cast<uint32_t>(2 + code.size())), id, flags & ~0xFFU});
+            b.w.insert(b.w.end(), code.begin(), code.end());
+        };
+        load(op::LoadRdnaVs, 0, vsFlags, vs);
+        load(op::LoadRdnaPs, 1, colourFlags, colour);
+        load(op::LoadRdnaPs, 2, mrtFlags, mrt8);
+        load(op::LoadRdnaPs, 3, gbufferFlags, gbuffer);
+        return b;
+    };
+    using Targets = std::array<uint32_t, 8>;
+    const Targets none = {kNone, kNone, kNone, kNone, kNone, kNone, kNone, kNone};
+    auto drawMrt = [&](Builder& b, const Targets& t, uint32_t depth, uint32_t ps, uint32_t state, uint32_t indices = kNone,
+                       uint32_t buffer0 = kNone, uint32_t words = 31) {
+        std::vector<uint32_t> packet = {header(op::DrawRdnaMrt, words)};
+        packet.insert(packet.end(), t.begin(), t.end());
+        packet.insert(packet.end(), {depth, 0, ps, 3, indices, 0, state, buffer0, kNone, kNone, kNone, kNone, kNone, kNone, kNone});
+        for (int k = 0; k < 8; ++k) packet.push_back(0);
+        packet.resize(words + 1, 0);
+        b.w.insert(b.w.end(), packet.begin(), packet.end());
+    };
+    auto with = [&](std::initializer_list<std::pair<unsigned, uint32_t>> bound) {
+        Targets t = none;
+        for (const auto& [k, id] : bound) t[k] = id;
+        return t;
+    };
+    const uint32_t test = kDraw3dDepthTest, less = 1U << kDraw3dCompareShift;
+    struct Case {
+        const char* what;
+        Targets t;
+        uint32_t depth, ps, state, indices, buffer0, words;
+        const char* message;
+    };
+    const Case cases[] = {
+        {"paquet court", with({{0, 0}}), kNone, 2, 0, kNone, kNone, 30, "31 mots attendus, 30 recus"},
+        {"aucune cible", none, kNone, 2, 0, kNone, kNone, 31, "aucune cible de couleur"},
+        {"cible inexistante", with({{0, 0}, {3, 42}}), kNone, 2, 0, kNone, kNone, 31, "cible 3 : surface 42 inexistante"},
+        {"meme surface deux fois", with({{1, 4}, {6, 4}}), kNone, 2, 0, kNone, kNone, 31, "la surface 4 serait les cibles 1 et 6"},
+        {"tailles differentes", with({{0, 0}, {2, 8}}), kNone, 2, 0, kNone, kNone, 31, "cible 2 de 8x8, la premiere cible fait 16x16"},
+        {"cible non exportee", with({{0, 0}, {1, 1}}), kNone, 1, 0, kNone, kNone, 31, "cible 1 liee, le shader de pixels 1 n'exporte pas mrt1"},
+        {"G-buffer : mrt5", with({{0, 0}, {5, 5}}), kNone, 3, 0, kNone, kNone, 31, "cible 5 liee, le shader de pixels 3 n'exporte pas mrt5"},
+        {"profondeur = une cible", with({{0, 0}, {4, 4}}), 4, 2, test | less, kNone, kNone, 31, "la surface 4 serait couleur et profondeur"},
+        {"indices = une cible", with({{0, 0}, {7, 7}}), kNone, 2, 0, 7, kNone, 31, "la surface 7 serait lue (indices) et dessinee"},
+        {"tampon = une cible", with({{2, 2}}), kNone, 2, 0, kNone, 2, 31, "la surface 2 serait lue (tampon 0) et dessinee"},
+        {"etat inconnu", with({{0, 0}}), kNone, 2, 1U << 12, kNone, kNone, 31, "etat 0x1000 inconnu"},
+    };
+    for (const Case& c : cases) {
+        auto p = CommandProcessor::create(Mode::Reference).value();
+        FakeGuest guest;
+        Builder b = base();
+        drawMrt(b, c.t, c.depth, c.ps, c.state, c.indices, c.buffer0, c.words);
+        EXPECT_EQ(submit(*p, guest, b), kErrInvalid) << c.what;
+        const GpuReport r = p->report();
+        ASSERT_EQ(r.errors.size(), 1U) << c.what;
+        EXPECT_NE(r.errors[0].find(c.message), std::string::npos) << c.what << " : " << r.errors[0];
+        EXPECT_EQ(r.rdnaDrawsMrt, 0U) << c.what;
+    }
+    // Valid: 8 targets with gfx_ps_mrt8, culled; the G-buffer with mrtz into targets 0 and 1 (mrt2 ignored) and a
+    // depth surface; gfx_ps_colour as target 3 alone (no target 0); then a DRAW_RDNA_3D (not counted as MRT).
+    auto p = CommandProcessor::create(Mode::Reference).value();
+    FakeGuest guest;
+    Builder ok = base();
+    drawMrt(ok, Targets{0, 1, 2, 3, 4, 5, 6, 7}, kNone, 2, kDraw3dCullBack);
+    drawMrt(ok, with({{0, 0}, {1, 1}}), 10, 3, test | kDraw3dDepthWrite | less);
+    drawMrt(ok, with({{0, 3}}), kNone, 1, 0);
+    ok.raw({header(op::DrawRdna3d, 24), 0, kNone, 0, 1, 3, kNone, 0, 0, kNone, kNone, kNone, kNone, kNone, kNone, kNone, kNone, 0, 0, 0, 0, 0, 0, 0, 0});
+    EXPECT_EQ(submit(*p, guest, ok), 0);
+    const GpuReport r = p->report();
+    EXPECT_TRUE(r.errors.empty()) << (r.errors.empty() ? "" : r.errors[0]);
+    EXPECT_EQ(r.rdnaDraws, 4U);
+    EXPECT_EQ(r.rdnaDrawsMrt, 3U);
+    EXPECT_EQ(r.rdnaCulledDraws, 1U);
+}
+
+// Throughput of the reference renderer (PS5V_SHADER_BENCH=1; skipped otherwise). The reference draws on one
+// thread: vertex shader, clipping, rasterization, early depth test, pixel shader (RDNA 2 interpreter, waves of
+// 32 fragments), late depth test, targets. The scenes of the tests (ground grid, free and transparent
+// triangles; closed cubes) on 64 x 48 and 1280 x 720 targets, the targets and the depth cleared before each
+// draw (not timed); triangles per second (submitted, before clipping) and pixel shader invocations per second.
+// Vulkan beside it (the second draw: the pipeline is built by the first), when there is a device.
+TEST(Rdna3dTest, ReferenceThroughput) {
+    if (!std::getenv("PS5V_SHADER_BENCH")) GTEST_SKIP() << "mesure de debit : PS5V_SHADER_BENCH=1";
+    using clock = std::chrono::steady_clock;
+    std::mt19937 rng(77);
+    const Scene3d scene = scene3d(rng, 24, 400, 200);
+    const Scene3d cubes = cubeScene(rng, 60);
+    const Texture tex = randomTexture(rng);
+    struct Bench {
+        const char* what;
+        const char* ps;
+        DrawState st;
+        bool transparent, cubes;
+    };
+    DrawState back = kOpaque, gbuffer = kOpaque, mrt8 = kOpaque;
+    back.cullBack = true;
+    gbuffer.targets = 7;
+    mrt8.targets = 0xFF;
+    const Bench benches[] = {
+        {"couleur, profondeur", "gfx_ps_colour", kOpaque, false, false},
+        {"couleur sans profondeur", "gfx_ps_colour", DrawState{}, false, false},
+        {"texture x couleur, profondeur", "gfx_ps_texture", kOpaque, false, false},
+        {"transparents (melange)", "gfx_ps_colour", kTransparent, true, false},
+        {"cubes, faces arriere eliminees", "gfx_ps_colour", back, false, true},
+        {"G-buffer (3 cibles, mrtz)", "gfx_ps_gbuffer", gbuffer, false, false},
+        {"8 cibles", "gfx_ps_mrt8", mrt8, false, false},
+    };
+    const auto probe = VulkanGpu::create();
+    const bool withVulkan = static_cast<bool>(probe);
+    if (withVulkan) std::cout << std::format("[ rdna ] Vulkan : {}\n", probe.value()->deviceName());
+    for (const auto& [w, h] : {std::pair<uint32_t, uint32_t>{kW, kH}, {1280, 720}}) {
+        Executors3d ex(withVulkan);
+        ex.width = w;
+        ex.height = h;
+        for (const Bench& b : benches) {
+            const Scene3d& s = b.cubes ? cubes : scene;
+            ex.loadPrograms(b.ps);
+            const RdnaDraw d = b.transparent ? Executors3d::draw(static_cast<uint32_t>(s.transparent.size()), true, ex.offset32, b.st)
+                                             : Executors3d::draw(static_cast<uint32_t>(s.opaque.size()), false, ex.offset16, b.st);
+            uint64_t triangles = 0, fragments = 0, draws = 0;
+            double seconds = 0;
+            while (seconds < 0.3 && draws < 400) {
+                ex.setup(s, tex);
+                ex.setupTargets();
+                const ClipStats before = ex.reference.clipStats();
+                const uint64_t shadedBefore = ex.reference.rdnaFragments();
+                const auto t0 = clock::now();
+                ex.reference.drawRdnaPipeline(d);
+                seconds += std::chrono::duration<double>(clock::now() - t0).count();
+                triangles += ex.reference.clipStats().triangles - before.triangles;
+                fragments += ex.reference.rdnaFragments() - shadedBefore;
+                ++draws;
+            }
+            EXPECT_GT(fragments, 0U) << b.what;
+            std::string vulkan;
+            if (ex.vulkan) {
+                double vk = 0;
+                for (int k = 0; k < 2; ++k) {
+                    ex.setup(s, tex);
+                    ex.setupTargets();
+                    ex.vulkan->finish();
+                    const auto t0 = clock::now();
+                    ex.vulkan->drawRdnaPipeline(d);
+                    ex.vulkan->finish();
+                    vk = std::chrono::duration<double>(clock::now() - t0).count();
+                }
+                vulkan = std::format(" ; Vulkan {:.2f} ms", 1e3 * vk);
+            }
+            const double perDraw = seconds / static_cast<double>(draws);
+            std::cout << std::format("[ rdna ] reference {}x{}, {:<31} : {:>5} triangles, {:>7} pixels ombres, {:7.2f} ms par dessin "
+                                     "({:4.0f} k triangles/s, {:5.2f} M pixels/s){}\n",
+                                     w, h, b.what, triangles / draws, fragments / draws, 1e3 * perDraw,
+                                     static_cast<double>(triangles) / seconds / 1e3, static_cast<double>(fragments) / seconds / 1e6, vulkan);
+        }
     }
 }

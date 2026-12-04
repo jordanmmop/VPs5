@@ -1,6 +1,8 @@
 #include "gpu/VulkanGpu.h"
 
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <map>
 #include <span>
 #include <chrono>
@@ -224,6 +226,8 @@ struct VulkanGpu::Impl {
             destroyArena();
             if (statsPool) DestroyQueryPool(device, statsPool, nullptr);
             if (depthPass) DestroyRenderPass(device, depthPass, nullptr);
+            for (const auto& [key, f] : targetFramebuffers) DestroyFramebuffer(device, f, nullptr);
+            for (const auto& [key, pass] : targetPasses) DestroyRenderPass(device, pass, nullptr);
             for (VkPipeline p : programs) {
                 if (p) DestroyPipeline(device, p, nullptr);
             }
@@ -435,63 +439,9 @@ struct VulkanGpu::Impl {
         auto fci = vk<VkFenceCreateInfo>(VK_STRUCTURE_TYPE_FENCE_CREATE_INFO);
         check(CreateFence(device, &fci, nullptr, &fence), "vkCreateFence");
 
-        // One colour attachment kept in GENERAL layout (also used by copies and clears).
-        VkAttachmentDescription att{};
-        att.format = kFormat;
-        att.samples = VK_SAMPLE_COUNT_1_BIT;
-        att.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-        att.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        att.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-        att.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        att.initialLayout = VK_IMAGE_LAYOUT_GENERAL;
-        att.finalLayout = VK_IMAGE_LAYOUT_GENERAL;
-        VkAttachmentReference ref{0, VK_IMAGE_LAYOUT_GENERAL};
-        VkSubpassDescription sub{};
-        sub.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-        sub.colorAttachmentCount = 1;
-        sub.pColorAttachments = &ref;
-        std::array<VkSubpassDependency, 2> deps{};
-        deps[0].srcSubpass = VK_SUBPASS_EXTERNAL;
-        deps[0].dstSubpass = 0;
-        deps[0].srcStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        deps[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        deps[0].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        deps[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        deps[1].srcSubpass = 0;
-        deps[1].dstSubpass = VK_SUBPASS_EXTERNAL;
-        deps[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        deps[1].dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        deps[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        deps[1].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT |
-                                VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        auto rpi = vk<VkRenderPassCreateInfo>(VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO);
-        rpi.attachmentCount = 1;
-        rpi.pAttachments = &att;
-        rpi.subpassCount = 1;
-        rpi.pSubpasses = &sub;
-        rpi.dependencyCount = static_cast<uint32_t>(deps.size());
-        rpi.pDependencies = deps.data();
-        check(CreateRenderPass(device, &rpi, nullptr, &renderPass), "vkCreateRenderPass");
-        // Colour + depth (v0.13): the depth attachment also kept in GENERAL layout, loaded and stored.
-        std::array<VkAttachmentDescription, 2> both = {att, att};
-        both[1].format = VK_FORMAT_D32_SFLOAT;
-        VkAttachmentReference depthRef{1, VK_IMAGE_LAYOUT_GENERAL};
-        sub.pDepthStencilAttachment = &depthRef;
-        constexpr VkPipelineStageFlags kTests =
-            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-        constexpr VkAccessFlags kDepthAccess =
-            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-        deps[0].srcStageMask |= kTests;
-        deps[0].dstStageMask |= kTests;
-        deps[0].srcAccessMask |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-        deps[0].dstAccessMask |= kDepthAccess;
-        deps[1].srcStageMask |= kTests;
-        deps[1].dstStageMask |= kTests;
-        deps[1].srcAccessMask |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-        deps[1].dstAccessMask |= kDepthAccess;
-        rpi.attachmentCount = static_cast<uint32_t>(both.size());
-        rpi.pAttachments = both.data();
-        check(CreateRenderPass(device, &rpi, nullptr, &depthPass), "vkCreateRenderPass (profondeur)");
+        // One colour attachment kept in GENERAL layout (also used by copies and clears); colour + depth (v0.13).
+        renderPass = makePass(1, false);
+        depthPass = makePass(1, true);
         if (statistics) {
             auto qpi = vk<VkQueryPoolCreateInfo>(VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO);
             qpi.queryType = VK_QUERY_TYPE_PIPELINE_STATISTICS;
@@ -575,10 +525,105 @@ struct VulkanGpu::Impl {
 
     static constexpr uint32_t kDescriptorSets = 256;  // per batch (the pool is reset by flush)
 
+    // Render pass of colour targets `mask` (bit k: attachment of location k; the others VK_ATTACHMENT_UNUSED up
+    // to the highest) and an optional D32_SFLOAT depth attachment (last), all kept in GENERAL layout, loaded and
+    // stored. Mask 1 without depth: renderPass; with depth: depthPass (v0.13); others for DRAW_RDNA_MRT (v0.14).
+    VkRenderPass makePass(uint32_t mask, bool depth) {
+        VkAttachmentDescription att{};
+        att.format = kFormat;
+        att.samples = VK_SAMPLE_COUNT_1_BIT;
+        att.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        att.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        att.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        att.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        att.initialLayout = VK_IMAGE_LAYOUT_GENERAL;
+        att.finalLayout = VK_IMAGE_LAYOUT_GENERAL;
+        std::vector<VkAttachmentDescription> atts;
+        std::vector<VkAttachmentReference> refs;
+        for (uint32_t k = 0; k < 32 && (mask >> k) != 0; ++k) {
+            if ((mask >> k) & 1) {
+                refs.push_back({static_cast<uint32_t>(atts.size()), VK_IMAGE_LAYOUT_GENERAL});
+                atts.push_back(att);
+            } else {
+                refs.push_back({VK_ATTACHMENT_UNUSED, VK_IMAGE_LAYOUT_GENERAL});
+            }
+        }
+        VkSubpassDescription sub{};
+        sub.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        sub.colorAttachmentCount = static_cast<uint32_t>(refs.size());
+        sub.pColorAttachments = refs.data();
+        VkAttachmentReference depthRef{static_cast<uint32_t>(atts.size()), VK_IMAGE_LAYOUT_GENERAL};
+        if (depth) {
+            VkAttachmentDescription d = att;
+            d.format = VK_FORMAT_D32_SFLOAT;
+            atts.push_back(d);
+            sub.pDepthStencilAttachment = &depthRef;
+        }
+        std::array<VkSubpassDependency, 2> deps{};
+        deps[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+        deps[0].dstSubpass = 0;
+        deps[0].srcStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        deps[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        deps[0].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        deps[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        deps[1].srcSubpass = 0;
+        deps[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+        deps[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        deps[1].dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        deps[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        deps[1].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT |
+                                VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        if (depth) {
+            constexpr VkPipelineStageFlags kTests =
+                VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+            constexpr VkAccessFlags kDepthAccess =
+                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            deps[0].srcStageMask |= kTests;
+            deps[0].dstStageMask |= kTests;
+            deps[0].srcAccessMask |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            deps[0].dstAccessMask |= kDepthAccess;
+            deps[1].srcStageMask |= kTests;
+            deps[1].dstStageMask |= kTests;
+            deps[1].srcAccessMask |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            deps[1].dstAccessMask |= kDepthAccess;
+        }
+        auto rpi = vk<VkRenderPassCreateInfo>(VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO);
+        rpi.attachmentCount = static_cast<uint32_t>(atts.size());
+        rpi.pAttachments = atts.data();
+        rpi.subpassCount = 1;
+        rpi.pSubpasses = &sub;
+        rpi.dependencyCount = static_cast<uint32_t>(deps.size());
+        rpi.pDependencies = deps.data();
+        VkRenderPass pass = VK_NULL_HANDLE;
+        check(CreateRenderPass(device, &rpi, nullptr, &pass), "vkCreateRenderPass");
+        return pass;
+    }
+    std::map<uint32_t, VkRenderPass> targetPasses;  // DRAW_RDNA_MRT: key = mask | depth << 8 (v0.14)
+    std::map<std::array<uint32_t, kRdnaMaxTargets + 1>, VkFramebuffer> targetFramebuffers;  // targets, depth surface
+    VkRenderPass passFor(uint32_t mask, bool depth) {
+        if (mask == 1) return depth ? depthPass : renderPass;
+        const uint32_t key = mask | (depth ? 1U << 8 : 0U);
+        if (auto it = targetPasses.find(key); it != targetPasses.end()) return it->second;
+        return targetPasses[key] = makePass(mask, depth);
+    }
+    void dropFramebuffersOf(uint32_t id) {  // a surface is recreated: framebuffers using it go
+        for (auto it = targetFramebuffers.begin(); it != targetFramebuffers.end();) {
+            if (std::find(it->first.begin(), it->first.end(), id) != it->first.end()) {
+                DestroyFramebuffer(device, it->second, nullptr);
+                it = targetFramebuffers.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
     // Depth state and blending: only for the 3D draws (v0.13); a depth state selects the colour + depth render pass.
     struct DrawState {
         bool depth = false, depthTest = false, depthWrite = false, blend = false;
         uint8_t compare = 0;
+        uint8_t cull = 0;            // VkCullModeFlags (v0.14)
+        bool clockwise = false;      // VkFrontFace (v0.14)
+        uint8_t targets = 1;         // colour targets bound (bit k: location k, v0.14)
     };
     VkPipeline createPipeline(VkShaderModule vs, VkShaderModule fs, const VkVertexInputBindingDescription& binding,
                               std::span<const VkVertexInputAttributeDescription> attrs, VkPipelineLayout pipelineLayout,
@@ -596,8 +641,8 @@ struct VulkanGpu::Impl {
         vp.scissorCount = 1;
         auto rs = vk<VkPipelineRasterizationStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO);
         rs.polygonMode = VK_POLYGON_MODE_FILL;
-        rs.cullMode = VK_CULL_MODE_NONE;
-        rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        rs.cullMode = state.cull;
+        rs.frontFace = state.clockwise ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
         rs.lineWidth = 1.0F;
         auto ms = vk<VkPipelineMultisampleStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO);
         ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
@@ -617,9 +662,11 @@ struct VulkanGpu::Impl {
         dss.depthTestEnable = state.depthTest ? VK_TRUE : VK_FALSE;
         dss.depthWriteEnable = state.depthWrite ? VK_TRUE : VK_FALSE;
         dss.depthCompareOp = static_cast<VkCompareOp>(state.compare);
+        // One blend state per colour attachment up to the highest target (the same for all of them).
+        const std::vector<VkPipelineColorBlendAttachmentState> blends(static_cast<std::size_t>(std::bit_width(unsigned{state.targets})), blend);
         auto cb = vk<VkPipelineColorBlendStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO);
-        cb.attachmentCount = 1;
-        cb.pAttachments = &blend;
+        cb.attachmentCount = static_cast<uint32_t>(blends.size());
+        cb.pAttachments = blends.data();
         const std::array<VkDynamicState, 2> dyn = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
         auto ds = vk<VkPipelineDynamicStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO);
         ds.dynamicStateCount = static_cast<uint32_t>(dyn.size());
@@ -645,7 +692,7 @@ struct VulkanGpu::Impl {
         gp.pDynamicState = &ds;
         gp.pDepthStencilState = state.depth ? &dss : nullptr;
         gp.layout = pipelineLayout;
-        gp.renderPass = state.depth ? depthPass : renderPass;
+        gp.renderPass = passFor(state.targets, state.depth);
         VkPipeline pipeline = VK_NULL_HANDLE;
         check(CreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &gp, nullptr, &pipeline), "vkCreateGraphicsPipelines");
         return pipeline;
@@ -866,6 +913,7 @@ void VulkanGpu::createSurface(unsigned id, uint32_t width, uint32_t height) {
         if (t.withDepth[id]) v.DestroyFramebuffer(v.device, t.withDepth[id], nullptr);
         t.withDepth[id] = VK_NULL_HANDLE;
     }
+    v.dropFramebuffersOf(id);  // and as one of several targets (v0.14)
     v.destroySurface(s);
     s.width = width;
     s.height = height;
@@ -1182,8 +1230,12 @@ void VulkanGpu::drawRdnaPipeline(const RdnaDraw& d) {
     state.depthWrite = d.depthWrite;
     state.compare = d.depthCompare;
     state.blend = d.blend;
+    state.cull = static_cast<uint8_t>((d.cullFront ? VK_CULL_MODE_FRONT_BIT : 0) | (d.cullBack ? VK_CULL_MODE_BACK_BIT : 0));
+    state.clockwise = d.frontClockwise;
+    state.targets = static_cast<uint8_t>(d.targetMask());
     const uint64_t stateBits = (state.depth ? 1U : 0U) | (state.depthTest ? 2U : 0U) | (state.depthWrite ? 4U : 0U) |
-                               (state.blend ? 8U : 0U) | (uint64_t{state.compare} << 4);
+                               (state.blend ? 8U : 0U) | (uint64_t{state.compare} << 4) | (uint64_t{state.cull} << 8) |
+                               (state.clockwise ? 1ULL << 10 : 0ULL) | (uint64_t{state.targets} << 11);
     const uint64_t key = ((vs.hash * 0x9E3779B97F4A7C15ULL) ^ ps.hash ^ (v.float64 ? 1ULL : 0ULL)) * 0x100000001B3ULL ^ stateBits;
     VkPipeline pipeline = VK_NULL_HANDLE;
     if (auto it = v.graphicsPipelines.find(key); it != v.graphicsPipelines.end()) {
@@ -1210,9 +1262,33 @@ void VulkanGpu::drawRdnaPipeline(const RdnaDraw& d) {
     }
     Impl::Surface& s = v.surfaces[d.surface];
     VkFramebuffer framebuffer = s.framebuffer;
-    if (state.depth) {
+    if (state.depth) v.ensureDepth(v.surfaces[d.depth]);
+    if (state.targets != 1) {  // several targets (v0.14): framebuffer per (targets, depth surface)
+        std::array<uint32_t, kRdnaMaxTargets + 1> fbKey{};
+        std::vector<VkImageView> views;
+        for (unsigned k = 0; k < kRdnaMaxTargets; ++k) {
+            fbKey[k] = d.target(k);
+            if (fbKey[k] != kNoBuffer) views.push_back(v.surfaces[fbKey[k]].view);
+        }
+        fbKey[kRdnaMaxTargets] = d.depth;
+        if (state.depth) views.push_back(v.surfaces[d.depth].depthView);
+        auto it = v.targetFramebuffers.find(fbKey);
+        if (it == v.targetFramebuffers.end()) {
+            auto fi = vk<VkFramebufferCreateInfo>(VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO);
+            fi.renderPass = v.passFor(state.targets, state.depth);
+            fi.attachmentCount = static_cast<uint32_t>(views.size());
+            fi.pAttachments = views.data();
+            fi.width = s.width;
+            fi.height = s.height;
+            fi.layers = 1;
+            VkFramebuffer f = VK_NULL_HANDLE;
+            check(v.CreateFramebuffer(v.device, &fi, nullptr, &f), "vkCreateFramebuffer (cibles)");
+            it = v.targetFramebuffers.emplace(fbKey, f).first;
+        }
+        framebuffer = it->second;
+        if (state.depth) v.syncDepth(v.surfaces[d.depth], true);
+    } else if (state.depth) {
         Impl::Surface& ds = v.surfaces[d.depth];
-        v.ensureDepth(ds);
         if (!s.withDepth[d.depth]) {
             const std::array<VkImageView, 2> views = {s.view, ds.depthView};
             auto fi = vk<VkFramebufferCreateInfo>(VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO);
@@ -1281,7 +1357,7 @@ void VulkanGpu::drawRdnaPipeline(const RdnaDraw& d) {
     v.barrier();
     if (v.statistics && v.queriesUsed == 0) v.CmdResetQueryPool(v.cmd, v.statsPool, 0, Impl::kQueries);
     auto rb = vk<VkRenderPassBeginInfo>(VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO);
-    rb.renderPass = state.depth ? v.depthPass : v.renderPass;
+    rb.renderPass = v.passFor(state.targets, state.depth);
     rb.framebuffer = framebuffer;
     rb.renderArea = {{0, 0}, {s.width, s.height}};
     v.CmdBeginRenderPass(v.cmd, &rb, VK_SUBPASS_CONTENTS_INLINE);

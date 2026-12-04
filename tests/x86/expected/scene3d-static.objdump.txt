@@ -1370,7 +1370,7 @@ Disassembly of section .text:
   202801: be ff ff ff ff               	mov	esi, 0xffffffff
   202806: ba 03 00 00 00               	mov	edx, 0x3
   20280b: 31 c9                        	xor	ecx, ecx
-  20280d: 41 b8 00 02 00 00            	mov	r8d, 0x200
+  20280d: 41 b8 00 10 00 00            	mov	r8d, 0x1000
   202813: e8 28 0b 00 00               	call	0x203340 <draw3d>
   202818: 48 89 df                     	mov	rdi, rbx
   20281b: e8 c0 03 00 00               	call	0x202be0 <pvg_submit>

@@ -662,16 +662,19 @@ int cmdX86Run(const Args& args) {
             }
             if (g.rdnaGraphicsLoaded) {
                 std::cerr << std::format("[gpu] RDNA 2, graphique : {} shader(s) de sommets ou de pixels charge(s), {} dessin(s) "
-                                         "dont {} DRAW_RDNA_3D ({} indexe(s)), {} triangle(s)\n",
-                                         g.rdnaGraphicsLoaded, g.rdnaDraws, g.rdnaDraws3d, g.rdnaIndexedDraws, g.rdnaTriangles);
+                                         "dont {} DRAW_RDNA_3D et {} DRAW_RDNA_MRT ({} indexe(s), {} avec elimination "
+                                         "des faces), {} triangle(s)\n",
+                                         g.rdnaGraphicsLoaded, g.rdnaDraws, g.rdnaDraws3d, g.rdnaDrawsMrt, g.rdnaIndexedDraws,
+                                         g.rdnaCulledDraws, g.rdnaTriangles);
                 const gpu::ClipStats& c = g.clipReference;
                 if (g.mode != gpu::Mode::Vulkan && c.triangles) {
-                    std::cerr << std::format("[gpu] decoupage (plans proche et lointain, reference) : {} triangle(s) : {} entier(s), "
-                                             "{} decoupe(s) en {} triangle(s), {} rejete(s), {} ecarte(s)\n",
-                                             c.triangles, c.inside, c.clipped, c.produced, c.rejected, c.dropped);
+                    std::cerr << std::format("[gpu] decoupage (volume de vue, bande de garde, reference) : {} triangle(s) : {} "
+                                             "entier(s), {} decoupe(s) en {} triangle(s), {} rejete(s), {} ecarte(s) ; {} "
+                                             "triangle(s) elimine(s) (faces)\n",
+                                             c.triangles, c.inside, c.clipped, c.produced, c.rejected, c.dropped, c.culled);
                 }
                 if (g.vulkanStatistics) {
-                    std::cerr << std::format("[gpu] decoupage (statistiques du pipeline Vulkan, tous les plans) : {} primitive(s) a "
+                    std::cerr << std::format("[gpu] decoupage (statistiques du pipeline Vulkan) : {} primitive(s) a "
                                              "l'etage de decoupage, {} en sortie\n",
                                              g.vulkanClippingInvocations, g.vulkanClippingPrimitives);
                 }
