@@ -1093,7 +1093,9 @@ TEST(RdnaInterpreterTest, PredecodedRandomProgramsGiveTheResultsOfTheGenericPath
 
 // Random interpolation programs (pixel shaders with export): v_interp_p1 / p2 / mov of random attributes and channels
 // with i, j or the linear barycentrics, f32 arithmetic with VOP3 modifiers (abs, neg, clamp, omod), comparisons,
-// v_cndmask and v_cmpx (EXEC shrinks), exports to mrt0, mrt1 and mrtz; vertex parameters with denormals, zeros of
+// v_cndmask and v_cmpx (EXEC shrinks, restored before the exports), v_mov of special bit patterns, v_fmamk / v_fmaak
+// with a special K (a denormal K times i = 2^100 in lanes 0..3), a denormal accumulator for v_interp_p2 (a flat
+// triangle: its result is the accumulator), exports to mrt0, mrt1 and mrtz; vertex parameters with denormals, zeros of
 // both signs, infinities, NaNs; the lanes of a wave from 3 triangles, in runs and alternating (the fast path computes
 // the parameter differences once per run of a triangle); waves of 32, 13 and 1 lanes, the 4 denormal modes.
 TEST(RdnaInterpreterTest, PredecodedInterpolationGivesTheResultsOfTheGenericPath) {
@@ -1109,10 +1111,12 @@ TEST(RdnaInterpreterTest, PredecodedInterpolationGivesTheResultsOfTheGenericPath
         }
     };
     // The same bits, except the payload of a NaN: which NaN an operation of two NaN operands returns depends on the
-    // code the C++ compiler generates (the language does not fix it), in the generic path as in the fast one -
-    // measured: the generic path alone returns 0xFFD7CC7A in Release where it returns 0x7FC31D70 in Debug (program 21,
-    // lane 13, mrt1.w). The images do not depend on it: the renderer converts a NaN colour channel and a NaN
-    // exported depth to 0.
+    // code the C++ compiler generates (the order of the operands of a commutative operation is its choice; the
+    // language does not fix the result), in the generic path as in the fast one. Measured: the generic path alone
+    // returns 0xFFD7CC7A in Release where it returns 0x7FC31D70 in Debug (program 21 before v_mov and v_fmamk were
+    // added, lane 13, mrt1.w); in Debug, the differences all come from v_add_f32 of two NaNs (fa() + fb() in the
+    // generic path, x + y in the fast one: each returns the NaN of another operand). The images do not depend on it:
+    // the renderer converts a NaN colour channel and a NaN exported depth to 0.
     uint64_t waves = 0, lanesCompared = 0, values = 0, nanPayloads = 0;
     auto compare = [&](uint32_t x, uint32_t y, const std::string& where) {
         auto nan = [](uint32_t v) { return (v & 0x7F800000U) == 0x7F800000U && (v & 0x7FFFFFU) != 0; };
@@ -1126,10 +1130,12 @@ TEST(RdnaInterpreterTest, PredecodedInterpolationGivesTheResultsOfTheGenericPath
     for (int program = 0; program < 60; ++program) {
         Encoder e;
         e.w.push_back(0xBEFC0328U);  // s_mov_b32 m0, s40
+        e.sop1(Op::S_MOV_B32, 60, 126);  // s60 = EXEC, restored before the exports
         const uint32_t V = 256;
         auto vr = [&] { return 4 + rng() % 12; };  // v4..v15
+        auto denormal = [&] { return (rng() & 0x807FFFFFU) | 1U; };
         for (int k = 0; k < 24; ++k) {
-            switch (rng() % 9) {
+            switch (rng() % 14) {
                 case 0:
                 case 1:
                 case 2: {  // v_interp_p1 / p2 / mov
@@ -1151,9 +1157,24 @@ TEST(RdnaInterpreterTest, PredecodedInterpolationGivesTheResultsOfTheGenericPath
                 case 7:
                     if (rng() % 3 == 0) e.vopc(Op::V_CMPX_LE_F32, V + vr(), vr());  // EXEC: the lanes where v <= v'
                     break;
+                case 8: e.vop1(Op::V_MOV_B32, vr(), 255, special()); break;  // raw bits: a denormal reaches v_interp_p2
+                case 9: e.vop2(rng() % 2 ? Op::V_FMAMK_F32 : Op::V_FMAAK_F32, vr(), V + vr(), vr(), special()); break;
+                case 10: {  // a denormal accumulator for v_interp_p2 (the flat triangle: P20 = 0, the result is the accumulator)
+                    const uint32_t d = vr();
+                    e.vop1(Op::V_MOV_B32, d, 255, denormal());
+                    e.w.push_back(0xC8000000U | d << 18 | 1U << 16 | (rng() % 3) << 10 | (rng() % 4) << 8 | rng() % 4);
+                    break;
+                }
+                case 11: {  // a denormal K times i = 2^100 (lanes 0..3): a normal product, unless K is flushed
+                    const uint32_t b = vr(), d = vr();
+                    e.vop1(Op::V_MOV_B32, b, 128);
+                    e.vop2(rng() % 2 ? Op::V_FMAMK_F32 : Op::V_FMAAK_F32, d, V + 0, b, denormal());
+                    break;
+                }
                 default: e.vop2(Op::V_FMAC_F32, vr(), V + vr(), vr()); break;
             }
         }
+        e.sop1(Op::S_MOV_B32, 126, 60);  // EXEC restored: the lanes switched off by v_cmpx export what they kept
         auto exp = [&](uint32_t target, uint32_t en, std::array<uint32_t, 4> src, bool done) {
             e.w.push_back(0xF8000000U | (done ? 1U << 11 : 0U) | target << 4 | en);
             e.w.push_back(src[0] | src[1] << 8 | src[2] << 16 | src[3] << 24);
@@ -1170,6 +1191,7 @@ TEST(RdnaInterpreterTest, PredecodedInterpolationGivesTheResultsOfTheGenericPath
                 }
             }
         }
+        tris[2][1] = tris[2][2] = tris[2][0];  // a flat triangle: P10 = P20 = 0
         std::array<RdnaFragment, 32> frags{};
         for (unsigned l = 0; l < 32; ++l) {
             RdnaFragment& fr = frags[l];
@@ -1177,6 +1199,7 @@ TEST(RdnaInterpreterTest, PredecodedInterpolationGivesTheResultsOfTheGenericPath
             fr.j = static_cast<float>(rng() % 2001) / 1000.0F - 0.5F;
             fr.li = static_cast<float>(rng() % 1001) / 1000.0F;
             fr.lj = std::bit_cast<float>(rng() % 8 == 0 ? special() : std::bit_cast<uint32_t>(static_cast<float>(rng() % 1001) / 1000.0F));
+            if (l < 4) fr.i = std::ldexp(l % 2 ? -1.0F : 1.0F, 100);
             fr.x = l % 8;
             fr.y = l / 8;
             // Runs of one triangle (lanes 0..15), then alternating triangles (16..31).
