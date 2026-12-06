@@ -181,6 +181,121 @@ struct Wave {
     uint32_t& vr(unsigned r, unsigned l) { return v[r * 32 + l]; }
 };
 
+// v0.16: kinds of the pre-decoded instructions (RdnaFastOp::kind; 0 = generic path).
+enum FastKind : uint16_t {
+    kFastGeneric = 0,
+    kFastMov, kFastCndmask,
+    kFastAddF, kFastSubF, kFastSubrevF, kFastMulF, kFastMinF, kFastMaxF,  // f32, 2 sources
+    kFastFmaF, kFastFmacF, kFastFmamkF, kFastFmaakF,
+    kFastCvtF32I32, kFastCvtF32U32, kFastCvtI32F32, kFastCvtU32F32,
+    kFastAddU, kFastSubU, kFastSubrevU, kFastAnd, kFastOr, kFastXor, kFastLshlrev, kFastLshrrev, kFastAshrrev,
+    kFastMulLo,
+    kFastCmpF, kFastCmpI, kFastCmpU,  // VOPC without v_cmp(x)_class
+    kFastInterpP1, kFastInterpP2, kFastInterpMov,
+};
+// Conditions of the comparisons (from the mnemonic, as condition() above).
+enum FastCond : uint8_t { kCF, kCLt, kCEq, kCLe, kCGt, kCLg, kCGe, kCO, kCU, kCNge, kCNlg, kCNgt, kCNle, kCNeq, kCNlt, kCTru, kCNe, kCT };
+
+uint8_t fastCondition(Op op) {
+    static constexpr std::pair<std::string_view, FastCond> kNames[] = {
+        {"f", kCF}, {"lt", kCLt}, {"eq", kCEq}, {"le", kCLe}, {"gt", kCGt}, {"lg", kCLg}, {"ge", kCGe}, {"o", kCO}, {"u", kCU},
+        {"nge", kCNge}, {"nlg", kCNlg}, {"ngt", kCNgt}, {"nle", kCNle}, {"neq", kCNeq}, {"nlt", kCNlt}, {"tru", kCTru},
+        {"ne", kCNe}, {"t", kCT}};
+    for (const auto& [name, c] : kNames) {
+        if (condition(op) == name) return c;
+    }
+    return 0xFF;
+}
+
+RdnaFastSource fastSource(const rdna::Instruction& in, const Operand& o) {
+    RdnaFastSource s;
+    s.abs = o.abs;
+    s.neg = o.neg;
+    if (o.isVgpr()) {
+        s.kind = 1;
+        s.reg = static_cast<uint16_t>(o.code - reg::Vgpr0);
+    } else if (o.code < 128 && o.code != reg::Null) {
+        s.kind = 2;
+        s.reg = o.code;
+    } else {
+        s.value = o.code == reg::Null ? 0 : inlineValue(o.code, in.literal);  // read as sread() does
+    }
+    return s;
+}
+
+// The pre-decoded form of an instruction, kind 0 when the generic path runs it.
+RdnaFastOp predecode(const rdna::Instruction& in) {
+    RdnaFastOp f;
+    const Format format = info(in).format;
+    if (in.dpp || in.op == Op::V_NOP) return f;
+    if (format != Format::VOP1 && format != Format::VOP2 && format != Format::VOP3 && format != Format::VOPC &&
+        format != Format::VINTRP) {
+        return f;
+    }
+    uint16_t kind = kFastGeneric;
+    unsigned sources = 2;
+    switch (in.op) {
+        case Op::V_MOV_B32: kind = kFastMov, sources = 1; break;
+        case Op::V_CNDMASK_B32: kind = kFastCndmask, sources = 3; break;
+        case Op::V_ADD_F32: kind = kFastAddF; break;
+        case Op::V_SUB_F32: kind = kFastSubF; break;
+        case Op::V_SUBREV_F32: kind = kFastSubrevF; break;
+        case Op::V_MUL_F32: kind = kFastMulF; break;
+        case Op::V_MIN_F32: kind = kFastMinF; break;
+        case Op::V_MAX_F32: kind = kFastMaxF; break;
+        case Op::V_FMA_F32: kind = kFastFmaF, sources = 3; break;
+        case Op::V_FMAC_F32: kind = kFastFmacF; break;
+        case Op::V_FMAMK_F32: kind = kFastFmamkF, sources = 3; break;  // sources (a, K, b): K read from the literal
+        case Op::V_FMAAK_F32: kind = kFastFmaakF, sources = 3; break;  // sources (a, b, K)
+        case Op::V_CVT_F32_I32: kind = kFastCvtF32I32, sources = 1; break;
+        case Op::V_CVT_F32_U32: kind = kFastCvtF32U32, sources = 1; break;
+        case Op::V_CVT_I32_F32: kind = kFastCvtI32F32, sources = 1; break;
+        case Op::V_CVT_U32_F32: kind = kFastCvtU32F32, sources = 1; break;
+        case Op::V_ADD_NC_U32: kind = kFastAddU; break;
+        case Op::V_SUB_NC_U32: kind = kFastSubU; break;
+        case Op::V_SUBREV_NC_U32: kind = kFastSubrevU; break;
+        case Op::V_AND_B32: kind = kFastAnd; break;
+        case Op::V_OR_B32: kind = kFastOr; break;
+        case Op::V_XOR_B32: kind = kFastXor; break;
+        case Op::V_LSHLREV_B32: kind = kFastLshlrev; break;
+        case Op::V_LSHRREV_B32: kind = kFastLshrrev; break;
+        case Op::V_ASHRREV_I32: kind = kFastAshrrev; break;
+        case Op::V_MUL_LO_U32: kind = kFastMulLo; break;
+        case Op::V_INTERP_P1_F32: kind = kFastInterpP1, sources = 1; break;
+        case Op::V_INTERP_P2_F32: kind = kFastInterpP2, sources = 1; break;
+        case Op::V_INTERP_MOV_F32: kind = kFastInterpMov, sources = 0; break;
+        case Op::V_CMP_CLASS_F32:
+        case Op::V_CMPX_CLASS_F32: return f;
+        default:
+            if (format == Format::VOPC) {
+                const uint8_t c = fastCondition(in.op);
+                if (c == 0xFF) return f;
+                kind = isFloatOp(in.op) ? kFastCmpF : std::string_view(info(in).name).ends_with("i32") ? kFastCmpI : kFastCmpU;
+                f.cond = c;
+                f.cmpx = isCompareX(in.op);
+                f.vd = in.dst.code;
+                break;
+            }
+            return f;
+    }
+    if (in.sources != sources) return f;  // not the form expected here: generic path
+    if (format != Format::VOPC) {
+        if (!in.dst.isVgpr() || in.dst.count != 1) return f;
+        f.vd = static_cast<uint16_t>(in.dst.code - reg::Vgpr0);
+    }
+    for (unsigned k = 0; k < sources; ++k) {
+        if (in.src[k].count != 1) return f;
+        f.src[k] = fastSource(in, in.src[k]);
+    }
+    if (kind == kFastCndmask && f.src[2].kind == 1) return f;  // the mask is a scalar (the decoder sees to it)
+    f.omod = in.omod;
+    f.clamp = in.clamp;
+    f.literal = in.literal;
+    if (format == Format::VINTRP) f.literal = in.attr | uint32_t{in.attrChan} << 8 | uint32_t{in.interpSel} << 16;
+    f.kind = kind;
+    return f;
+}
+
 }  // namespace
 
 std::size_t RdnaProgram::indexOf(uint32_t offset) const {
@@ -317,6 +432,8 @@ std::string buildRdnaProgram(std::span<const uint32_t> words, uint32_t flags, Rd
     }
     if (vmax > 256) return "registres vectoriels au-dela de v255";
     out.vgprs = vmax;
+    out.fast.reserve(out.code.size());
+    for (const rdna::Instruction& in : out.code) out.fast.push_back(predecode(in));
     uint64_t h = 0xcbf29ce484222325ULL ^ flags;
     for (uint32_t w : words) {
         for (int k = 0; k < 4; ++k) h = (h ^ ((w >> (8 * k)) & 0xFF)) * 0x100000001b3ULL;
@@ -343,12 +460,264 @@ struct WaveRun {
     bool done = false;
 };
 
+// v0.16: a pre-decoded instruction (predecode above) run over the 32 lanes at once: each source is read for every
+// lane (a VGPR row, or one value for all of them), the operation computed for every lane, the result written to
+// the active lanes only. Per lane, the operations and their order are those of the generic path (runUntilBarrier):
+// the same results, bit for bit.
+void runFast(const RdnaFastOp& op, Wave& w, const Env& env, bool flushIn, bool flushOut) {
+    using Bits = std::array<uint32_t, 32>;
+    using Floats = std::array<float, 32>;
+    const uint32_t exec = w.s[reg::ExecLo];
+    // Bits of a source (integer operations, v_mov, v_cndmask before its modifiers).
+    auto raw = [&](const RdnaFastSource& s, Bits& out) {
+        if (s.kind == 1) {
+            std::memcpy(out.data(), &w.v[std::size_t{s.reg} * 32], sizeof out);
+        } else {
+            out.fill(s.kind == 2 ? w.s[s.reg] : s.value);
+        }
+    };
+    // Float source: abs, neg, then input denormal flushing (fsrc of the generic path).
+    auto fl = [&](const RdnaFastSource& s, Floats& out) {
+        Bits b;
+        raw(s, b);
+        const uint32_t keep = s.abs ? 0x7FFFFFFFU : 0xFFFFFFFFU, flip = s.neg ? 0x80000000U : 0U;
+        for (unsigned l = 0; l < 32; ++l) {
+            const uint32_t x = (b[l] & keep) ^ flip;
+            out[l] = f(flushIn ? flushDenorm(x) : x);
+        }
+    };
+    auto row = [&] { return &w.v[std::size_t{op.vd} * 32]; };
+    auto writeBits = [&](const Bits& r) {
+        uint32_t* const d = row();
+        for (unsigned l = 0; l < 32; ++l) {
+            if ((exec >> l) & 1) d[l] = r[l];
+        }
+    };
+    // Float result: OMOD, clamp, output denormal flushing (fres of the generic path).
+    static constexpr float kOmod[] = {1.0F, 2.0F, 4.0F, 0.5F};
+    auto fres = [&](float r) {
+        if (op.omod) r *= kOmod[op.omod];
+        if (op.clamp) r = std::isnan(r) ? 0.0F : std::clamp(r, 0.0F, 1.0F);
+        const uint32_t b = u(r);
+        return flushOut ? flushDenorm(b) : b;
+    };
+    auto writeFloats = [&](const Floats& r) {
+        Bits b;
+        for (unsigned l = 0; l < 32; ++l) b[l] = fres(r[l]);
+        writeBits(b);
+    };
+    auto float2 = [&](auto fn) {
+        Floats a, b, r;
+        fl(op.src[0], a);
+        fl(op.src[1], b);
+        for (unsigned l = 0; l < 32; ++l) r[l] = fn(a[l], b[l]);
+        writeFloats(r);
+    };
+    auto int2 = [&](auto fn) {
+        Bits a, b, r;
+        raw(op.src[0], a);
+        raw(op.src[1], b);
+        for (unsigned l = 0; l < 32; ++l) r[l] = fn(a[l], b[l]);
+        writeBits(r);
+    };
+    auto compareResult = [&](uint32_t mask) {
+        mask &= exec;  // inactive lanes: 0
+        if (op.cmpx) {
+            w.s[reg::ExecLo] = mask;
+        } else if (op.vd < 128 && op.vd != reg::Null) {
+            w.s[op.vd] = mask;
+        }
+    };
+    auto maskOf = [](auto pred) {
+        uint32_t m = 0;
+        for (unsigned l = 0; l < 32; ++l) m |= static_cast<uint32_t>(pred(l)) << l;
+        return m;
+    };
+    auto intCompare = [&](auto cast) {
+        Bits a, b;
+        raw(op.src[0], a);
+        raw(op.src[1], b);
+        auto x = [&](unsigned l) { return cast(a[l]); };
+        auto y = [&](unsigned l) { return cast(b[l]); };
+        uint32_t m = 0;
+        switch (op.cond) {
+            case kCF: m = 0; break;
+            case kCLt: m = maskOf([&](unsigned l) { return x(l) < y(l); }); break;
+            case kCEq: m = maskOf([&](unsigned l) { return x(l) == y(l); }); break;
+            case kCLe: m = maskOf([&](unsigned l) { return x(l) <= y(l); }); break;
+            case kCGt: m = maskOf([&](unsigned l) { return x(l) > y(l); }); break;
+            case kCNe: m = maskOf([&](unsigned l) { return x(l) != y(l); }); break;
+            case kCGe: m = maskOf([&](unsigned l) { return x(l) >= y(l); }); break;
+            default: m = 0xFFFFFFFFU; break;  // t
+        }
+        compareResult(m);
+    };
+    switch (op.kind) {
+        case kFastMov: {
+            Bits a;
+            raw(op.src[0], a);
+            writeBits(a);
+            return;
+        }
+        case kFastCndmask: {  // plain bits; VOP3 abs / neg act on the sign bit
+            Bits a, b, r;
+            raw(op.src[0], a);
+            raw(op.src[1], b);
+            const uint32_t sel = op.src[2].kind == 2 ? w.s[op.src[2].reg] : op.src[2].value;
+            auto mod = [](uint32_t v, const RdnaFastSource& s) {
+                if (s.abs) v &= 0x7FFFFFFFU;
+                if (s.neg) v ^= 0x80000000U;
+                return v;
+            };
+            for (unsigned l = 0; l < 32; ++l) r[l] = ((sel >> l) & 1) ? mod(b[l], op.src[1]) : mod(a[l], op.src[0]);
+            writeBits(r);
+            return;
+        }
+        case kFastAddF: float2([](float x, float y) { return x + y; }); return;
+        case kFastSubF: float2([](float x, float y) { return x - y; }); return;
+        case kFastSubrevF: float2([](float x, float y) { return y - x; }); return;
+        case kFastMulF: float2([](float x, float y) { return x * y; }); return;
+        case kFastMinF: float2([](float x, float y) { return fmin(x, y); }); return;
+        case kFastMaxF: float2([](float x, float y) { return fmax(x, y); }); return;
+        case kFastFmaF:
+        case kFastFmamkF:
+        case kFastFmaakF: {
+            Floats a, b, c, r;
+            fl(op.src[0], a);
+            if (op.kind == kFastFmamkF) {  // (a, K, b): K as read, without modifiers or flushing
+                b.fill(f(op.literal));
+            } else {
+                fl(op.src[1], b);
+            }
+            if (op.kind == kFastFmaakF) {  // (a, b, K)
+                c.fill(f(op.literal));
+            } else {
+                fl(op.src[2], c);
+            }
+            for (unsigned l = 0; l < 32; ++l) r[l] = std::fma(a[l], b[l], c[l]);
+            writeFloats(r);
+            return;
+        }
+        case kFastFmacF: {
+            Floats a, b, r;
+            fl(op.src[0], a);
+            fl(op.src[1], b);
+            const uint32_t* const acc = row();
+            for (unsigned l = 0; l < 32; ++l) r[l] = std::fma(a[l], b[l], f(flushIn ? flushDenorm(acc[l]) : acc[l]));
+            writeFloats(r);
+            return;
+        }
+        case kFastCvtF32I32:
+        case kFastCvtF32U32: {
+            Bits a, r;
+            raw(op.src[0], a);
+            for (unsigned l = 0; l < 32; ++l) {
+                r[l] = fres(op.kind == kFastCvtF32I32 ? static_cast<float>(s32(a[l])) : static_cast<float>(a[l]));
+            }
+            writeBits(r);
+            return;
+        }
+        case kFastCvtI32F32:
+        case kFastCvtU32F32: {
+            Floats a;
+            Bits r;
+            fl(op.src[0], a);
+            for (unsigned l = 0; l < 32; ++l) r[l] = op.kind == kFastCvtI32F32 ? cvtI32(a[l]) : cvtU32(a[l]);
+            writeBits(r);
+            return;
+        }
+        case kFastAddU: int2([](uint32_t x, uint32_t y) { return x + y; }); return;
+        case kFastSubU: int2([](uint32_t x, uint32_t y) { return x - y; }); return;
+        case kFastSubrevU: int2([](uint32_t x, uint32_t y) { return y - x; }); return;
+        case kFastAnd: int2([](uint32_t x, uint32_t y) { return x & y; }); return;
+        case kFastOr: int2([](uint32_t x, uint32_t y) { return x | y; }); return;
+        case kFastXor: int2([](uint32_t x, uint32_t y) { return x ^ y; }); return;
+        case kFastLshlrev: int2([](uint32_t x, uint32_t y) { return y << (x & 31); }); return;
+        case kFastLshrrev: int2([](uint32_t x, uint32_t y) { return y >> (x & 31); }); return;
+        case kFastAshrrev: int2([](uint32_t x, uint32_t y) { return static_cast<uint32_t>(s32(y) >> (x & 31)); }); return;
+        case kFastMulLo: int2([](uint32_t x, uint32_t y) { return x * y; }); return;
+        case kFastCmpF: {
+            Floats a, b;
+            fl(op.src[0], a);
+            fl(op.src[1], b);
+            auto lt = [&](unsigned l) { return a[l] < b[l]; };
+            auto eq = [&](unsigned l) { return a[l] == b[l]; };
+            auto gt = [&](unsigned l) { return a[l] > b[l]; };
+            auto un = [&](unsigned l) { return std::isnan(a[l]) || std::isnan(b[l]); };
+            uint32_t m = 0;
+            switch (op.cond) {
+                case kCF: m = 0; break;
+                case kCLt: m = maskOf(lt); break;
+                case kCEq: m = maskOf(eq); break;
+                case kCLe: m = maskOf([&](unsigned l) { return lt(l) || eq(l); }); break;
+                case kCGt: m = maskOf(gt); break;
+                case kCLg: m = maskOf([&](unsigned l) { return lt(l) || gt(l); }); break;
+                case kCGe: m = maskOf([&](unsigned l) { return gt(l) || eq(l); }); break;
+                case kCO: m = maskOf([&](unsigned l) { return !un(l); }); break;
+                case kCU: m = maskOf(un); break;
+                case kCNge: m = maskOf([&](unsigned l) { return !(gt(l) || eq(l)); }); break;
+                case kCNlg: m = maskOf([&](unsigned l) { return !(lt(l) || gt(l)); }); break;
+                case kCNgt: m = maskOf([&](unsigned l) { return !gt(l); }); break;
+                case kCNle: m = maskOf([&](unsigned l) { return !(lt(l) || eq(l)); }); break;
+                case kCNeq: m = maskOf([&](unsigned l) { return !eq(l); }); break;
+                case kCNlt: m = maskOf([&](unsigned l) { return !lt(l); }); break;
+                default: m = 0xFFFFFFFFU; break;  // tru
+            }
+            compareResult(m);
+            return;
+        }
+        case kFastCmpI: intCompare([](uint32_t v) { return s32(v); }); return;
+        case kFastCmpU: intCompare([](uint32_t v) { return v; }); return;
+        case kFastInterpP1:
+        case kFastInterpP2:
+        case kFastInterpMov: {  // P0 + P10 * i + P20 * j of each lane's triangle, computed once per triangle met
+            const unsigned attr = op.literal & 0xFF, chan = (op.literal >> 8) & 0xFF, sel = op.literal >> 16;
+            Floats ij{};
+            if (op.kind != kFastInterpMov) fl(op.src[0], ij);
+            uint32_t* const d = row();
+            const std::array<RdnaExports, 3>* last = nullptr;
+            float p0 = 0, d1 = 0, d2 = 0;
+            const unsigned n = static_cast<unsigned>(std::min<std::size_t>(env.fragments.size(), 32));
+            for (unsigned l = 0; l < n; ++l) {
+                const std::array<RdnaExports, 3>* tri = env.fragments[l].vertices;
+                if (!((exec >> l) & 1) || !tri) continue;
+                if (tri != last) {
+                    last = tri;
+                    auto param = [&](unsigned k) {
+                        const uint32_t b = (*tri)[k].params[attr][chan];
+                        return f(flushIn ? flushDenorm(b) : b);
+                    };
+                    p0 = param(0);
+                    auto delta = [&](unsigned k) {
+                        const uint32_t b = u(param(k) - p0);
+                        return f(flushOut ? flushDenorm(b) : b);
+                    };
+                    d1 = delta(1);
+                    d2 = delta(2);
+                }
+                if (op.kind == kFastInterpP1) {
+                    d[l] = fres(std::fma(d1, ij[l], p0));
+                } else if (op.kind == kFastInterpP2) {
+                    const uint32_t acc = d[l];
+                    d[l] = fres(std::fma(d2, ij[l], f(flushIn ? flushDenorm(acc) : acc)));
+                } else {
+                    d[l] = sel == 2 ? u(p0) : u(sel == 0 ? d1 : d2);
+                }
+            }
+            return;
+        }
+        default: return;
+    }
+}
+
 // Runs a wave until its end (done) or an s_barrier (pc after it). Empty string, or why it stopped.
 std::string runUntilBarrier(const RdnaProgram& p, WaveRun& run, const Env& env) {
     Wave& w = run.w;
     std::size_t& pc = run.pc;
     uint64_t& steps = run.steps;
     const bool flushIn = p.flushInputs(), flushOut = p.flushOutputs();
+    // v0.16: pre-decoded instructions (none: every instruction takes the generic path).
+    const RdnaFastOp* const fastOps = p.fast.size() == p.code.size() ? p.fast.data() : nullptr;
 
     auto sread = [&](const rdna::Instruction& in, const Operand& o) -> uint32_t {
         if (o.code < 128) return o.code == reg::Null ? 0 : w.s[o.code];
@@ -451,6 +820,11 @@ std::string runUntilBarrier(const RdnaProgram& p, WaveRun& run, const Env& env) 
     while (pc < p.code.size()) {
         if (++steps > kRdnaMaxWaveSteps) {
             return std::format("vague arretee apres {} instructions (boucle sans fin ?)", kRdnaMaxWaveSteps);
+        }
+        if (fastOps && fastOps[pc].kind != kFastGeneric) {
+            runFast(fastOps[pc], w, env, flushIn, flushOut);
+            ++pc;
+            continue;
         }
         const rdna::Instruction& in = p.code[pc];
         ++pc;
@@ -1085,6 +1459,23 @@ std::string runUntilBarrier(const RdnaProgram& p, WaveRun& run, const Env& env) 
     return {};
 }
 
+// v0.16: the VGPRs of a pixel or vertex wave of a pre-decoded program reuse the array of the thread's previous
+// wave (zeroed again), instead of a new allocation per wave; the generic path keeps its allocation (as up to v0.15).
+thread_local std::vector<uint32_t> tSpareVgprs;
+struct VgprLease {
+    Wave& w;
+    bool reuse;
+    VgprLease(Wave& wave, const RdnaProgram& p) : w(wave), reuse(!p.fast.empty()) {
+        if (reuse) w.v.swap(tSpareVgprs);
+        w.v.assign(std::size_t{p.vgprs} * 32, 0);
+    }
+    ~VgprLease() {
+        if (reuse) w.v.swap(tSpareVgprs);
+    }
+    VgprLease(const VgprLease&) = delete;
+    VgprLease& operator=(const VgprLease&) = delete;
+};
+
 }  // namespace
 
 std::string runRdnaWave(const RdnaProgram& p, std::span<const ShaderPixel> pixels, const ShaderTextures& textures,
@@ -1136,7 +1527,7 @@ std::string runRdnaVertexWave(const RdnaProgram& p, std::span<const uint32_t> ve
     const unsigned lanes = static_cast<unsigned>(std::min<std::size_t>(vertexIds.size(), 32));
     WaveRun run;
     Wave& w = run.w;
-    w.v.assign(std::size_t{p.vgprs} * 32, 0);
+    const VgprLease vgprs(w, p);
     for (unsigned slot = 0; slot < kRdnaBufferSlots; ++slot) {
         w.s[4 * slot] = slot;
         w.s[4 * slot + 2] = slot < buffers.size() ? static_cast<uint32_t>(buffers[slot].bytes.size()) : 0;
@@ -1157,7 +1548,7 @@ std::string runRdnaPixelWave(const RdnaProgram& p, std::span<const RdnaFragment>
     const unsigned lanes = static_cast<unsigned>(std::min<std::size_t>(fragments.size(), 32));
     WaveRun run;
     Wave& w = run.w;
-    w.v.assign(std::size_t{p.vgprs} * 32, 0);
+    const VgprLease vgprs(w, p);
     for (unsigned k = 0; k < kTextureSlots; ++k) {
         w.s[8 * k] = k;
         w.s[8 * k + 1] = textures.width[k];

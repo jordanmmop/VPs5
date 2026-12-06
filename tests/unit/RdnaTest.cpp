@@ -1002,6 +1002,219 @@ TEST(RdnaVulkanTest, RandomProgramsOfTheWholeSubsetMatchTheInterpreter) {
     }
 }
 
+// v0.16: the pre-decoded instructions (fast path of the interpreter) give the results of the generic path, bit for
+// bit. A program without its pre-decoded table (fast empty) runs every instruction through the generic path, as up
+// to v0.15. The random programs above (3 categories) in the 4 denormal modes, as pixel shaders (waves of 32 and of
+// 7 lanes: partial EXEC) and as compute shaders (groups of one wave); the random interpolation programs below.
+RdnaProgram withoutPredecoding(const RdnaProgram& p) {
+    RdnaProgram q = p;
+    q.fast.clear();
+    return q;
+}
+
+std::size_t predecodedCount(const RdnaProgram& p) {
+    return static_cast<std::size_t>(std::count_if(p.fast.begin(), p.fast.end(), [](const RdnaFastOp& f) { return f.kind != 0; }));
+}
+
+TEST(RdnaInterpreterTest, PredecodedRandomProgramsGiveTheResultsOfTheGenericPath) {
+    const char* env = std::getenv("PS5V_RDNA_PROGRAMS");
+    const int n = env ? std::max(1, std::atoi(env)) : 40;
+    const TestTextures t({std::pair<uint32_t, uint32_t>{16, 1}, {29, 17}, {7, 5}, {1, 1}}, 1606);
+    uint64_t pixels = 0, lanes = 0, instructions = 0, predecoded = 0;
+    for (int category = 0; category < 3; ++category) {
+        ps5v::gpu::test::Rng rng(static_cast<uint32_t>(1600 + category));
+        for (int i = 0; i < n; ++i) {
+            RdnaGenerator g{rng, category, {}, {}, {}};
+            const std::vector<uint32_t> words = g.generate();
+            std::array<uint32_t, 8> constants{};
+            for (std::size_t k = 0; k < 4; ++k) constants[k] = rng();
+            for (std::size_t k = 4; k < 8; ++k) constants[k] = std::bit_cast<uint32_t>(static_cast<float>(static_cast<int>(rng() % 2001) - 1000) / 128.0F);
+            for (uint32_t denorm = 0; denorm < 4; ++denorm) {  // MODE.FP_DENORM: flushing of inputs / outputs
+                RdnaProgram p;
+                ASSERT_EQ(buildRdnaProgram(words, kRdnaPackedOutput | denorm << 12, p), "") << "programme " << i;
+                ASSERT_EQ(p.fast.size(), p.code.size());
+                const RdnaProgram generic = withoutPredecoding(p);
+                instructions += p.code.size();
+                predecoded += predecodedCount(p);
+                for (const unsigned waveLanes : {32U, 7U}) {
+                    const auto fast = runGrid(p, 23, 11, constants, t.view, waveLanes);
+                    const auto slow = runGrid(generic, 23, 11, constants, t.view, waveLanes);
+                    EXPECT_EQ(fast, slow) << std::format("categorie {} programme {} mode {} vagues de {}", category, i, denorm, waveLanes);
+                    pixels += fast.size();
+                }
+            }
+            if (category == 2) continue;  // compute shaders: the categories of the Vulkan comparison
+            ps5v::gpu::test::Rng crng(static_cast<uint32_t>(rng()));
+            Encoder pro;
+            for (uint32_t k = 0; k < 4; ++k) pro.sop1(Op::S_MOV_B32, 32 + k, 255, crng());
+            for (uint32_t k = 4; k < 8; ++k) {
+                pro.sop1(Op::S_MOV_B32, 32 + k, 255, std::bit_cast<uint32_t>(static_cast<float>(static_cast<int>(crng() % 2001) - 1000) / 128.0F));
+            }
+            const uint32_t V = 256;
+            pro.vop3(Op::V_MUL_LO_U32, 1, {V + 0, 255, 0}, 0, 0, false, 0, -1, 0x9E3779B1U);
+            pro.vop2(Op::V_XOR_B32, 1, 16, 1);
+            pro.vop3(Op::V_MUL_LO_U32, 2, {V + 1, 255, 0}, 0, 0, false, 0, -1, crng() | 1);
+            pro.vop3(Op::V_MUL_LO_U32, 3, {V + 0, 255, 0}, 0, 0, false, 0, -1, crng());
+            pro.vop2(Op::V_ADD_NC_U32, 3, 255, 3, crng());
+            pro.vop3(Op::V_LSHL_ADD_U32, 20, {16, 128 + 5, V + 0}, 0, 0, false, 0, -1, 0);
+            pro.vop2(Op::V_LSHLREV_B32, 20, 128 + 2, 20);
+            RdnaGenerator cg{crng, category, {}, {}, {}};
+            cg.compute = true;
+            const std::vector<uint32_t> body = cg.generate();
+            std::vector<uint32_t> cw = pro.w;
+            cw.insert(cw.end(), body.begin(), body.end());
+            cw.push_back(0xBEFE03C1U);  // s_mov_b32 exec_lo, -1
+            cw.push_back(0xE0701000U);  // buffer_store_dword v0, v20, s[4:7], 0 offen
+            cw.push_back(0x80010014U);
+            cw.push_back(0xBF810000U);  // s_endpgm
+            RdnaProgram cp;
+            ASSERT_EQ(buildRdnaProgram(cw, kRdnaCompute, cp), "") << "programme de calcul " << i;
+            const RdnaProgram cgeneric = withoutPredecoding(cp);
+            instructions += cp.code.size();
+            predecoded += predecodedCount(cp);
+            constexpr uint32_t kGroups = 4;
+            std::array<std::vector<uint8_t>, 2> out;
+            for (unsigned k = 0; k < 2; ++k) {
+                out[k].assign(kGroups * 32 * 4, 0);
+                const std::array<RdnaBuffer, 4> buffers{RdnaBuffer{}, RdnaBuffer{out[k]}, RdnaBuffer{}, RdnaBuffer{}};
+                for (uint32_t gid = 0; gid < kGroups; ++gid) {
+                    ASSERT_EQ(runRdnaGroup(k == 0 ? cp : cgeneric, {gid, 0, 0}, {32, 1, 1}, buffers), "");
+                }
+            }
+            EXPECT_TRUE(out[0] == out[1]) << std::format("categorie {} programme de calcul {}", category, i);
+            lanes += kGroups * 32;
+        }
+    }
+    EXPECT_GT(predecoded, instructions / 4);  // the fast path is taken, not only the generic one
+    std::cout << std::format("[ rdna ] chemin pre-decode / generique : {} pixels et {} voies de calcul identiques ; {} instructions "
+                             "sur {} pre-decodees ({:.0f} %)\n",
+                             pixels, lanes, predecoded, instructions, 100.0 * static_cast<double>(predecoded) / static_cast<double>(instructions));
+}
+
+// Random interpolation programs (pixel shaders with export): v_interp_p1 / p2 / mov of random attributes and channels
+// with i, j or the linear barycentrics, f32 arithmetic with VOP3 modifiers (abs, neg, clamp, omod), comparisons,
+// v_cndmask and v_cmpx (EXEC shrinks), exports to mrt0, mrt1 and mrtz; vertex parameters with denormals, zeros of
+// both signs, infinities, NaNs; the lanes of a wave from 3 triangles, in runs and alternating (the fast path computes
+// the parameter differences once per run of a triangle); waves of 32, 13 and 1 lanes, the 4 denormal modes.
+TEST(RdnaInterpreterTest, PredecodedInterpolationGivesTheResultsOfTheGenericPath) {
+    ps5v::gpu::test::Rng rng(16016);
+    auto special = [&]() -> uint32_t {
+        switch (rng() % 10) {
+            case 0: return rng() & 0x807FFFFFU;  // denormal (or zero)
+            case 1: return rng() & 0x80000000U;  // +-0
+            case 2: return 0x7F800000U | (rng() & 0x80000000U);
+            case 3: return 0x7FC00000U | (rng() & 0x803FFFFFU);  // NaN
+            case 4: return std::bit_cast<uint32_t>(static_cast<float>(static_cast<int>(rng() % 4001) - 2000) * 1e30F);
+            default: return std::bit_cast<uint32_t>(static_cast<float>(static_cast<int>(rng() % 4001) - 2000) / 256.0F);
+        }
+    };
+    // The same bits, except the payload of a NaN: which NaN an operation of two NaN operands returns depends on the
+    // code the C++ compiler generates (the language does not fix it), in the generic path as in the fast one -
+    // measured: the generic path alone returns 0xFFD7CC7A in Release where it returns 0x7FC31D70 in Debug (program 21,
+    // lane 13, mrt1.w). The images do not depend on it: the renderer converts a NaN colour channel and a NaN
+    // exported depth to 0.
+    uint64_t waves = 0, lanesCompared = 0, values = 0, nanPayloads = 0;
+    auto compare = [&](uint32_t x, uint32_t y, const std::string& where) {
+        auto nan = [](uint32_t v) { return (v & 0x7F800000U) == 0x7F800000U && (v & 0x7FFFFFU) != 0; };
+        ++values;
+        if (x != y && nan(x) && nan(y)) {
+            ++nanPayloads;
+            return;
+        }
+        EXPECT_EQ(x, y) << where;
+    };
+    for (int program = 0; program < 60; ++program) {
+        Encoder e;
+        e.w.push_back(0xBEFC0328U);  // s_mov_b32 m0, s40
+        const uint32_t V = 256;
+        auto vr = [&] { return 4 + rng() % 12; };  // v4..v15
+        for (int k = 0; k < 24; ++k) {
+            switch (rng() % 9) {
+                case 0:
+                case 1:
+                case 2: {  // v_interp_p1 / p2 / mov
+                    const uint32_t op = rng() % 3, attr = rng() % 3, chan = rng() % 4;
+                    const uint32_t src = op == 2 ? rng() % 3 : rng() % 4;  // i, j, li, lj (v0..v3) / p10, p20, p0
+                    e.w.push_back(0xC8000000U | vr() << 18 | op << 16 | attr << 10 | chan << 8 | src);
+                    break;
+                }
+                case 3: e.vop2(rng() % 2 ? Op::V_MUL_F32 : Op::V_SUB_F32, vr(), V + vr(), vr()); break;
+                case 4:
+                    e.vop3(Op::V_FMA_F32, vr(), {V + vr(), V + vr(), rng() % 2 ? V + vr() : 242U}, rng() % 8, rng() % 8, rng() % 2 == 0,
+                           rng() % 4);
+                    break;
+                case 5: e.vop3(Op::V_ADD_F32, vr(), {V + vr(), 32 + rng() % 8, 0}, rng() % 4, rng() % 4, rng() % 3 == 0, rng() % 4); break;
+                case 6:
+                    e.vopc(rng() % 2 ? Op::V_CMP_LT_F32 : Op::V_CMP_NGT_F32, V + vr(), vr());
+                    e.vop2(Op::V_CNDMASK_B32, vr(), V + vr(), vr());
+                    break;
+                case 7:
+                    if (rng() % 3 == 0) e.vopc(Op::V_CMPX_LE_F32, V + vr(), vr());  // EXEC: the lanes where v <= v'
+                    break;
+                default: e.vop2(Op::V_FMAC_F32, vr(), V + vr(), vr()); break;
+            }
+        }
+        auto exp = [&](uint32_t target, uint32_t en, std::array<uint32_t, 4> src, bool done) {
+            e.w.push_back(0xF8000000U | (done ? 1U << 11 : 0U) | target << 4 | en);
+            e.w.push_back(src[0] | src[1] << 8 | src[2] << 16 | src[3] << 24);
+        };
+        exp(1, 1 + rng() % 15, {vr(), vr(), vr(), vr()}, false);
+        exp(8, 1, {vr(), 0, 0, 0}, false);
+        exp(0, 0xF, {4, 5, 6, 7}, true);
+        e.w.push_back(0xBF810000U);  // s_endpgm
+        std::array<std::array<RdnaExports, 3>, 3> tris{};
+        for (auto& tri : tris) {
+            for (auto& vtx : tri) {
+                for (unsigned a = 0; a < 3; ++a) {
+                    for (unsigned c = 0; c < 4; ++c) vtx.params[a][c] = special();
+                }
+            }
+        }
+        std::array<RdnaFragment, 32> frags{};
+        for (unsigned l = 0; l < 32; ++l) {
+            RdnaFragment& fr = frags[l];
+            fr.i = std::bit_cast<float>(rng() % 8 == 0 ? special() : std::bit_cast<uint32_t>(static_cast<float>(rng() % 2001) / 1000.0F - 0.5F));
+            fr.j = static_cast<float>(rng() % 2001) / 1000.0F - 0.5F;
+            fr.li = static_cast<float>(rng() % 1001) / 1000.0F;
+            fr.lj = std::bit_cast<float>(rng() % 8 == 0 ? special() : std::bit_cast<uint32_t>(static_cast<float>(rng() % 1001) / 1000.0F));
+            fr.x = l % 8;
+            fr.y = l / 8;
+            // Runs of one triangle (lanes 0..15), then alternating triangles (16..31).
+            fr.vertices = &tris[l < 16 ? (l / 6) % 3 : rng() % 3];
+        }
+        std::array<uint32_t, 8> constants{};
+        for (auto& c : constants) c = special();
+        const TestTextures t({std::pair<uint32_t, uint32_t>{4, 4}, {4, 4}, {4, 4}, {4, 4}}, 3);
+        for (uint32_t denorm = 0; denorm < 4; ++denorm) {
+            RdnaProgram p;
+            const uint32_t flags = kRdnaPixelExport | denorm << 12 | ((1U << 1) | (1U << 5)) << 16;
+            ASSERT_EQ(buildRdnaProgram(e.w, flags, p), "") << "programme " << program;
+            const RdnaProgram generic = withoutPredecoding(p);
+            ASSERT_GE(predecodedCount(p), 8U);
+            for (const unsigned n : {32U, 13U, 1U}) {
+                std::array<RdnaExports, 32> a{}, b{};
+                const std::span<const RdnaFragment> fr(frags.data(), n);
+                ASSERT_EQ(runRdnaPixelWave(p, fr, t.view, constants, std::span(a).first(n)), "");
+                ASSERT_EQ(runRdnaPixelWave(generic, fr, t.view, constants, std::span(b).first(n)), "");
+                for (unsigned l = 0; l < n; ++l) {
+                    const std::string where = std::format("programme {} mode {} vague de {} voie {}", program, denorm, n, l);
+                    EXPECT_EQ(a[l].colourMask, b[l].colourMask) << where;
+                    EXPECT_EQ(a[l].depthExported, b[l].depthExported) << where;
+                    compare(a[l].depth, b[l].depth, where + " mrtz");
+                    for (unsigned k = 0; k < kRdnaMaxTargets; ++k) {
+                        for (unsigned c = 0; c < 4; ++c) compare(a[l].colours[k][c], b[l].colours[k][c], std::format("{} mrt{}.{}", where, k, c));
+                    }
+                }
+                ++waves;
+                lanesCompared += n;
+            }
+        }
+    }
+    std::cout << std::format("[ rdna ] interpolation pre-decodee / generique : {} vagues, {} voies, {} valeurs exportees identiques sauf {} "
+                             "NaN de charge utile differente\n",
+                             waves, lanesCompared, values - nanPayloads, nanPayloads);
+}
+
 // UNORM8 -> float conversion of image_load: the interpreter computes c / 255 correctly rounded;
 // Vulkan leaves the method to the implementation. Measured on the 256 values of a channel.
 TEST(RdnaVulkanTest, Unorm8ConversionIsMeasured) {

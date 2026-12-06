@@ -1668,34 +1668,21 @@ TEST(Rdna3dTest, TiledRenderingReportsWaveErrorsForEveryThreadCount) {
 }
 
 
-// Throughput of the reference renderer (PS5V_SHADER_BENCH=1; skipped otherwise): vertex shader, clipping,
-// rasterization, early depth test, pixel shader (RDNA 2 interpreter, waves of 32 fragments), late depth test,
-// targets. The scenes of the tests (ground grid, free and transparent triangles; closed cubes) on 64 x 48 and
-// 1280 x 720 targets, the targets and the depth cleared before each draw (not timed); triangles per second
-// (submitted, before clipping) and pixel shader invocations per second. v0.15: the tiled renderer (tiles of 64
-// pixels) on 1, 2, 3 and 4 threads, its waves gathering the fragments of several sub-triangles of a tile; and on
-// one thread with waves formed per sub-triangle, as up to v0.14 ("avant"). The best time per draw over 3 rounds
-// of these settings in turn. Vulkan beside it (the best of 3 draws after the first, which builds the pipeline),
-// when there is a device.
-TEST(Rdna3dTest, ReferenceThroughput) {
-    if (!std::getenv("PS5V_SHADER_BENCH")) GTEST_SKIP() << "mesure de debit : PS5V_SHADER_BENCH=1";
-    using clock = std::chrono::steady_clock;
-    std::mt19937 rng(77);
-    const Scene3d scene = scene3d(rng, 24, 400, 200);
-    const Scene3d cubes = cubeScene(rng, 60);
-    const Texture tex = randomTexture(rng);
-    struct Bench {
-        const char* what;
-        const char* ps;
-        DrawState st;
-        bool transparent, cubes;
-        bool sampled = false;  // gfx_ps_sample_uv: textures 1 and 2, bilinear and nearest
-    };
+// The draws measured since v0.14 (section 12.7 of docs/gpu-rdna.md) and v0.15 (section 13.7): the scenes of the
+// tests (ground grid, free and transparent triangles; closed cubes) with the pixel shaders of the project.
+struct BenchDraw {
+    const char* what;
+    const char* ps;
+    DrawState st;
+    bool transparent, cubes;
+    bool sampled = false;  // gfx_ps_sample_uv: textures 1 and 2, bilinear and nearest
+};
+std::vector<BenchDraw> benchDraws() {
     DrawState back = kOpaque, gbuffer = kOpaque, mrt8 = kOpaque;
     back.cullBack = true;
     gbuffer.targets = 7;
     mrt8.targets = 0xFF;
-    const Bench benches[] = {
+    return {
         {"couleur, profondeur", "gfx_ps_colour", kOpaque, false, false},
         {"couleur sans profondeur", "gfx_ps_colour", DrawState{}, false, false},
         {"texture x couleur, profondeur", "gfx_ps_texture", kOpaque, false, false},
@@ -1705,16 +1692,96 @@ TEST(Rdna3dTest, ReferenceThroughput) {
         {"8 cibles", "gfx_ps_mrt8", mrt8, false, false},
         {"2 textures echantillonnees", "gfx_ps_sample_uv", kOpaque, false, false, true},
     };
+}
+RdnaDraw benchDraw(const BenchDraw& b, const Scene3d& s, const Executors3d& ex) {
+    RdnaDraw d = b.transparent ? Executors3d::draw(static_cast<uint32_t>(s.transparent.size()), true, ex.offset32, b.st)
+                               : Executors3d::draw(static_cast<uint32_t>(s.opaque.size()), false, ex.offset16, b.st);
+    if (b.sampled) {
+        d.textures = {kNoTexture, 3, 3, kNoTexture};
+        d.samplers = {0, samplerState(true, kAddressMirroredRepeat, kAddressRepeat),
+                      samplerState(false, kAddressClampToEdge, kAddressMirroredRepeat), 0};
+        d.constants = {u(3.0F), u(-1.0F), u(2.5F), u(-0.75F), u(1.0F), 0, 0, 0};
+    }
+    return d;
+}
+// v0.16: the programs without their pre-decoded table, in slots 2 (vertices) and 3 (pixels): every instruction then
+// takes the generic path of the interpreter, as up to v0.15.
+void loadGenericPrograms(Executors3d& ex, const std::string& ps) {
+    RdnaProgram v = loadGraphics("gfx_vs_transform"), p = loadGraphics(ps);
+    v.fast.clear();
+    p.fast.clear();
+    ex.reference.loadRdnaProgram(2, v);
+    ex.reference.loadRdnaProgram(3, p);
+}
+
+// v0.16: the pre-decoded programs draw the images of the generic path, bit for bit: the 8 draws above on 64 x 48
+// and 320 x 180 targets, on 1 and 4 threads; every colour target (mrt0..mrt7) and the depth compared.
+TEST(Rdna3dTest, PredecodedProgramsDrawTheImagesOfTheGenericPath) {
+    std::mt19937 rng(1616);
+    const Scene3d scene = scene3d(rng, 24, 400, 200);
+    const Scene3d cubes = cubeScene(rng, 60);
+    const Texture tex = randomTexture(rng);
+    uint64_t pixels = 0, fragments = 0;
+    unsigned images = 0;
+    for (const auto& [w, h] : {std::pair<uint32_t, uint32_t>{kW, kH}, {320, 180}}) {
+        for (const unsigned threads : {1U, 4U}) {
+            Executors3d ex(false);
+            ex.width = w;
+            ex.height = h;
+            ex.reference.setRdnaThreads(threads);
+            for (const BenchDraw& b : benchDraws()) {
+                const Scene3d& s = b.cubes ? cubes : scene;
+                ex.loadPrograms(b.ps);
+                loadGenericPrograms(ex, b.ps);
+                std::array<std::vector<std::vector<uint8_t>>, 2> got;
+                for (unsigned generic = 0; generic < 2; ++generic) {
+                    RdnaDraw d = benchDraw(b, s, ex);
+                    if (generic) d.vertexProgram = 2, d.pixelProgram = 3;
+                    ex.setup(s, tex);
+                    ex.setupTargets();
+                    const uint64_t before = ex.reference.rdnaFragments();
+                    ex.run(d);
+                    if (!generic) fragments += ex.reference.rdnaFragments() - before;
+                    for (unsigned k = 0; k < kRdnaMaxTargets; ++k) got[generic].push_back(ex.reference.image(Executors3d::targetId(k)));
+                    got[generic].push_back(ex.reference.image(4));
+                }
+                for (std::size_t k = 0; k < got[0].size(); ++k) {
+                    EXPECT_TRUE(got[0][k] == got[1][k]) << std::format("{} ({}x{}, {} thread(s)), image {}", b.what, w, h, threads, k);
+                    pixels += got[0][k].size() / 4;
+                }
+                ++images;
+            }
+        }
+    }
+    std::cout << std::format("[ rdna ] {} dessins pre-decodes / generiques : {} pixels de cibles et de profondeur identiques au bit "
+                             "pres ({} pixels ombres)\n",
+                             images, pixels, fragments);
+}
+
+// Throughput of the reference renderer (PS5V_SHADER_BENCH=1; skipped otherwise): vertex shader, clipping,
+// rasterization, early depth test, pixel shader (RDNA 2 interpreter, waves of 32 fragments), late depth test,
+// targets. The draws above on 64 x 48 and 1280 x 720 targets, the targets and the depth cleared before each draw
+// (not timed); triangles per second (submitted, before clipping) and pixel shader invocations per second. Tiled
+// renderer (tiles of 64 pixels, v0.15) on 1 and 4 threads; v0.16: with the programs pre-decoded, and without (the
+// generic path of every instruction, as up to v0.15: "avant"). The best time per draw over 3 rounds of these
+// settings in turn. Vulkan beside it (the best of 3 draws after the first, which builds the pipeline), when there
+// is a device.
+TEST(Rdna3dTest, ReferenceThroughput) {
+    if (!std::getenv("PS5V_SHADER_BENCH")) GTEST_SKIP() << "mesure de debit : PS5V_SHADER_BENCH=1";
+    using clock = std::chrono::steady_clock;
+    std::mt19937 rng(77);
+    const Scene3d scene = scene3d(rng, 24, 400, 200);
+    const Scene3d cubes = cubeScene(rng, 60);
+    const Texture tex = randomTexture(rng);
     struct Config {
         const char* what;
         unsigned threads;
-        bool gather;
+        bool generic;
     };
-    const Config configs[] = {{"1 thread, vagues par sous-triangle", 1, false},
-                              {"1 thread", 1, true},
-                              {"2 threads", 2, true},
-                              {"3 threads", 3, true},
-                              {"4 threads", 4, true}};
+    const Config configs[] = {{"1 thread, chemin generique", 1, true},
+                              {"1 thread, pre-decode", 1, false},
+                              {"4 threads, chemin generique", 4, true},
+                              {"4 threads, pre-decode", 4, false}};
     const auto probe = VulkanGpu::create();
     const bool withVulkan = static_cast<bool>(probe);
     if (withVulkan) std::cout << std::format("[ rdna ] Vulkan : {}\n", probe.value()->deviceName());
@@ -1723,19 +1790,16 @@ TEST(Rdna3dTest, ReferenceThroughput) {
         Executors3d ex(withVulkan);
         ex.width = w;
         ex.height = h;
-        double fewest = 1e9, most = 0, gatherFewest = 1e9, gatherMost = 0;
-        for (const Bench& b : benches) {
+        double fewest = 1e9, most = 0, fewest4 = 1e9, most4 = 0;
+        for (const BenchDraw& b : benchDraws()) {
             const Scene3d& s = b.cubes ? cubes : scene;
             ex.loadPrograms(b.ps);
-            RdnaDraw d = b.transparent ? Executors3d::draw(static_cast<uint32_t>(s.transparent.size()), true, ex.offset32, b.st)
-                                       : Executors3d::draw(static_cast<uint32_t>(s.opaque.size()), false, ex.offset16, b.st);
-            if (b.sampled) {
-                d.textures = {kNoTexture, 3, 3, kNoTexture};
-                d.samplers = {0, samplerState(true, kAddressMirroredRepeat, kAddressRepeat),
-                              samplerState(false, kAddressClampToEdge, kAddressMirroredRepeat), 0};
-                d.constants = {u(3.0F), u(-1.0F), u(2.5F), u(-0.75F), u(1.0F), 0, 0, 0};
-            }
-            // Best time per draw over 3 rounds of the 5 settings in turn (each at least 0.3 s and one draw per
+            loadGenericPrograms(ex, b.ps);
+            const RdnaDraw fast = benchDraw(b, s, ex);
+            RdnaDraw generic = fast;
+            generic.vertexProgram = 2;
+            generic.pixelProgram = 3;
+            // Best time per draw over 3 rounds of the 4 settings in turn (each at least 0.3 s and one draw per
             // round): the host is shared, a slower period then touches every setting alike.
             constexpr unsigned kRounds = 3;
             std::array<double, std::size(configs)> best{};
@@ -1745,8 +1809,8 @@ TEST(Rdna3dTest, ReferenceThroughput) {
                 for (std::size_t k = 0; k < std::size(configs); ++k) {
                     const Config& cfg = configs[k];
                     ex.reference.setRdnaThreads(cfg.threads);
-                    ex.reference.setRdnaGatherWaves(cfg.gather);
                     ex.reference.setRdnaTileSize(64);
+                    const RdnaDraw& d = cfg.generic ? generic : fast;
                     double seconds = 0;
                     for (unsigned draws = 0; (seconds < 0.3 || draws < 1) && draws < 400; ++draws) {
                         ex.setup(s, tex);
@@ -1764,19 +1828,18 @@ TEST(Rdna3dTest, ReferenceThroughput) {
                     }
                 }
             }
-            const std::array<double, std::size(configs)>& perDraw = best;
             for (std::size_t k = 0; k < std::size(configs); ++k) {
                 EXPECT_GT(fragments[k], 0U) << b.what;
-                std::cout << std::format("[ rdna ] reference {}x{}, {:<30} : {:<34} : {:>5} triangles, {:>7} pixels ombres, {:8.2f} ms "
+                std::cout << std::format("[ rdna ] reference {}x{}, {:<30} : {:<28} : {:>5} triangles, {:>7} pixels ombres, {:8.2f} ms "
                                          "par dessin ({:4.0f} k triangles/s, {:5.2f} M pixels/s, {:4.1f} fragments par vague){}\n",
                                          w, h, b.what, configs[k].what, triangles[k], fragments[k], 1e3 * best[k],
                                          static_cast<double>(triangles[k]) / best[k] / 1e3, static_cast<double>(fragments[k]) / best[k] / 1e6,
                                          static_cast<double>(fragments[k]) / static_cast<double>(waves[k]),
-                                         k >= 2 ? std::format(" ; x{:.2f} / 1 thread", best[1] / best[k]) : std::string{});
+                                         configs[k].generic ? std::string{} : std::format(" ; x{:.2f} / generique", best[k - 1] / best[k]));
             }
-            const double four = perDraw[1] / perDraw[4], gathered = perDraw[0] / perDraw[1];
-            fewest = std::min(fewest, four), most = std::max(most, four);
-            gatherFewest = std::min(gatherFewest, gathered), gatherMost = std::max(gatherMost, gathered);
+            const double one = best[0] / best[1], four = best[2] / best[3];
+            fewest = std::min(fewest, one), most = std::max(most, one);
+            fewest4 = std::min(fewest4, four), most4 = std::max(most4, four);
             std::string vulkan;
             if (ex.vulkan) {
                 double vk = 1e9;  // the best of 3 draws after the first (which builds the pipeline)
@@ -1785,17 +1848,18 @@ TEST(Rdna3dTest, ReferenceThroughput) {
                     ex.setupTargets();
                     ex.vulkan->finish();
                     const auto t0 = clock::now();
-                    ex.vulkan->drawRdnaPipeline(d);
+                    ex.vulkan->drawRdnaPipeline(fast);
                     ex.vulkan->finish();
                     if (k > 0) vk = std::min(vk, std::chrono::duration<double>(clock::now() - t0).count());
                 }
                 vulkan = std::format(" ; Vulkan {:.2f} ms", 1e3 * vk);
             }
-            std::cout << std::format("[ rdna ] reference {}x{}, {:<30} : avant {:.2f} ms, 4 threads {:.2f} ms (x{:.2f}){}\n", w, h, b.what,
-                                     1e3 * perDraw[0], 1e3 * perDraw[4], perDraw[0] / perDraw[4], vulkan);
+            std::cout << std::format("[ rdna ] reference {}x{}, {:<30} : 1 thread {:.2f} -> {:.2f} ms (x{:.2f}), 4 threads {:.2f} -> {:.2f} ms "
+                                     "(x{:.2f}){}\n",
+                                     w, h, b.what, 1e3 * best[0], 1e3 * best[1], one, 1e3 * best[2], 1e3 * best[3], four, vulkan);
         }
-        std::cout << std::format("[ rdna ] reference {}x{} : 4 threads / 1 thread : x{:.2f} a x{:.2f} ; vagues regroupees / par "
-                                 "sous-triangle (1 thread) : x{:.2f} a x{:.2f}\n",
-                                 w, h, fewest, most, gatherFewest, gatherMost);
+        std::cout << std::format("[ rdna ] reference {}x{} : pre-decode / generique : x{:.2f} a x{:.2f} sur 1 thread, x{:.2f} a x{:.2f} "
+                                 "sur 4 threads\n",
+                                 w, h, fewest, most, fewest4, most4);
     }
 }

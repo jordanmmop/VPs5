@@ -53,8 +53,31 @@ inline constexpr unsigned kRdnaMaxGroupThreads = 1024;   // threads of a group, 
 inline constexpr unsigned kRdnaBufferSlots = 4;
 inline constexpr unsigned kRdnaMaxTargets = 8;           // colour targets of a pixel shader: mrt0..mrt7 (v0.14)
 
+// v0.16: an instruction pre-decoded when the program is loaded, for the interpreter's fast path. The frequent
+// vector instructions without DPP (v_interp_*, f32 arithmetic, v_cndmask, comparisons, some integer operations)
+// get a kind and their sources resolved once (VGPR row, SGPR-space register, constant); the interpreter then
+// runs them over the 32 lanes at once. kind 0: the generic path (every other instruction). The results are those
+// of the generic path, bit for bit (same operations in the same order; tests compare whole images).
+struct RdnaFastSource {
+    uint8_t kind = 0;  // 0 constant (value), 1 VGPR (reg), 2 SGPR-space register read when executed (reg)
+    bool abs = false, neg = false;
+    uint16_t reg = 0;
+    uint32_t value = 0;
+};
+struct RdnaFastOp {
+    uint16_t kind = 0;   // 0: generic path; other values: RdnaInterpreter.cpp
+    uint8_t cond = 0;    // comparisons: condition
+    uint8_t omod = 0;
+    bool clamp = false;
+    bool cmpx = false;   // v_cmpx_*: the mask goes to EXEC
+    uint16_t vd = 0;     // destination VGPR (comparisons: SGPR-space code)
+    uint32_t literal = 0;  // v_fmamk / v_fmaak: K; v_interp_*: attribute | channel << 8 | v_interp_mov source << 16
+    std::array<RdnaFastSource, 3> src{};
+};
+
 struct RdnaProgram {
     std::vector<rdna::Instruction> code;
+    std::vector<RdnaFastOp> fast;  // v0.16: one per instruction of code; empty: generic interpretation only
     std::vector<uint32_t> words;  // as loaded
     bool packedOutput = false;
     uint8_t floatMode = 0;        // MODE.FP_ROUND / FP_DENORM of the program (SPI_SHADER_PGM_RSRC1.FLOAT_MODE)
