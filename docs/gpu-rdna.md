@@ -798,7 +798,56 @@ désormais gardés (§13.1, point 7).
 
 ### 13.7 Débit
 
-@@BENCH@@
+`Rdna3dTest.ReferenceThroughput` (`PS5V_SHADER_BENCH=1`, compilation Release) : les dessins de la v0.14 et
+deux textures échantillonnées (`gfx_ps_sample_uv` : bilinéaire, miroir en u et répétition en v ; au plus
+proche, bord en u et miroir en v), sur une cible
+de 64 × 48 et de 1280 × 720, dans 5 réglages : un thread avec les vagues de chaque sous-triangle à part (comme
+avant la v0.15), puis 1 à 4 threads avec les vagues regroupées (tuiles de 64 pixels). La machine de mesure
+(Xeon à 2,1 GHz, **4 threads matériels**, machine virtuelle partagée) est bruitée : chaque réglage garde son
+**meilleur dessin sur 3 tours entrelacés** (au moins 0,3 s et un dessin par tour), et le tableau donne le
+meilleur de **3 passes**, alternées avec 3 passes du binaire de la v0.14 (commit `06327e7`, même méthode
+appliquée à sa mesure). D'une passe à l'autre, un même temps varie encore de 31 % au plus. llvmpipe : meilleur
+de 3 dessins après un premier (qui crée le pipeline), attente de la fin comprise.
+
+**64 × 48** (meilleur temps par dessin, en ms)
+
+| Dessin | Triangles | Pixels ombrés | v0.14 | v0.15, 1 thread, vagues par sous-triangle | 1 thread | 2 threads | 3 threads | 4 threads | 4 threads / 1 thread | v0.14 / v0.15 4 threads | llvmpipe |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| couleur, profondeur | 1 458 | 4 443 | 2,45 | 2,61 | 2,45 | 2,45 | 2,44 | 2,38 | ×1,03 | ×1,03 | 2,9 |
+| couleur sans profondeur | 1 458 | 8 292 | 2,99 | 3,15 | 2,93 | 2,92 | 2,92 | 2,90 | ×1,01 | ×1,03 | 2,7 |
+| texture × couleur, profondeur | 1 458 | 4 443 | 3,12 | 3,29 | 2,91 | 2,89 | 2,89 | 2,91 | ×1,00 | ×1,07 | 3,5 |
+| transparents (mélange) | 200 | 4 109 | 0,87 | 0,90 | 0,85 | 0,85 | 0,85 | 0,85 | ×1,00 | ×1,02 | 0,7 |
+| cubes, faces arrière éliminées | 720 | 6 722 | 1,89 | 1,89 | 1,85 | 1,85 | 1,84 | 1,85 | ×1,00 | ×1,02 | 1,4 |
+| G-buffer (3 cibles, `mrtz`) | 1 458 | 8 292 | 4,78 | 5,07 | 4,29 | 4,33 | 4,30 | 4,27 | ×1,00 | ×1,12 | 3,4 |
+| 8 cibles | 1 458 | 4 443 | 3,24 | 3,19 | 3,04 | 2,98 | 2,98 | 3,01 | ×1,01 | ×1,08 | 3,8 |
+| 2 textures échantillonnées | 1 458 | 4 443 | — | 3,63 | 3,28 | 3,28 | 3,26 | 3,25 | ×1,01 | — | 3,4 |
+
+
+**1280 × 720** (meilleur temps par dessin, en ms)
+
+| Dessin | Triangles | Pixels ombrés | v0.14 | v0.15, 1 thread, vagues par sous-triangle | 1 thread | 2 threads | 3 threads | 4 threads | 4 threads / 1 thread | v0.14 / v0.15 4 threads | llvmpipe |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| couleur, profondeur | 1 458 | 1 338 085 | 251 | 222 | 223 | 123 | 82 | 65 | ×3,41 | ×3,84 | 15,7 |
+| couleur sans profondeur | 1 458 | 2 482 506 | 447 | 374 | 380 | 206 | 131 | 105 | ×3,61 | ×4,25 | 16,5 |
+| texture × couleur, profondeur | 1 458 | 1 338 085 | 384 | 358 | 368 | 186 | 121 | 92 | ×3,98 | ×4,15 | 29,3 |
+| transparents (mélange) | 200 | 1 228 727 | 221 | 198 | 188 | 101 | 70 | 53 | ×3,52 | ×4,16 | 10,7 |
+| cubes, faces arrière éliminées | 720 | 2 018 977 | 432 | 336 | 337 | 172 | 122 | 94 | ×3,59 | ×4,60 | 18,0 |
+| G-buffer (3 cibles, `mrtz`) | 1 458 | 2 482 508 | 789 | 813 | 743 | 383 | 259 | 204 | ×3,64 | ×3,87 | 34,8 |
+| 8 cibles | 1 458 | 1 338 085 | 445 | 439 | 404 | 214 | 146 | 120 | ×3,38 | ×3,72 | 43,1 |
+| 2 textures échantillonnées | 1 458 | 1 338 085 | — | 447 | 443 | 229 | 156 | 118 | ×3,74 | — | 22,5 |
+
+- **1 à 4 threads, 1280 × 720 : ×3,38 à ×3,98** (240 tuiles pour 4 threads). Sur 4 threads matériels, l'écart à
+  ×4 vient de la première passe, qui reste sur un thread, et de l'équilibre entre les tuiles.
+- **64 × 48 : ×1,00 à ×1,03**, c'est-à-dire rien : la cible n'a qu'une tuile de 64 pixels, un seul thread
+  dessine (§13.1, point 8).
+- **Avant et après** : la v0.15 sur 4 threads dessine **×3,72 à ×4,60** plus vite que la v0.14 en 1280 × 720, et
+  ×1,02 à ×1,12 en 64 × 48. Sur un thread, elle est aussi rapide ou un peu plus rapide (×1,00 à ×1,11 en
+  64 × 48, ×1,04 à ×1,28 en 1280 × 720, dans le bruit de la machine pour une part).
+- **Vagues regroupées** : 23 à 31 fragments par vague en 64 × 48 au lieu de 8,6 à 22 (31,5 à 31,9 au lieu de
+  31,0 à 31,7 en 1280 × 720, où les triangles remplissent déjà les vagues) ; gain sur un thread ×1,02 à ×1,18 en
+  64 × 48, nul en 1280 × 720 (×0,97 à ×1,09).
+- llvmpipe reste **2,8 à 6,4 fois plus rapide** que la référence sur 4 threads en 1280 × 720 ; en 64 × 48, les
+  deux sont du même ordre (0,7 à 3,8 ms contre 0,85 à 4,3 ms).
 
 ### 13.8 Limites
 

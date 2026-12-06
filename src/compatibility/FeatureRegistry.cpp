@@ -189,10 +189,10 @@ constexpr std::array kFeatures = {
             "bord ou miroir en u et en v (bits 12..8 du mot de texture), un seul niveau. Vulkan : un VkSampler par état. "
             "Descripteur et échantillonneur jamais écrits par le programme (refus au chargement).",
             "100 images des tuiles identiques à la référence d'un thread (1 à 8 threads, tuiles de 8 à 1024) ; débit 4 "
-            "threads / 1 thread mesuré en 1280 x 720 (@@SPEEDUP@@), aucune accélération en 64 x 48 ; échantillonnage "
-            "identique à un modèle C++ (198 images) et au calcul Python du programme sampling ; Vulkan (llvmpipe) : au plus "
-            "proche identique sauf en miroir sur les bords exacts des texels (llvmpipe réfléchit la coordonnée), bilinéaire "
-            "à ±1 ; 21 contre-épreuves détectées"},
+            "threads / 1 thread mesuré en 1280 x 720 (x3,38 à x3,98 sur 4 threads matériels), aucune accélération en "
+            "64 x 48 (une seule tuile) ; échantillonnage identique à un modèle C++ (198 images) et au calcul Python du "
+            "programme sampling ; Vulkan (llvmpipe) : au plus proche identique sauf en miroir sur les bords exacts des "
+            "texels (llvmpipe réfléchit la coordonnée), bilinéaire à ±1 ; 21 contre-épreuves détectées"},
     Feature{"x86-64", "Exécution native comparée", S::Experimental,
             "Les programmes de test s'exécutent aussi directement sur le processeur hôte (syscall remplacé par un "
             "piège) pour servir de référence et mesurer l'écart de vitesse ; appels mémoire et horloge de l'ABI v2 "

@@ -38,7 +38,12 @@ Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable
   que la v0.14 en 64 × 48, pour presque le même nombre d'instructions (callgrind).
 
 ### Mesuré
-@@CHANGELOG_BENCH@@
+- **Débit du rendu de référence** (meilleur dessin, 3 passes alternées avec la v0.14, machine à 4 threads
+  matériels) : de 1 à 4 threads, **×3,38 à ×3,98** en 1280 × 720 ; ×1,00 à ×1,03 en 64 × 48 (une seule tuile
+  de 64 pixels, donc un seul thread). Sur 4 threads, **×3,72 à ×4,60** plus rapide que la v0.14 en
+  1280 × 720 et ×1,02 à ×1,12 en 64 × 48. Vagues regroupées : 23 à 31 fragments par vague au lieu de 8,6 à 22
+  en 64 × 48 (gain ×1,02 à ×1,18 sur un thread), sans effet en 1280 × 720. llvmpipe reste 2,8 à 6,4 fois
+  plus rapide que la référence sur 4 threads en 1280 × 720.
 - **Écart avec l'échantillonneur de llvmpipe** : au plus proche, **0** pixel différent sauf en répétition
   miroir exactement sur les bords des texels (llvmpipe réfléchit la coordonnée, la référence l'indice entier :
   7 722 pixels sur 15 360) ; bilinéaire à **±1** (19 338 pixels sur 110 592) ; centres des texels exacts ;
@@ -48,7 +53,8 @@ Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable
 ### Limites
 - Un seul niveau de texture (ni mipmaps, ni anisotrope, ni comparaison, ni biais, ni dérivées données),
   RGBA8 2D ; échantillonneur fixé par le dessin.
-- Accélération seulement sur les grandes cibles : en 64 × 48, la première passe sur un thread domine.
+- Accélération seulement sur les grandes cibles : en 64 × 48, une seule tuile de 64 pixels, donc un seul
+  thread ; la première passe (sommets, découpage, faces) reste sur un thread à toutes les tailles.
 - Aucun logiciel PS5 n'est exécuté ; rien n'est vérifié sur un vrai GPU RDNA 2.
 
 ## [0.14.0] — 2026-12-04 — faces, bande de garde, cibles multiples et profondeur écrite par le shader
