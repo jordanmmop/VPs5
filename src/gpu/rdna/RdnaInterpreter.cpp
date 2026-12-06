@@ -247,6 +247,16 @@ std::string buildRdnaProgram(std::span<const uint32_t> words, uint32_t flags, Rd
                                        : " : memoire, barriere et operations entre voies reservees aux shaders de calcul");
         }
         if ((out.compute || out.vertex) && in.op == Op::IMAGE_LOAD) return where + " : image_load reserve aux shaders de pixels";
+        const bool sampling = f == Format::MIMG && in.op != Op::IMAGE_LOAD;
+        if ((sampling || in.op == Op::S_WQM_B32) && !out.pixelExport) {
+            return where + " : echantillonnage et mode quad entier reserves aux shaders de pixels a export (v0.15)";
+        }
+        if (sampling && (in.resource % 8 != 0 || in.resource >= 8 * kTextureSlots)) {
+            return where + " : descripteur de texture ailleurs que dans s[8k:8k+7] (k = 0 a 3)";
+        }
+        if (sampling && (in.sampler % 8 != 4 || in.sampler >= 8 * kTextureSlots)) {
+            return where + " : echantillonneur ailleurs que dans les mots 4 a 7 d'un descripteur de texture (s[8k+4:8k+7])";
+        }
         if (f == Format::VINTRP) {
             if (!out.pixelExport) return where + " : interpolation reservee aux shaders de pixels a export (v0.12)";
             if (in.attr >= kRdnaMaxParams) return where + std::format(" : attribut au-dela de attr{}", kRdnaMaxParams - 1);
@@ -275,10 +285,34 @@ std::string buildRdnaProgram(std::span<const uint32_t> words, uint32_t flags, Rd
         };
         see(in.dst);
         for (unsigned k = 0; k < in.sources; ++k) see(in.src[k]);
-        if (in.op == Op::IMAGE_LOAD || isFloatOp(in.op) || nameIs(in.op, "v_cvt_f32_")) out.usesFloat = true;
+        if (f == Format::MIMG || isFloatOp(in.op) || nameIs(in.op, "v_cvt_f32_")) out.usesFloat = true;
         for (unsigned k = 0; k < in.sources; ++k) {
             const uint16_t c = in.src[k].code;
             if (c >= reg::Vgpr0 + 4 && c < reg::Vgpr0 + 8) out.usesFloat = true;
+        }
+    }
+    // v0.15: the descriptors and samplers of image_sample* are registers the program never writes (Vulkan's sampler
+    // is fixed when the pipeline is created, docs/gpu-rdna.md section 13).
+    std::array<bool, 128> written{};
+    for (const rdna::Instruction& in : out.code) {
+        const Format f = info(in).format;
+        const bool sdst = f == Format::SOP1 || f == Format::SOP2 || f == Format::SOPK || f == Format::SMEM ||
+                          in.op == Op::V_READFIRSTLANE_B32 || in.op == Op::V_READLANE_B32 || (f == Format::VOPC && !isCompareX(in.op));
+        if (sdst && in.dst.code < 128) {
+            for (unsigned k = 0; k < std::max<unsigned>(in.dst.count, 1) && in.dst.code + k < 128; ++k) written[in.dst.code + k] = true;
+        }
+        if (writesCarryMask(in) && in.sdst.code < 128) written[in.sdst.code] = true;
+    }
+    for (const rdna::Instruction& in : out.code) {
+        if (info(in).format != Format::MIMG || in.op == Op::IMAGE_LOAD) continue;
+        std::vector<unsigned> read;
+        for (unsigned r = 0; r < 8; ++r) read.push_back(in.resource + r);
+        for (unsigned r = 0; r < 4; ++r) read.push_back(in.sampler + r);
+        for (const unsigned r : read) {
+            if (written[r]) {
+                return std::format("octet 0x{:X} ({}) : descripteur ou echantillonneur ecrit par le programme (s{}), non pris en charge",
+                                   in.offset, disassemble(in), r);
+            }
         }
     }
     if (vmax > 256) return "registres vectoriels au-dela de v255";
@@ -356,6 +390,51 @@ std::string runUntilBarrier(const RdnaProgram& p, WaveRun& run, const Env& env) 
         const ShaderTextures* t = env.textures;
         if (!t || slot >= kTextureSlots || x >= wd || y >= ht || x >= t->width[slot] || y >= t->height[slot]) return 0;
         return t->texel(slot, x, y);
+    };
+    // UNORM8 -> float: c / 255 correctly rounded.
+    auto unorm = [](uint32_t t) {
+        std::array<float, 4> c{};
+        for (unsigned k = 0; k < 4; ++k) c[k] = static_cast<float>((t >> (8 * k)) & 0xFF) / 255.0F;
+        return c;
+    };
+    // image_sample* (v0.15), sampler of the project (docs/gpu-rdna.md section 13): u = s x width, v = t x height
+    // (float; NaN or infinite -> 0, then kept in +-2^30); nearest: texel (floor(u), floor(v)); bilinear: a = u - 0.5,
+    // b = v - 0.5, texels i0 = floor(a), i0 + 1 and j0 = floor(b), j0 + 1 weighted by alpha = a - floor(a) and
+    // beta = b - floor(b): (1 - alpha)(1 - beta) T00 + alpha (1 - beta) T10 + (1 - alpha) beta T01 + alpha beta T11,
+    // in float, in this order (no fused multiply-add); each texel coordinate addressed (repeat, clamp to edge,
+    // mirrored repeat: VkSamplerAddressMode) then read like image_load; size 0: 0.
+    auto sample = [&](uint32_t slot, uint32_t wd, uint32_t ht, uint32_t filter, uint32_t addressU, uint32_t addressV, float s,
+                      float t) -> std::array<float, 4> {
+        if (wd == 0 || ht == 0) return {};
+        auto scaled = [](float c, uint32_t size) {
+            const float x = c * static_cast<float>(size);
+            return std::isfinite(x) ? std::clamp(x, -1073741824.0F, 1073741824.0F) : 0.0F;
+        };
+        auto address = [](int64_t i, uint32_t size, uint32_t mode) -> uint32_t {
+            const int64_t n = size;
+            if (mode == kAddressRepeat) return static_cast<uint32_t>(((i % n) + n) % n);
+            if (mode == kAddressMirroredRepeat) {
+                const int64_t m = ((i % (2 * n)) + 2 * n) % (2 * n) - n;  // (i mod 2n) - n
+                return static_cast<uint32_t>((n - 1) - (m >= 0 ? m : -(1 + m)));
+            }
+            return static_cast<uint32_t>(std::clamp<int64_t>(i, 0, n - 1));  // clamp to edge
+        };
+        auto at = [&](int64_t x, int64_t y) { return unorm(texel(slot, wd, ht, address(x, wd, addressU), address(y, ht, addressV))); };
+        const float uu = scaled(s, wd), vv = scaled(t, ht);
+        if (!filter) return at(static_cast<int64_t>(std::floor(uu)), static_cast<int64_t>(std::floor(vv)));
+        const float a = uu - 0.5F, b = vv - 0.5F;
+        const float fa = std::floor(a), fb = std::floor(b);
+        const float alpha = a - fa, beta = b - fb;
+        const int64_t i0 = static_cast<int64_t>(fa), j0 = static_cast<int64_t>(fb);
+        const std::array<float, 4> t00 = at(i0, j0), t10 = at(i0 + 1, j0), t01 = at(i0, j0 + 1), t11 = at(i0 + 1, j0 + 1);
+        const float w00 = (1.0F - alpha) * (1.0F - beta), w10 = alpha * (1.0F - beta), w01 = (1.0F - alpha) * beta, w11 = alpha * beta;
+        std::array<float, 4> c{};
+        for (unsigned k = 0; k < 4; ++k) {
+            const float p00 = w00 * t00[k], p10 = w10 * t10[k], p01 = w01 * t01[k], p11 = w11 * t11[k];
+            const float s1 = p00 + p10, s2 = s1 + p01;
+            c[k] = s2 + p11;
+        }
+        return c;
     };
 
     // Buffer word at byte address a of the buffer of the descriptor (slot, num_records), or null.
@@ -462,6 +541,10 @@ std::string runUntilBarrier(const RdnaProgram& p, WaveRun& run, const Env& env) 
                 };
                 switch (in.op) {
                     case Op::S_MOV_B32: d = a; break;
+                    case Op::S_WQM_B32:  // whole quad mode (v0.15): each group of 4 lanes with a bit set gets all 4
+                        for (unsigned q = 0; q < 32; q += 4) d |= ((a >> q) & 0xF) ? 0xFU << q : 0U;
+                        sccFromD = true;
+                        break;
                     case Op::S_CMOV_B32: write = w.scc; d = a; break;
                     case Op::S_NOT_B32: d = ~a; sccFromD = true; break;
                     case Op::S_BREV_B32:
@@ -579,14 +662,20 @@ std::string runUntilBarrier(const RdnaProgram& p, WaveRun& run, const Env& env) 
             case Format::MIMG: {
                 const unsigned rs = in.resource;
                 const uint32_t slot = w.s[rs], wd = w.s[rs + 1], ht = w.s[rs + 2];
-                const unsigned vx = in.src[0].code - reg::Vgpr0, vd = in.dst.code - reg::Vgpr0;
+                const unsigned vx = in.src[0].code - reg::Vgpr0, vy = in.src[1].code - reg::Vgpr0, vd = in.dst.code - reg::Vgpr0;
+                const bool sampling = in.op != Op::IMAGE_LOAD;
+                const unsigned ss = in.sampler;
                 for (unsigned l = 0; l < 32; ++l) {
                     if (!((exec >> l) & 1)) continue;
-                    const uint32_t t = texel(slot, wd, ht, w.vr(vx, l), w.vr(vx + 1, l));
+                    std::array<float, 4> c{};
+                    if (sampling) {  // the LOD (image_sample_l: its third address) does not matter: one level
+                        c = sample(slot, wd, ht, w.s[ss], w.s[ss + 1], w.s[ss + 2], f(w.vr(vx, l)), f(w.vr(vy, l)));
+                    } else {
+                        c = unorm(texel(slot, wd, ht, w.vr(vx, l), w.vr(vy, l)));
+                    }
                     unsigned out = 0;
-                    for (unsigned c = 0; c < 4; ++c) {
-                        if (!((in.dmask >> c) & 1)) continue;
-                        w.vr(vd + out++, l) = u(static_cast<float>((t >> (8 * c)) & 0xFF) / 255.0F);
+                    for (unsigned k = 0; k < 4; ++k) {
+                        if ((in.dmask >> k) & 1) w.vr(vd + out++, l) = u(c[k]);
                     }
                 }
                 continue;
@@ -1073,6 +1162,10 @@ std::string runRdnaPixelWave(const RdnaProgram& p, std::span<const RdnaFragment>
         w.s[8 * k] = k;
         w.s[8 * k + 1] = textures.width[k];
         w.s[8 * k + 2] = textures.height[k];
+        // v0.15: words 4..7 = the slot's sampler (filter, addressing of u, of v, 0), read by image_sample*.
+        w.s[8 * k + 4] = textures.sampler[k] & kSamplerBilinear;
+        w.s[8 * k + 5] = samplerAddressU(textures.sampler[k]);
+        w.s[8 * k + 6] = samplerAddressV(textures.sampler[k]);
     }
     for (unsigned k = 0; k < 8; ++k) w.s[32 + k] = constants[k];
     w.s[reg::ExecLo] = lanes == 32 ? 0xFFFFFFFFU : (1U << lanes) - 1;

@@ -1,4 +1,4 @@
-# Sous-ensemble de l'ISA RDNA 2 (gfx1030) (v0.10, calcul en v0.11, pipeline graphique en v0.12, scènes 3D en v0.13)
+# Sous-ensemble de l'ISA RDNA 2 (gfx1030) (v0.10, calcul en v0.11, pipeline graphique en v0.12, scènes 3D en v0.13, cibles multiples en v0.14, échantillonnage en v0.15)
 
 Première ISA de GPU **réelle et publique** du projet : un sous-ensemble du jeu d'instructions **RDNA 2**
 documenté par AMD (« RDNA 2 Instruction Set Architecture »), cible LLVM `gfx1030`. Le projet le décode,
@@ -32,7 +32,7 @@ registre, vérifié dans `.AMDGPU.config` par le script) :
 
 | Registres | Contenu |
 |---|---|
-| `s[0:7]`, `s[8:15]`, `s[16:23]`, `s[24:31]` | descripteurs des textures 0 à 3. **Contenu conventionnel du projet** (pas le format réel des descripteurs RDNA 2) : mot 0 = numéro de texture, mot 1 = largeur, mot 2 = hauteur (0 × 0 : pas de texture), le reste à 0 |
+| `s[0:7]`, `s[8:15]`, `s[16:23]`, `s[24:31]` | descripteurs des textures 0 à 3. **Contenu conventionnel du projet** (pas le format réel des descripteurs RDNA 2) : mot 0 = numéro de texture, mot 1 = largeur, mot 2 = hauteur (0 × 0 : pas de texture), le reste à 0 (depuis la v0.15, mots 4 à 7 = échantillonneur de l'emplacement, §13.2) |
 | `s32`–`s39` | les 8 constantes du dessin |
 | `v0`, `v1`, `v2`, `v3` | x, y du pixel, numéro du triangle, couleur du premier sommet |
 | `v4`–`v7` | couleur interpolée R, G, B, A (flottants) |
@@ -53,7 +53,7 @@ littéral 32 bits, modificateurs `neg` / `abs`, `clamp`, `omod`. Le texte produi
 **Refus explicite**, avec l'octet et la raison, de tout ce qui sort du sous-ensemble : autres formats
 (mémoire FLAT / GLOBAL / DS / SMEM / MUBUF, export, VOP3P, interpolation), opcodes non retenus (par
 exemple `v_div_scale_f32`, `v_fract_f32`, opérations 16 ou 64 bits, wave64), **opérations entre voies**
-(DPP, SDWA, `v_mbcnt`, `s_wqm`), `op_sel`, `neg` / `abs` sur une instruction entière, masque de voies
+(DPP, SDWA, `v_mbcnt`, `s_wqm` ; acceptés depuis, §9 et §13), `op_sel`, `neg` / `abs` sur une instruction entière, masque de voies
 ailleurs que dans un registre scalaire, `image_load` autre que 2D ou avec `tfe` / `lwe` / `a16` / `d16`.
 
 ## 4. Interprète de référence (`src/gpu/rdna/RdnaInterpreter.cpp`)
@@ -139,7 +139,8 @@ chargement `dmask:0x2`, indéfini, que LLVM remplaçait par NaN) a été trouvé
 - Shaders de pixels (v0.10), de calcul (v0.11, §9), de sommets et de pixels à export (v0.12, §10) ; ni
   wave64, ni 16 / 64 bits, ni `v_div_*`, ni mémoire par adresse (`global_*`, `flat_*`, `s_load_*`). Les
   limites propres au pipeline graphique sont au §10.8.
-- Descripteurs de texture et de tampon au format du projet, pas au format réel.
+- Descripteurs de texture et de tampon au format du projet, pas au format réel ; échantillonnage (v0.15) sur
+  un seul niveau, limites au §13.8.
 - Sémantique non vérifiée sur un vrai GPU RDNA 2 ; comparaisons Vulkan faites sur llvmpipe seulement.
 
 ## 9. Shaders de calcul (v0.11)
@@ -614,7 +615,8 @@ des masques de bits dans `gbuffer.c` (remplacés par des tableaux).
 ### 12.7 Débit du rendu de référence
 
 `Rdna3dTest.ReferenceThroughput` (`PS5V_SHADER_BENCH=1`, sinon ignoré) : Release, Xeon 2,3 GHz ; le rendu de
-référence s'exécute sur **un seul thread**. Scènes des tests (grille de 24 × 24 sommets, 400 triangles libres,
+référence de la v0.14 s'exécute sur **un seul thread** (par tuiles et sur plusieurs threads depuis la v0.15 :
+§13.7, où ces dessins sont mesurés de nouveau). Scènes des tests (grille de 24 × 24 sommets, 400 triangles libres,
 200 transparents ; 60 cubes), cibles et profondeur remises à zéro avant chaque dessin (hors mesure). Vulkan =
 llvmpipe (LLVM 20, 256 bits), second dessin (pipeline déjà créé).
 
@@ -644,5 +646,158 @@ décrivent le rendu de référence, **pas** les performances d'un jeu.
 - `mrtz` : profondeur seule (ni stencil, ni masque d'échantillons) ; NaN → 0 est un choix du projet.
 - Toute cible liée doit être exportée ; format RGBA8 seulement, un même mélange pour toutes les cibles, pas
   de masque d'écriture par cible, pas de multi-échantillonnage.
-- Rendu de référence sur un thread, shaders interprétés ; vagues de pixels par sous-triangle.
+- ~~Rendu de référence sur un thread~~, shaders interprétés ; ~~vagues de pixels par sous-triangle~~ (levées
+  en v0.15, §13).
 
+
+## 13. Rendu de référence par tuiles et échantillonnage des textures (v0.15)
+
+Deux objectifs : un rendu de référence **plus rapide sans changer un seul bit** des images, et
+**`image_sample`**, refusé jusqu'ici. Comme aux §11 et §12, ce sont des **conventions du projet**, comparées à
+Vulkan sur **llvmpipe** (le seul pilote disponible ici) ; rien n'est vérifié sur un GPU RDNA 2 ni sur une PS5,
+et les shaders sont toujours écrits pour le projet et compilés par LLVM.
+
+### 13.1 Rendu par tuiles (`SoftwareGpu::drawRdnaPipeline`)
+
+1. **Première passe, dans l'ordre, sur un thread** : shader de sommets, rejet et découpage (§12.1),
+   orientation et élimination des faces (§12.2), passage en pixels et accrochage à 1/256 de pixel. Les
+   compteurs de découpage sont donc ceux de la v0.14.
+2. **Répartition** : chaque sous-triangle est rangé dans les tuiles carrées (côté `T` pixels, 64 par défaut,
+   8 à 1024) que touche sa boîte englobante en pixels (conservatrice : un pixel de trop ne change rien, un de
+   moins serait une erreur ; la contre-épreuve T2 le montre).
+3. **Tuiles** : chacune est dessinée par l'un des `N` threads hôtes (par défaut les threads matériels de
+   l'hôte, au plus 8 ; `SoftwareGpu::setRdnaThreads`, 1 à 64), qui prend la tuile suivante libre. Dans une
+   tuile, les sous-triangles sont traités **dans l'ordre du dessin**, réduits aux pixels de la tuile.
+4. **Vagues regroupées** : une tuile range dans une même vague les fragments de sous-triangles consécutifs
+   (après le test de profondeur précoce) **tant qu'aucun pixel ne revient** ; quand un pixel déjà en attente
+   revient, ou que la vague est pleine, elle exécute le shader et écrit ce qu'elle a, dans l'ordre, puis
+   continue. Chaque pixel voit donc la même suite de tests de profondeur, de mélanges et d'écritures que si les
+   sous-triangles étaient dessinés l'un après l'autre : les cibles, la profondeur et les compteurs **ne
+   dépendent ni du nombre de threads ni de la taille des tuiles**.
+5. Seule la **composition des vagues** change. Aucune instruction permise dans un shader de pixels ne la voit,
+   sauf `v_readfirstlane` (sur un GPU non plus, elle n'est pas fixée) et le **mode quad entier** :
+   `s_wqm_b32` active les groupes de 4 voies consécutives, qui ne sont pas des quads 2 × 2 dans la référence.
+   Les voies ajoutées n'exportent rien et le niveau de détail est ignoré (§13.3) ; elles ne changent donc
+   aucune image.
+6. **Erreurs** : une vague arrêtée (boucle sans fin : 2²² instructions) arrête sa tuile ; les autres tuiles vont
+   jusqu'au bout, puis l'erreur de la première tuile (dans l'ordre des lignes) est signalée.
+
+Mesuré par `ps5v-cli` ou par les tests : `SoftwareGpu::rdnaPixelWaves()` (vagues exécutées) et
+`rdnaFragments()` (fragments ombrés).
+
+### 13.2 Échantillonneur et mots de texture
+
+- **Paquets** `DRAW_RDNA`, `DRAW_RDNA_3D`, `DRAW_RDNA_MRT` : le mot de texture k porte, en plus du numéro de
+  surface (bits 7..0), **l'échantillonneur de l'emplacement k** : bit 8 = filtre bilinéaire (sinon au plus
+  proche), bits 10..9 = adressage de u, bits 12..11 = adressage de v (0 répétition, 1 bord, 2 miroir, comme
+  `VkSamplerAddressMode` ; **3 refusé**). Bits 31..13 non nuls : refus. `0xFFFFFFFF` : pas de texture
+  (échantillonneur 0). Un mot de la v0.14 (numéro seul) reste valable : au plus proche, en répétition.
+- **Descripteurs** (convention du projet, §2) : `s[8k:8k+7]` = numéro de texture, largeur, hauteur, 0 (mots 0
+  à 3) puis l'échantillonneur de l'emplacement k (mots 4 à 7 : filtre, adressage de u, adressage de v, 0).
+  `image_sample` lit la ressource `s[8k:8k+7]` et l'échantillonneur `s[8j+4:8j+7]` : un programme peut lire
+  l'échantillonneur d'un autre emplacement que celui de sa texture, et celui d'un emplacement sans texture
+  (testé avec les emplacements 1 et 3).
+- **Vérifications au chargement** : `image_sample*` et `s_wqm_b32` seulement dans un shader de pixels à
+  export ; ressource à `s[8k]`, échantillonneur à `s[8k+4]` (k = 0 à 3) ; les registres lus comme ressource
+  ou échantillonneur ne sont **jamais écrits** par le programme (SOP1, SOP2, SOPK, SMEM, `v_readlane`,
+  `v_readfirstlane`, comparaisons `_e64`, retenues VOP3B et `v_*_co_ci_u32`). Raison : dans Vulkan,
+  l'échantillonneur est fixé à la création du pipeline ; un descripteur calculé par le shader ne se traduit
+  pas. Les autres registres peuvent être écrits (`gfx_ps_sample` écrit `s9`, mot 1 du descripteur 1, qu'il
+  ne lit pas).
+
+### 13.3 Définition de l'échantillonnage (référence)
+
+Pour une texture de L × H texels (RGBA8, texel `c / 255` comme `image_load`) et des coordonnées normalisées
+(s, t) :
+
+1. `u = s·L`, `v = t·H` en `float32` ; une valeur non finie (infinie, NaN) devient 0, puis bornée à ±2³⁰.
+2. **Au plus proche** : texel `(⌊u⌋, ⌊v⌋)`.
+3. **Bilinéaire** : `a = u − 0,5`, `b = v − 0,5`, `i₀ = ⌊a⌋`, `j₀ = ⌊b⌋`, `α = a − ⌊a⌋`, `β = b − ⌊b⌋` ;
+   `(1 − α)(1 − β)·T₀₀ + α(1 − β)·T₁₀ + (1 − α)β·T₀₁ + αβ·T₁₁`, en float, **dans cet ordre**, sans
+   multiplication-addition fusionnée.
+4. Chaque indice de texel est **adressé** : répétition `i mod L` ; bord `clamp(i, 0, L − 1)` ; miroir
+   `m = (i mod 2L) − L`, texel `L − 1 − (m ≥ 0 ? m : −1 − m)` (formule de `VkSamplerAddressMode`, appliquée à
+   l'indice entier).
+5. Un seul niveau : le **niveau de détail est ignoré** (`image_sample` : implicite, `image_sample_l` :
+   donné, `image_sample_lz` : 0) ; une texture de taille 0 donne 0. `dmask` choisit les composantes écrites ;
+   les adresses peuvent être non contiguës (encodage NSA, que LLVM choisit pour l'`image_sample_l` de
+   `gfx_ps_sample_uv`).
+
+Refusés explicitement par le décodeur : `image_sample_c` (comparaison de profondeur), `_d` (dérivées
+données), `_b` (biais), `image_gather4`, `unorm`, les tableaux et autres dimensions, `r128`, `tfe`, `lwe`,
+`a16`, `d16`, `s_wqm_b64`.
+
+### 13.4 Traduction Vulkan
+
+- Un `VkSampler` par état (32 au plus, créés à la demande) : `magFilter = minFilter` linéaire ou au plus
+  proche, adressages u et v, `mipmapMode` au plus proche, `minLod = maxLod = 0`, coordonnées normalisées.
+- Ensemble 0, liaisons 4 à 7 : l'échantillonneur de chaque emplacement (même sans texture) ; le shader
+  combine la texture `k` et l'échantillonneur `j` du programme (`OpSampledImage`) et lit par
+  `OpImageSampleExplicitLod` au niveau 0 (le niveau calculé par `image_sample` ne change rien avec un seul
+  niveau). Pas de texture : 0, comme la référence.
+- `s_wqm_b32` : même formule sur la valeur (chaque groupe de 4 bits non nul devient `0xF`, SCC = résultat
+  ≠ 0) ; Vulkan exécute lui-même les invocations auxiliaires des dérivées.
+
+### 13.5 Écart avec l'échantillonneur de llvmpipe (mesuré)
+
+Image 64 × 48 couvrant la cible, 18 états (2 filtres × 3 × 3 adressages), deux textures de bruit (13 × 10 et
+16 × 8) :
+
+| Jeu de coordonnées | Au plus proche (9 adressages) | Bilinéaire (9 adressages) |
+|---|---|---|
+| agrandie (de −0,75 à 1,75) | **0** pixel différent sur 27 648 | 4 341 différents, écart max **1** |
+| réduite (7 périodes) | **0** | 3 584 différents, écart max **1** |
+| centres des texels | **0** | **0** |
+| bords exacts des texels | 7 722 différents, **tous en répétition miroir** (écart jusqu'à 252) | 11 413 différents, écart max **1** |
+| au-delà de 2³⁰ texels, NaN | non comparés : indéfini dans Vulkan | non comparés |
+
+- **Bilinéaire** : ±1 sur 17,5 % des pixels (19 338 sur 110 592), jamais plus. La référence calcule les poids
+  en float ; cause supposée de l'écart, non vérifiée dans le code de Mesa : des poids en virgule fixe dans
+  llvmpipe pour les textures 8 bits.
+- **Au plus proche en miroir, exactement sur un bord de texel** : llvmpipe réfléchit la **coordonnée** avant
+  de prendre la partie entière, la référence réfléchit l'**indice** (formule de Vulkan). Sur un bord, les deux
+  tombent sur deux texels voisins : u = 17 sur 16 texels donne 15 pour llvmpipe et 14 pour la référence ;
+  u = −8, 8 contre 7. 7 722 pixels sur les 15 360 des 5 états concernés, **0** ailleurs (y compris en
+  répétition et au bord sur ces mêmes coordonnées). La spécification Vulkan laisse cette précision à
+  l'implémentation ; le projet garde la formule entière, indépendante de l'arrondi du flottant.
+- **Coordonnées interpolées** (`gfx_ps_sample_uv`, 40 triangles en perspective, 18 paires d'états) :
+  6 845 pixels sur 55 296 à ±1, aucun au-delà.
+- Les assertions (0 au plus proche hors des bords en miroir, ≤ 1 en bilinéaire) ne valent que pour
+  llvmpipe ; ailleurs, les tests mesurent et affichent.
+
+### 13.6 Validation
+
+| Vérification | Résultat |
+|---|---|
+| **Tuiles** : 10 dessins (couleur et transparents, texture, textures échantillonnées, sans profondeur, cubes en faces arrière puis avant, G-buffer avec `mrtz`, 8 cibles, cibles 1, 2, 5, 7) × 10 réglages (1 à 8 threads, tuiles de 8, 16, 37, 64, 1024, vagues de 7 ou 32 voies, regroupées ou par sous-triangle) contre la définition d'avant (un thread, une tuile, vagues d'une voie) | **100 images identiques** au bit près : toutes les cibles, la profondeur, les compteurs de découpage, les fragments ombrés |
+| Erreur dans une vague (boucle sans fin), 1, 3, 4 threads, tuiles de 16, 37, 1024 | erreur signalée dans tous les cas, rien d'écrit, dessin suivant identique |
+| Référence contre un modèle C++ indépendant de l'échantillonnage (`RdnaSampleTest`) | **144 images identiques** (18 états × 6 jeux de coordonnées, dont non finies et NaN, échantillonneurs des emplacements 1 et 3) ; `image_sample_l` et `_lz` (NSA, LOD 0, 2,5, −1) : **54 images identiques** |
+| Paquets : 18 états par `upload` / `DRAW_RDNA` / `download` | identiques au modèle ; adressage 3 en u et en v, bits 13 et 31, programme d'échantillonnage en shader de sommets : refusés avec leur message |
+| Refus au chargement | 14 refus avec leur message (échantillonnage ou `s_wqm_b32` dans des shaders de sommets, de calcul, de pixels v0.10 ; ressource ou échantillonneur mal placés ; registres lus écrits par SOP1, `v_readfirstlane`, retenue VOP3B dans s0) et 2 cas acceptés (registre non lu écrit, retenue sans échantillonnage) |
+| `s_wqm_b32` seul (programme assemblé par `llvm-mc`), 10 valeurs | résultat et SCC justes, référence et Vulkan |
+| Programme x86-64 **`sampling`** (18 états × 5 jeux de coordonnées, triangles en perspective avec deux textures et deux échantillonneurs, 4 refus) | sortie **identique** au calcul indépendant de `scripts/x86-test-outputs.py sampling` ; interprétation et recompilation dynamique, statique et PIE ; contre Vulkan : 0 au plus proche hors des bords en miroir, ±1 en bilinéaire, 426 pixels à ±1 sur les triangles en perspective |
+| Décodage | `image_sample`, `_l`, `_lz` (NSA compris) et `s_wqm_b32` identiques à `llvm-objdump` : liste du sous-ensemble (4 961 instructions) et 23 shaders (669 instructions) ; `spirv-val` valide les deux nouveaux shaders |
+| **Contre-épreuves** (défaut injecté, tests relancés, défaut retiré) | **21 sur 21 détectées** : tuiles — pas de vidage quand un pixel revient (9 tests en échec), boîte trop étroite d'un pixel (3), test de profondeur avant le vidage (9), sous-triangles en ordre inverse (16), fragments d'une seule tuile comptés (1), erreur de tuile ignorée (1) ; échantillonnage — somme bilinéaire dans un autre ordre (4), arrondi au lieu de ⌊⌋ (6), miroir décalé (6), bord à L au lieu de L − 1 (6), non fini gardé (3), poids β = α (6), descripteur écrit non vérifié (3), retenue VOP3B oubliée (1), échantillonneur des emplacements vides ignoré (2), adressage 3 accepté (3), bits 13+ acceptés (3), adressages u et v échangés dans Vulkan (2), échantillonneur de l'emplacement de la texture dans Vulkan (1), échantillonnage accepté en shader de sommets (1), `s_wqm_b32` sans effet (1) |
+
+Erreurs trouvées pendant la mise au point : la vérification des registres écrits oubliait la retenue des
+instructions VOP3B (`v_add_co_u32` peut l'écrire dans s0) ; la référence et Vulkan ignoraient
+l'échantillonneur d'un emplacement sans texture, qu'un programme peut lire ; l'assertion « au plus proche
+identique » échouait sur 7 722 pixels, d'où l'étude du miroir de llvmpipe (§13.5) ; `s_wqm_b32` rendu sans
+effet n'était vu par aucun test (les voies ajoutées n'exportent rien), d'où le test de l'instruction seule ;
+l'interprète x86-64 n'a pas `bextr`, que Clang produisait dans `sampling.c` (fonction de hachage gardée hors
+ligne).
+
+### 13.7 Débit
+
+@@BENCH@@
+
+### 13.8 Limites
+
+- Un seul niveau de texture : ni mipmaps, ni filtrage anisotrope, ni comparaison de profondeur, ni biais, ni
+  dérivées données ; textures RGBA8 2D seulement.
+- Au plus proche en miroir sur les bords exacts des texels : la référence diffère de llvmpipe (§13.5) ;
+  bilinéaire à ±1 (poids en virgule fixe de llvmpipe).
+- Échantillonneur fixé par le dessin (pas de descripteur calculé par le shader) ; descripteurs au format du
+  projet.
+- Le rendu par tuiles n'accélère que les grandes cibles : en 64 × 48, la première passe (sommets, découpage)
+  sur un thread et la création des threads dominent (§13.7).

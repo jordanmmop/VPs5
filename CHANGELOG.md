@@ -2,6 +2,52 @@
 
 Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable).
 
+## [0.15.0] — 2026-12-06 — rendu de référence par tuiles et échantillonnage des textures
+
+### Ajouté
+- **Rendu de référence par tuiles** (`SoftwareGpu::drawRdnaPipeline`) : sommets, découpage et faces sur un
+  thread, puis les sous-triangles rangés par tuiles d'écran (64 pixels par défaut, 8 à 1024) et les tuiles
+  dessinées par plusieurs threads hôtes (par défaut les threads matériels, au plus 8), chaque tuile dans
+  l'ordre du dessin. Les vagues de pixels regroupent les fragments de plusieurs sous-triangles tant qu'aucun
+  pixel ne revient. Images, profondeur et compteurs **identiques au bit près** quel que soit le nombre de
+  threads ou la taille des tuiles ; une erreur de vague est signalée dans tous les cas. Réglages `setRdnaThreads`, `setRdnaTileSize`,
+  `setRdnaGatherWaves` ; compteur `rdnaPixelWaves`.
+- **Échantillonnage des textures** : `image_sample` (LOD implicite, avec `s_wqm_b32`), `image_sample_l`,
+  `image_sample_lz` (adresses NSA comprises), 2D, filtre au plus proche ou bilinéaire, adressage répétition,
+  bord ou miroir en u et en v, un seul niveau. Définition exacte du projet (gpu-rdna.md §13.3), appliquée à
+  l'identique par la traduction (un `VkSampler` par état, ensemble 0, liaisons 4 à 7).
+- **Mot de texture** des paquets `DRAW_RDNA*` : bits 12..8 = échantillonneur de l'emplacement (bit 8
+  bilinéaire, 10..9 adressage de u, 12..11 de v) ; adressage 3 et bits 31..13 refusés. Les mots de la v0.14
+  gardent leur sens.
+- Vérifications au chargement : échantillonnage et `s_wqm_b32` réservés aux shaders de pixels à export ;
+  ressource à `s[8k]`, échantillonneur à `s[8k+4]` ; registres lus comme ressource ou échantillonneur jamais
+  écrits par le programme (y compris par la retenue d'une instruction VOP3B).
+- Shaders écrits pour le projet `gfx_ps_sample` (coordonnées depuis la position du pixel) et
+  `gfx_ps_sample_uv` (deux textures, deux échantillonneurs, `image_sample_l` et `_lz`), compilés par LLVM.
+- Programme de test x86-64 **`sampling`** (18 états × 5 jeux de coordonnées, triangles en perspective,
+  4 refus) et son calcul indépendant `scripts/x86-test-outputs.py sampling`.
+- Tests : rendu par tuiles contre la définition d'un thread (100 images), erreur d'une vague, échantillonnage
+  contre un modèle C++, écart avec llvmpipe, `s_wqm_b32` seul, refus.
+
+### Modifié
+- Mesure de débit (`Rdna3dTest.ReferenceThroughput`) : 1 à 4 threads, vagues regroupées ou par
+  sous-triangle, meilleur dessin sur 3 tours entrelacés (la machine de mesure est partagée).
+- Décodage comparé à `llvm-objdump` et `spirv-val` : 23 shaders (les deux nouveaux compris).
+
+### Mesuré
+@@CHANGELOG_BENCH@@
+- **Écart avec l'échantillonneur de llvmpipe** : au plus proche, **0** pixel différent sauf en répétition
+  miroir exactement sur les bords des texels (llvmpipe réfléchit la coordonnée, la référence l'indice entier :
+  7 722 pixels sur 15 360) ; bilinéaire à **±1** (19 338 pixels sur 110 592) ; centres des texels exacts ;
+  coordonnées interpolées en perspective : ±1 (6 845 pixels sur 55 296).
+- 21 contre-épreuves (6 sur les tuiles, 15 sur l'échantillonnage) : toutes détectées.
+
+### Limites
+- Un seul niveau de texture (ni mipmaps, ni anisotrope, ni comparaison, ni biais, ni dérivées données),
+  RGBA8 2D ; échantillonneur fixé par le dessin.
+- Accélération seulement sur les grandes cibles : en 64 × 48, la première passe sur un thread domine.
+- Aucun logiciel PS5 n'est exécuté ; rien n'est vérifié sur un vrai GPU RDNA 2.
+
 ## [0.14.0] — 2026-12-04 — faces, bande de garde, cibles multiples et profondeur écrite par le shader
 
 ### Ajouté

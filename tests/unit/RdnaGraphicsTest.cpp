@@ -69,37 +69,12 @@ Scene perspectiveScene(std::mt19937& rng, unsigned triangles) {
     return s;
 }
 
-// The rendering of a scene by the models: vertex model, the reference's viewport transform, rasterization
-// and barycentric coordinates (SoftwareGpu::rasterize), pixel model.
+// The rendering of a scene by the models (modelRaster, then the pixel model).
 std::vector<uint32_t> modelImage(const std::string& vs, const std::string& ps, const Scene& s, const Texture& tex, uint32_t clear) {
     std::vector<uint32_t> image(std::size_t{kW} * kH, clear);
-    for (uint32_t t = 0; t + 2 < s.count(); t += 3) {
-        const std::array<RdnaExports, 3> tri = {modelVertex(vs, s, t), modelVertex(vs, s, t + 1), modelVertex(vs, s, t + 2)};
-        std::array<Vertex, 3> screen{};
-        std::array<double, 3> w{};
-        bool visible = true;
-        for (unsigned k = 0; k < 3; ++k) {
-            const float x = f(tri[k].pos[0]), y = f(tri[k].pos[1]), z = f(tri[k].pos[2]), ww = f(tri[k].pos[3]);
-            const float fx = 32.0F * (x / ww) + 32.0F, fy = 24.0F * (y / ww) + 24.0F;
-            visible = visible && ww > 0.0F && z >= 0.0F && z <= ww;
-            screen[k] = {static_cast<int32_t>(std::nearbyint(fx * 256.0F)), static_cast<int32_t>(std::nearbyint(fy * 256.0F)), 0};
-            w[k] = ww;
-        }
-        if (!visible) continue;
-        SoftwareGpu::rasterize(screen[0], screen[1], screen[2], kW, kH, [&](uint32_t x, uint32_t y, int64_t wa, int64_t wb, int64_t wc, int64_t area) {
-            const double a = static_cast<double>(area);
-            const double la = static_cast<double>(wa) / a, lb = static_cast<double>(wb) / a, lc = static_cast<double>(wc) / a;
-            const double qa = la / w[0], qb = lb / w[1], qc = lc / w[2], sum = qa + qb + qc;
-            RdnaFragment fr;
-            fr.i = static_cast<float>(qb / sum);
-            fr.j = static_cast<float>(qc / sum);
-            fr.li = static_cast<float>(lb);
-            fr.lj = static_cast<float>(lc);
-            fr.x = x;
-            fr.y = y;
-            image[std::size_t{y} * kW + x] = modelPixel(ps, tri, fr, tex);
-        }, 8);
-    }
+    modelRaster(vs, s, kW, kH, [&](const std::array<RdnaExports, 3>& tri, const RdnaFragment& fr) {
+        image[std::size_t{fr.y} * kW + fr.x] = modelPixel(ps, tri, fr, tex);
+    });
     return image;
 }
 
@@ -281,7 +256,7 @@ TEST(RdnaGraphicsSpirvTest, TranslatedShadersAreValidModules) {
     const auto dir = std::filesystem::temp_directory_path() / "ps5v-rdna-graphics-spirv";
     std::filesystem::create_directories(dir);
     for (const char* name : {"gfx_vs_basic", "gfx_vs_transform", "gfx_ps_colour", "gfx_ps_texture", "gfx_ps_bits", "gfx_ps_checker",
-                             "gfx_ps_gbuffer", "gfx_ps_mrt8"}) {
+                             "gfx_ps_gbuffer", "gfx_ps_mrt8", "gfx_ps_sample", "gfx_ps_sample_uv"}) {
         const RdnaProgram p = loadGraphics(name);
         for (const bool float64 : {false, true}) {
             const std::vector<uint32_t> spirv = translateRdnaGraphicsToSpirv(p, float64);

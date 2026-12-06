@@ -42,6 +42,12 @@ qui suivent) puis ses mots.
 | `0x10` | DRAW_RDNA_3D | surface, profondeur, shader de sommets, shader de pixels, nombre, indices, décalage des indices, état, tampons 0 à 3, textures 0 à 3, 8 constantes (24 mots) | DRAW_RDNA avec tampon d'indices 16 / 32 bits, surface de profondeur (`float32` par pixel), état : bit 0 indices 32 bits, 1 test, 2 écriture, 6..4 comparaison (`VkCompareOp`), 8 mélange (alpha source) ; profondeur comparée en float (ulp) en mode compare (v0.13, [gpu-rdna.md](gpu-rdna.md) §11) ; depuis la v0.14, bit 9 élimine les faces avant, 10 les faces arrière, 11 face avant dans le sens horaire ([gpu-rdna.md](gpu-rdna.md) §12) |
 | `0x11` | DRAW_RDNA_MRT | cibles 0 à 7, profondeur, shader de sommets, shader de pixels, nombre, indices, décalage des indices, état, tampons 0 à 3, textures 0 à 3, 8 constantes (31 mots) | DRAW_RDNA_3D avec jusqu'à 8 cibles de couleur (`0xFFFFFFFF` = non liée) : la cible k reçoit l'export `mrtk` ; cibles distinctes, de même taille, toutes exportées par le shader ; un shader qui exporte `mrtz` écrit la profondeur (test après le shader) ; chaque cible comparée en mode compare (v0.14, [gpu-rdna.md](gpu-rdna.md) §12) |
 
+**Mot de texture** des trois paquets `DRAW_RDNA*` (v0.15, [gpu-rdna.md](gpu-rdna.md) §13.2) : bits 7..0 =
+surface, bit 8 = filtre bilinéaire (sinon au plus proche), bits 10..9 = adressage de u, bits 12..11 = adressage
+de v (0 répétition, 1 bord, 2 miroir ; 3 refusé), bits 31..13 à 0 (sinon refus) ; `0xFFFFFFFF` = pas de
+texture. C'est l'échantillonneur que lit `image_sample` ; `image_load` l'ignore. Un mot de la v0.14 (surface
+seule) garde son sens.
+
 - Pixel et couleur : 4 octets R, G, B, A. Pas de mélange : les pixels sont remplacés.
 - Sommet (12 octets) : x, y en **virgule fixe 28.4** (1/16 de pixel, y vers le bas), dans [-2048, 2048)
   pixels, puis sa couleur. En aplat, chaque triangle prend la couleur de son **premier sommet**.

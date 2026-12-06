@@ -24,7 +24,7 @@ SOP1 = """s_mov_b32 s_cmov_b32 s_not_b32 s_brev_b32 s_bcnt0_i32_b32 s_bcnt1_i32_
 s_flbit_i32_b32 s_flbit_i32 s_sext_i32_i8 s_sext_i32_i16 s_bitset0_b32 s_bitset1_b32 s_abs_i32
 s_and_saveexec_b32 s_or_saveexec_b32 s_xor_saveexec_b32 s_andn2_saveexec_b32 s_orn2_saveexec_b32
 s_nand_saveexec_b32 s_nor_saveexec_b32 s_xnor_saveexec_b32 s_andn1_saveexec_b32 s_orn1_saveexec_b32
-s_andn1_wrexec_b32 s_andn2_wrexec_b32""".split()
+s_andn1_wrexec_b32 s_andn2_wrexec_b32 s_wqm_b32""".split()
 SOPC = """s_cmp_eq_i32 s_cmp_lg_i32 s_cmp_gt_i32 s_cmp_ge_i32 s_cmp_lt_i32 s_cmp_le_i32 s_cmp_eq_u32 s_cmp_lg_u32
 s_cmp_gt_u32 s_cmp_ge_u32 s_cmp_lt_u32 s_cmp_le_u32 s_bitcmp0_b32 s_bitcmp1_b32""".split()
 SOPK = """s_movk_i32 s_cmovk_i32 s_cmpk_eq_i32 s_cmpk_lg_i32 s_cmpk_gt_i32 s_cmpk_ge_i32 s_cmpk_lt_i32 s_cmpk_le_i32
@@ -60,7 +60,11 @@ VOP3.update({  # cross-lane operations (v0.11)
     "v_readlane_b32": "s1, v2, s3", "v_writelane_b32": "v1, s2, s3", "v_mbcnt_lo_u32_b32": "v1, s2, v3",
     "v_mbcnt_hi_u32_b32": "v1, s2, v3", "v_permlane16_b32": "v1, v2, s3, s4", "v_permlanex16_b32": "v1, v2, s3, s4",
 })
-MIMG = {"image_load": "v[4:7], v[8:9], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm"}
+MIMG = {"image_load": "v[4:7], v[8:9], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm",
+        # v0.15: sampling (filter and addressing of the sampler descriptor), LOD from the quad, given, or 0
+        "image_sample": "v[4:7], v[8:9], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D",
+        "image_sample_l": "v[4:7], v[8:10], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D",
+        "image_sample_lz": "v[4:7], v[8:9], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D"}
 # Memory of compute shaders (v0.11): scalar loads from a buffer, buffers, LDS.
 SMEM = {"s_buffer_load_dword": "s1, s[8:11], 0x0", "s_buffer_load_dwordx2": "s[2:3], s[8:11], 0x0",
         "s_buffer_load_dwordx4": "s[4:7], s[8:11], 0x0", "s_buffer_load_dwordx8": "s[8:15], s[0:3], 0x0",

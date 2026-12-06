@@ -78,7 +78,8 @@ namespace {
     X(CmdCopyBufferToImage) X(CmdCopyImageToBuffer) X(CreateDescriptorSetLayout) X(DestroyDescriptorSetLayout)    \
     X(CreateDescriptorPool) X(DestroyDescriptorPool) X(ResetDescriptorPool) X(AllocateDescriptorSets)           \
     X(UpdateDescriptorSets) X(CmdBindDescriptorSets) X(CmdPushConstants) X(CreateComputePipelines) X(CmdDispatch)  \
-    X(CreateQueryPool) X(DestroyQueryPool) X(CmdResetQueryPool) X(CmdBeginQuery) X(CmdEndQuery) X(GetQueryPoolResults)
+    X(CreateQueryPool) X(DestroyQueryPool) X(CmdResetQueryPool) X(CmdBeginQuery) X(CmdEndQuery) X(GetQueryPoolResults) \
+    X(CreateSampler) X(DestroySampler)
 
 struct Library {
     void* handle = nullptr;
@@ -152,6 +153,28 @@ struct VulkanGpu::Impl {
     // PVS pixel shaders (v0.9): textures in set 0, constants and texture sizes in push constants.
     VkDescriptorSetLayout textureLayout = VK_NULL_HANDLE;
     VkPipelineLayout programLayout = VK_NULL_HANDLE;
+    // v0.15: the samplers of image_sample* (set 0, bindings 4 to 7), one per state (samplerState), made when needed.
+    std::array<VkSampler, 1U << kSamplerBits> samplers{};
+    VkSampler sampler(uint32_t state) {
+        VkSampler& s = samplers[state & ((1U << kSamplerBits) - 1)];
+        if (s) return s;
+        auto mode = [](uint32_t m) {
+            return m == kAddressRepeat           ? VK_SAMPLER_ADDRESS_MODE_REPEAT
+                   : m == kAddressMirroredRepeat ? VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT
+                                                 : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;  // 3 (refused by the packets): as the reference
+        };
+        auto si = vk<VkSamplerCreateInfo>(VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO);
+        si.magFilter = si.minFilter = (state & kSamplerBilinear) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+        si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        si.addressModeU = mode(samplerAddressU(state));
+        si.addressModeV = mode(samplerAddressV(state));
+        si.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+        si.minLod = 0.0F;
+        si.maxLod = 0.0F;
+        si.unnormalizedCoordinates = VK_FALSE;
+        check(CreateSampler(device, &si, nullptr, &s), "vkCreateSampler");
+        return s;
+    }
     VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
     // Compute shaders (v0.11): 4 buffers = R32ui storage views of surfaces (set 0), 16 words of push constants.
     VkDescriptorSetLayout bufferLayout = VK_NULL_HANDLE;
@@ -244,6 +267,9 @@ struct VulkanGpu::Impl {
             if (descriptorPool) DestroyDescriptorPool(device, descriptorPool, nullptr);
             if (programLayout) DestroyPipelineLayout(device, programLayout, nullptr);
             if (textureLayout) DestroyDescriptorSetLayout(device, textureLayout, nullptr);
+            for (VkSampler smp : samplers) {
+                if (smp) DestroySampler(device, smp, nullptr);
+            }
             if (dummy.view) DestroyImageView(device, dummy.view, nullptr);
             if (dummy.image) DestroyImage(device, dummy.image, nullptr);
             if (dummy.memory) FreeMemory(device, dummy.memory, nullptr);
@@ -465,10 +491,12 @@ struct VulkanGpu::Impl {
         DestroyShaderModule(device, vs, nullptr);
         for (VkShaderModule m : fs) DestroyShaderModule(device, m, nullptr);
 
-        // Pixel shaders: 4 sampled images (set 0), 16 words of push constants.
-        std::array<VkDescriptorSetLayoutBinding, kTextureSlots> bindings{};
+        // Pixel shaders: 4 sampled images (set 0), 16 words of push constants; v0.15: 4 samplers (bindings 4 to 7,
+        // written by the draws of the RDNA 2 graphics pipeline).
+        std::array<VkDescriptorSetLayoutBinding, 2 * kTextureSlots> bindings{};
         for (uint32_t k = 0; k < kTextureSlots; ++k) {
             bindings[k] = {k, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+            bindings[kTextureSlots + k] = {kTextureSlots + k, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
         }
         auto dli = vk<VkDescriptorSetLayoutCreateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO);
         dli.bindingCount = static_cast<uint32_t>(bindings.size());
@@ -510,8 +538,9 @@ struct VulkanGpu::Impl {
         gpl.pushConstantRangeCount = 1;
         gpl.pPushConstantRanges = &graphicsRange;
         check(CreatePipelineLayout(device, &gpl, nullptr, &graphicsLayout), "vkCreatePipelineLayout (pipeline graphique)");
-        const std::array<VkDescriptorPoolSize, 2> poolSizes = {
+        const std::array<VkDescriptorPoolSize, 3> poolSizes = {
             VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, kDescriptorSets * kTextureSlots},
+            VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_SAMPLER, kDescriptorSets * kTextureSlots},
             VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kDescriptorSets * (kRdnaBufferSlots + 1)}};
         auto dpi = vk<VkDescriptorPoolCreateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO);
         dpi.maxSets = kDescriptorSets;
@@ -1314,7 +1343,7 @@ void VulkanGpu::drawRdnaPipeline(const RdnaDraw& d) {
         v.flush();  // pool exhausted by this batch: execute it, the pool is then reset
         check(v.AllocateDescriptorSets(v.device, &dai, sets.data()), "vkAllocateDescriptorSets (pipeline graphique)");
     }
-    std::array<VkDescriptorImageInfo, kTextureSlots> textures{};
+    std::array<VkDescriptorImageInfo, kTextureSlots> textures{}, samplers{};
     std::array<VkDescriptorImageInfo, kRdnaBufferSlots> buffers{};
     std::array<uint32_t, 28> push{};
     for (unsigned k = 0; k < 8; ++k) push[k] = d.constants[k];
@@ -1322,6 +1351,9 @@ void VulkanGpu::drawRdnaPipeline(const RdnaDraw& d) {
         const bool bound = d.textures[k] != kNoTexture;
         const Impl::Surface* t = bound ? &v.surfaces[d.textures[k]] : nullptr;
         textures[k] = {VK_NULL_HANDLE, bound ? t->view : v.dummy.view, VK_IMAGE_LAYOUT_GENERAL};
+        // The sampler of slot k whether or not a texture is bound there: a shader can read the sampler of
+        // another slot than its texture's (s[8j+4:8j+7], docs/gpu-rdna.md section 13), as the reference does.
+        samplers[k] = {v.sampler(d.samplers[k] & ((1U << kSamplerBits) - 1)), VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
         push[8 + 2 * k] = bound ? t->width : 0;
         push[9 + 2 * k] = bound ? t->height : 0;
     }
@@ -1338,12 +1370,16 @@ void VulkanGpu::drawRdnaPipeline(const RdnaDraw& d) {
     push[24] = indexed ? (d.index32 ? 4 : 2) : 0;
     push[25] = indexed ? d.indexOffset : 0;
     push[26] = indexed ? is->width : 1;
-    std::array<VkWriteDescriptorSet, 3> writes{};
+    std::array<VkWriteDescriptorSet, 4> writes{};
     writes[0] = vk<VkWriteDescriptorSet>(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET);
     writes[0].dstSet = sets[0];
     writes[0].descriptorCount = kTextureSlots;
     writes[0].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
     writes[0].pImageInfo = textures.data();
+    writes[3] = writes[0];
+    writes[3].dstBinding = kTextureSlots;
+    writes[3].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+    writes[3].pImageInfo = samplers.data();
     writes[1] = vk<VkWriteDescriptorSet>(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET);
     writes[1].dstSet = sets[1];
     writes[1].descriptorCount = kRdnaBufferSlots;

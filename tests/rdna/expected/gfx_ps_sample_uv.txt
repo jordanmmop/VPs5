@@ -1,0 +1,25 @@
+000000  s_mov_b32 m0, s40
+000004  v_interp_p1_f32_e32 v2, v0, attr1.x
+000008  v_interp_p1_f32_e32 v3, v0, attr1.y
+00000c  v_interp_p1_f32_e32 v6, v0, attr0.x
+000010  v_interp_p1_f32_e32 v7, v0, attr0.y
+000014  v_interp_p1_f32_e32 v0, v0, attr0.z
+000018  v_interp_p2_f32_e32 v2, v1, attr1.x
+00001c  v_interp_p2_f32_e32 v3, v1, attr1.y
+000020  v_interp_p2_f32_e32 v6, v1, attr0.x
+000024  v_interp_p2_f32_e32 v7, v1, attr0.y
+000028  v_interp_p2_f32_e32 v0, v1, attr0.z
+00002c  v_mul_f32_e32 v2, s32, v2
+000030  v_mul_f32_e32 v4, s34, v3
+000034  v_add_f32_e32 v3, s33, v2
+000038  v_add_f32_e32 v2, s35, v4
+00003c  v_mov_b32_e32 v4, s36
+000040  image_sample_l v[4:5], [v3, v2, v4], s[8:15], s[12:15] dmask:0x3 dim:SQ_RSRC_IMG_2D
+00004c  image_sample_lz v[2:3], v[2:3], s[16:23], s[20:23] dmask:0xc dim:SQ_RSRC_IMG_2D
+000054  s_waitcnt vmcnt(1)
+000058  v_mul_f32_e32 v1, v4, v6
+00005c  v_mul_f32_e32 v4, v5, v7
+000060  s_waitcnt vmcnt(0)
+000064  v_mul_f32_e32 v0, v2, v0
+000068  exp mrt0 v1, v4, v0, v3 done vm
+000070  s_endpgm

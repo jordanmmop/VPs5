@@ -1,0 +1,1676 @@
+
+bin/sampling-static.elf:	file format elf64-x86-64
+
+Disassembly of section .text:
+
+00000000002015b0 <ps5v_thread_trampoline>:
+  2015b0: 55                           	push	rbp
+  2015b1: 48 89 f8                     	mov	rax, rdi
+  2015b4: 48 89 f7                     	mov	rdi, rsi
+  2015b7: 48 89 e5                     	mov	rbp, rsp
+  2015ba: ff d0                        	call	rax
+  2015bc: 48 89 c7                     	mov	rdi, rax
+  2015bf: b8 09 00 00 00               	mov	eax, 0x9
+  2015c4: 31 f6                        	xor	esi, esi
+  2015c6: 31 d2                        	xor	edx, edx
+  2015c8: 0f 05                        	syscall
+  2015ca: 66 0f 1f 44 00 00            	nop	word ptr [rax + rax]
+
+00000000002015d0 <_start>:
+  2015d0: 55                           	push	rbp
+  2015d1: 48 89 e5                     	mov	rbp, rsp
+  2015d4: 41 57                        	push	r15
+  2015d6: 41 56                        	push	r14
+  2015d8: 41 55                        	push	r13
+  2015da: 41 54                        	push	r12
+  2015dc: 53                           	push	rbx
+  2015dd: 48 81 ec 88 00 00 00         	sub	rsp, 0x88
+  2015e4: c5 f8 10 05 c4 ed ff ff      	vmovups	xmm0, xmmword ptr [rip - 0x123c] # 0x2003b0
+  2015ec: 49 b9 2d 7f 95 4c 2d f4 51 58	movabs	r9, 0x5851f42d4c957f2d
+  2015f6: 49 ba 4f 81 67 f7 7e 7b 05 14	movabs	r10, 0x14057b7ef767814f
+  201600: 48 bb 15 ed 5e 1e 3b 5a 00 00	movabs	rbx, 0x5a3b1e5eed15
+  20160a: 48 c7 c0 f8 fd ff ff         	mov	rax, -0x208
+  201611: c5 f8 29 45 c0               	vmovaps	xmmword ptr [rbp - 0x40], xmm0
+  201616: 66 2e 0f 1f 84 00 00 00 00 00	nop	word ptr cs:[rax + rax]
+  201620: 49 0f af d9                  	imul	rbx, r9
+  201624: 4c 01 d3                     	add	rbx, r10
+  201627: 48 89 d9                     	mov	rcx, rbx
+  20162a: 48 c1 e9 21                  	shr	rcx, 0x21
+  20162e: 89 88 68 40 21 00            	mov	dword ptr [rax + 0x214068], ecx
+  201634: 48 83 c0 04                  	add	rax, 0x4
+  201638: 75 e6                        	jne	0x201620 <_start+0x50>
+  20163a: 48 c7 c0 00 fe ff ff         	mov	rax, -0x200
+  201641: 66 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00 	nop	word ptr cs:[rax + rax]
+  201650: 49 0f af d9                  	imul	rbx, r9
+  201654: 4c 01 d3                     	add	rbx, r10
+  201657: 48 89 d9                     	mov	rcx, rbx
+  20165a: 48 c1 e9 21                  	shr	rcx, 0x21
+  20165e: 89 88 70 42 21 00            	mov	dword ptr [rax + 0x214270], ecx
+  201664: 48 83 c0 04                  	add	rax, 0x4
+  201668: 75 e6                        	jne	0x201650 <_start+0x80>
+  20166a: c5 fc 28 05 2e eb ff ff      	vmovaps	ymm0, ymmword ptr [rip - 0x14d2] # 0x2001a0
+  201672: c5 fc 28 1d 26 ec ff ff      	vmovaps	ymm3, ymmword ptr [rip - 0x13da] # 0x2002a0
+  20167a: c5 fc 28 2d 9e eb ff ff      	vmovaps	ymm5, ymmword ptr [rip - 0x1462] # 0x200220
+  201682: c5 f8 28 15 36 ec ff ff      	vmovaps	xmm2, xmmword ptr [rip - 0x13ca] # 0x2002c0
+  20168a: c5 f8 28 0d ee ec ff ff      	vmovaps	xmm1, xmmword ptr [rip - 0x1312] # 0x200380
+  201692: 48 b8 0d 00 00 00 0a 00 00 00	movabs	rax, 0xa0000000d
+  20169c: c5 f8 28 25 cc ec ff ff      	vmovaps	xmm4, xmmword ptr [rip - 0x1334] # 0x200370
+  2016a4: c7 45 c8 47 00 00 00         	mov	dword ptr [rbp - 0x38], 0x47
+  2016ab: c7 45 c8 4d 00 00 00         	mov	dword ptr [rbp - 0x38], 0x4d
+  2016b2: c7 45 c8 6e 00 00 00         	mov	dword ptr [rbp - 0x38], 0x6e
+  2016b9: bf 60 3e 20 00               	mov	edi, 0x203e60
+  2016be: be b8 01 00 00               	mov	esi, 0x1b8
+  2016c3: 31 d2                        	xor	edx, edx
+  2016c5: c5 fc 29 05 93 27 00 00      	vmovaps	ymmword ptr [rip + 0x2793], ymm0 # 0x203e60 <words>
+  2016cd: c5 fc 29 1d ab 27 00 00      	vmovaps	ymmword ptr [rip + 0x27ab], ymm3 # 0x203e80 <words+0x20>
+  2016d5: c5 fc 28 1d 03 eb ff ff      	vmovaps	ymm3, ymmword ptr [rip - 0x14fd] # 0x2001e0
+  2016dd: c5 fc 29 2d bb 27 00 00      	vmovaps	ymmword ptr [rip + 0x27bb], ymm5 # 0x203ea0 <words+0x40>
+  2016e5: 48 89 05 d4 27 00 00         	mov	qword ptr [rip + 0x27d4], rax # 0x203ec0 <words+0x60>
+  2016ec: b8 60 3e 21 00               	mov	eax, 0x213e60
+  2016f1: c5 fc 28 2d 67 eb ff ff      	vmovaps	ymm5, ymmword ptr [rip - 0x1499] # 0x200260
+  2016f9: 89 05 c9 27 00 00            	mov	dword ptr [rip + 0x27c9], eax # 0x203ec8 <words+0x68>
+  2016ff: 48 c1 e8 20                  	shr	rax, 0x20
+  201703: 89 05 c3 27 00 00            	mov	dword ptr [rip + 0x27c3], eax # 0x203ecc <words+0x6c>
+  201709: 48 b8 00 00 00 00 10 00 00 00	movabs	rax, 0x1000000000
+  201713: c5 f8 29 15 b5 27 00 00      	vmovaps	xmmword ptr [rip + 0x27b5], xmm2 # 0x203ed0 <words+0x70>
+  20171b: c5 f8 28 15 ed eb ff ff      	vmovaps	xmm2, xmmword ptr [rip - 0x1413] # 0x200310
+  201723: 48 89 05 b6 27 00 00         	mov	qword ptr [rip + 0x27b6], rax # 0x203ee0 <words+0x80>
+  20172a: b8 70 40 21 00               	mov	eax, 0x214070
+  20172f: c7 05 af 27 00 00 08 00 00 00	mov	dword ptr [rip + 0x27af], 0x8 # 0x203ee8 <words+0x88>
+  201739: 89 05 ad 27 00 00            	mov	dword ptr [rip + 0x27ad], eax # 0x203eec <words+0x8c>
+  20173f: 48 c1 e8 20                  	shr	rax, 0x20
+  201743: 89 05 a7 27 00 00            	mov	dword ptr [rip + 0x27a7], eax # 0x203ef0 <words+0x90>
+  201749: c5 f8 11 0d a3 27 00 00      	vmovups	xmmword ptr [rip + 0x27a3], xmm1 # 0x203ef4 <words+0x94>
+  201751: c5 f8 28 0d a7 eb ff ff      	vmovaps	xmm1, xmmword ptr [rip - 0x1459] # 0x200300
+  201759: 48 b8 21 00 00 06 23 02 02 06	movabs	rax, 0x602022306000021
+  201763: c5 fc 11 1d 99 27 00 00      	vmovups	ymmword ptr [rip + 0x2799], ymm3 # 0x203f04 <words+0xa4>
+  20176b: c5 fc 28 1d ed e9 ff ff      	vmovaps	ymm3, ymmword ptr [rip - 0x1613] # 0x200160
+  201773: c5 fc 11 2d a9 27 00 00      	vmovups	ymmword ptr [rip + 0x27a9], ymm5 # 0x203f24 <words+0xc4>
+  20177b: c5 fc 11 1d c1 27 00 00      	vmovups	ymmword ptr [rip + 0x27c1], ymm3 # 0x203f44 <words+0xe4>
+  201783: c5 f8 11 15 d9 27 00 00      	vmovups	xmmword ptr [rip + 0x27d9], xmm2 # 0x203f64 <words+0x104>
+  20178b: c5 fc 28 15 ad ea ff ff      	vmovaps	ymm2, ymmword ptr [rip - 0x1553] # 0x200240
+  201793: 48 89 05 da 27 00 00         	mov	qword ptr [rip + 0x27da], rax # 0x203f74 <words+0x114>
+  20179a: 48 b8 0f 18 00 f8 00 01 02 03	movabs	rax, 0x3020100f800180f
+  2017a4: c5 f8 11 0d d0 27 00 00      	vmovups	xmmword ptr [rip + 0x27d0], xmm1 # 0x203f7c <words+0x11c>
+  2017ac: c5 fc 28 1d cc e9 ff ff      	vmovaps	ymm3, ymmword ptr [rip - 0x1634] # 0x200180
+  2017b4: c5 f8 28 0d 14 eb ff ff      	vmovaps	xmm1, xmmword ptr [rip - 0x14ec] # 0x2002d0
+  2017bc: 48 89 05 c9 27 00 00         	mov	qword ptr [rip + 0x27c9], rax # 0x203f8c <words+0x12c>
+  2017c3: c5 f8 11 25 c9 27 00 00      	vmovups	xmmword ptr [rip + 0x27c9], xmm4 # 0x203f94 <words+0x134>
+  2017cb: b8 10 00 00 00               	mov	eax, 0x10
+  2017d0: c5 fc 11 15 cc 27 00 00      	vmovups	ymmword ptr [rip + 0x27cc], ymm2 # 0x203fa4 <words+0x144>
+  2017d8: c5 fc 28 15 e0 e9 ff ff      	vmovaps	ymm2, ymmword ptr [rip - 0x1620] # 0x2001c0
+  2017e0: c5 fc 11 1d dc 27 00 00      	vmovups	ymmword ptr [rip + 0x27dc], ymm3 # 0x203fc4 <words+0x164>
+  2017e8: c5 fc 11 15 f4 27 00 00      	vmovups	ymmword ptr [rip + 0x27f4], ymm2 # 0x203fe4 <words+0x184>
+  2017f0: c5 f8 11 0d 0c 28 00 00      	vmovups	xmmword ptr [rip + 0x280c], xmm1 # 0x204004 <words+0x1a4>
+  2017f8: c7 05 12 28 00 00 00 00 81 bf	mov	dword ptr [rip + 0x2812], 0xbf810000 # 0x204014 <words+0x1b4>
+  201802: 0f 05                        	syscall
+  201804: c7 45 c8 00 00 00 00         	mov	dword ptr [rbp - 0x38], 0x0
+  20180b: 48 89 c2                     	mov	rdx, rax
+  20180e: b8 02 00 00 00               	mov	eax, 0x2
+  201813: bf a8 04 20 00               	mov	edi, 0x2004a8
+  201818: 0f 05                        	syscall
+  20181a: 48 85 d2                     	test	rdx, rdx
+  20181d: 79 0f                        	jns	0x20182e <_start+0x25e>
+  20181f: b8 01 00 00 00               	mov	eax, 0x1
+  201824: bf 2d 00 00 00               	mov	edi, 0x2d
+  201829: 0f 05                        	syscall
+  20182b: 48 f7 da                     	neg	rdx
+  20182e: b8 14 00 00 00               	mov	eax, 0x14
+  201833: 49 b8 cd cc cc cc cc cc cc cc	movabs	r8, -0x3333333333333333
+  20183d: c6 45 94 00                  	mov	byte ptr [rbp - 0x6c], 0x0
+  201841: 66 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00 	nop	word ptr cs:[rax + rax]
+  201850: c4 c2 f3 f6 c8               	mulx	rcx, rcx, r8
+  201855: 89 d7                        	mov	edi, edx
+  201857: 48 c1 e9 03                  	shr	rcx, 0x3
+  20185b: 8d 34 09                     	lea	esi, [rcx + rcx]
+  20185e: 8d 34 b6                     	lea	esi, [rsi + 4*rsi]
+  201861: 29 f7                        	sub	edi, esi
+  201863: 40 80 cf 30                  	or	dil, 0x30
+  201867: 40 88 bc 05 7f ff ff ff      	mov	byte ptr [rbp + rax - 0x81], dil
+  20186f: 48 ff c8                     	dec	rax
+  201872: 48 83 fa 09                  	cmp	rdx, 0x9
+  201876: 48 89 ca                     	mov	rdx, rcx
+  201879: 77 d5                        	ja	0x201850 <_start+0x280>
+  20187b: c5 fa 10 15 21 eb ff ff      	vmovss	xmm2, dword ptr [rip - 0x14df] # 0x2003a4
+  201883: c5 fa 10 1d 05 eb ff ff      	vmovss	xmm3, dword ptr [rip - 0x14fb] # 0x200390
+  20188b: 48 8d 7c 05 80               	lea	rdi, [rbp + rax - 0x80]
+  201890: b8 02 00 00 00               	mov	eax, 0x2
+  201895: 0f 05                        	syscall
+  201897: b8 01 00 00 00               	mov	eax, 0x1
+  20189c: bf 0a 00 00 00               	mov	edi, 0xa
+  2018a1: 0f 05                        	syscall
+  2018a3: 48 c7 c0 d0 ff ff ff         	mov	rax, -0x30
+  2018aa: b9 9c 42 21 00               	mov	ecx, 0x21429c
+  2018af: 90                           	nop
+  2018b0: 49 0f af d9                  	imul	rbx, r9
+  2018b4: c5 fa 10 80 f0 03 20 00      	vmovss	xmm0, dword ptr [rax + 0x2003f0]
+  2018bc: c5 fa 10 88 f4 03 20 00      	vmovss	xmm1, dword ptr [rax + 0x2003f4]
+  2018c4: 4c 01 d3                     	add	rbx, r10
+  2018c7: 48 89 da                     	mov	rdx, rbx
+  2018ca: 49 0f af d9                  	imul	rbx, r9
+  2018ce: 48 c1 ea 21                  	shr	rdx, 0x21
+  2018d2: 0f b6 d2                     	movzx	edx, dl
+  2018d5: c5 fa 11 41 d4               	vmovss	dword ptr [rcx - 0x2c], xmm0
+  2018da: c5 ca 2a c2                  	vcvtsi2ss	xmm0, xmm6, edx
+  2018de: c5 fa 11 49 d8               	vmovss	dword ptr [rcx - 0x28], xmm1
+  2018e3: c7 41 dc 00 00 00 3f         	mov	dword ptr [rcx - 0x24], 0x3f000000
+  2018ea: c7 41 e0 00 00 80 3f         	mov	dword ptr [rcx - 0x20], 0x3f800000
+  2018f1: 4c 01 d3                     	add	rbx, r10
+  2018f4: 48 89 da                     	mov	rdx, rbx
+  2018f7: 49 0f af d9                  	imul	rbx, r9
+  2018fb: 48 c1 ea 21                  	shr	rdx, 0x21
+  2018ff: 0f b6 d2                     	movzx	edx, dl
+  201902: c5 fa 5e c2                  	vdivss	xmm0, xmm0, xmm2
+  201906: 4c 01 d3                     	add	rbx, r10
+  201909: c5 fa 11 41 e4               	vmovss	dword ptr [rcx - 0x1c], xmm0
+  20190e: c5 ca 2a c2                  	vcvtsi2ss	xmm0, xmm6, edx
+  201912: 48 89 da                     	mov	rdx, rbx
+  201915: 49 0f af d9                  	imul	rbx, r9
+  201919: 48 c1 ea 21                  	shr	rdx, 0x21
+  20191d: 0f b6 d2                     	movzx	edx, dl
+  201920: 4c 01 d3                     	add	rbx, r10
+  201923: c5 fa 5e c2                  	vdivss	xmm0, xmm0, xmm2
+  201927: c5 fa 11 41 e8               	vmovss	dword ptr [rcx - 0x18], xmm0
+  20192c: c5 ca 2a c2                  	vcvtsi2ss	xmm0, xmm6, edx
+  201930: 48 89 da                     	mov	rdx, rbx
+  201933: 49 0f af d9                  	imul	rbx, r9
+  201937: 48 c1 ea 21                  	shr	rdx, 0x21
+  20193b: 0f b6 d2                     	movzx	edx, dl
+  20193e: 4c 01 d3                     	add	rbx, r10
+  201941: c5 fa 5e c2                  	vdivss	xmm0, xmm0, xmm2
+  201945: c5 fa 11 41 ec               	vmovss	dword ptr [rcx - 0x14], xmm0
+  20194a: c5 ca 2a c2                  	vcvtsi2ss	xmm0, xmm6, edx
+  20194e: 48 89 da                     	mov	rdx, rbx
+  201951: 49 0f af d9                  	imul	rbx, r9
+  201955: 48 c1 ea 21                  	shr	rdx, 0x21
+  201959: 81 e2 ff 03 00 00            	and	edx, 0x3ff
+  20195f: 4c 01 d3                     	add	rbx, r10
+  201962: c5 fa 5e c2                  	vdivss	xmm0, xmm0, xmm2
+  201966: c5 fa 11 41 f0               	vmovss	dword ptr [rcx - 0x10], xmm0
+  20196b: c5 ca 2a c2                  	vcvtsi2ss	xmm0, xmm6, edx
+  20196f: 48 89 da                     	mov	rdx, rbx
+  201972: 48 c1 ea 21                  	shr	rdx, 0x21
+  201976: 81 e2 ff 03 00 00            	and	edx, 0x3ff
+  20197c: c5 fa 59 c3                  	vmulss	xmm0, xmm0, xmm3
+  201980: c5 fa 11 41 f4               	vmovss	dword ptr [rcx - 0xc], xmm0
+  201985: c5 da 2a c2                  	vcvtsi2ss	xmm0, xmm4, edx
+  201989: c5 fa 59 c3                  	vmulss	xmm0, xmm0, xmm3
+  20198d: c5 fa 11 41 f8               	vmovss	dword ptr [rcx - 0x8], xmm0
+  201992: c7 41 fc 00 00 00 00         	mov	dword ptr [rcx - 0x4], 0x0
+  201999: c7 01 00 00 00 00            	mov	dword ptr [rcx], 0x0
+  20199f: 48 83 c1 30                  	add	rcx, 0x30
+  2019a3: 48 83 c0 08                  	add	rax, 0x8
+  2019a7: 0f 85 03 ff ff ff            	jne	0x2018b0 <_start+0x2e0>
+  2019ad: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  2019b0: 8b 4d cc                     	mov	ecx, dword ptr [rbp - 0x34]
+  2019b3: 39 c8                        	cmp	eax, ecx
+  2019b5: 73 11                        	jae	0x2019c8 <_start+0x3f8>
+  2019b7: 48 8b 4d c0                  	mov	rcx, qword ptr [rbp - 0x40]
+  2019bb: c7 04 81 08 00 00 04         	mov	dword ptr [rcx + 4*rax], 0x4000008
+  2019c2: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  2019c5: 8b 4d cc                     	mov	ecx, dword ptr [rbp - 0x34]
+  2019c8: ff c0                        	inc	eax
+  2019ca: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  2019cd: 39 c8                        	cmp	eax, ecx
+  2019cf: 73 13                        	jae	0x2019e4 <_start+0x414>
+  2019d1: 48 8b 4d c0                  	mov	rcx, qword ptr [rbp - 0x40]
+  2019d5: 89 c0                        	mov	eax, eax
+  2019d7: c7 04 81 01 00 00 00         	mov	dword ptr [rcx + 4*rax], 0x1
+  2019de: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  2019e1: 8b 4d cc                     	mov	ecx, dword ptr [rbp - 0x34]
+  2019e4: ff c0                        	inc	eax
+  2019e6: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  2019e9: 39 c8                        	cmp	eax, ecx
+  2019eb: 73 13                        	jae	0x201a00 <_start+0x430>
+  2019ed: 48 8b 4d c0                  	mov	rcx, qword ptr [rbp - 0x40]
+  2019f1: 89 c0                        	mov	eax, eax
+  2019f3: c7 04 81 00 00 00 00         	mov	dword ptr [rcx + 4*rax], 0x0
+  2019fa: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  2019fd: 8b 4d cc                     	mov	ecx, dword ptr [rbp - 0x34]
+  201a00: ff c0                        	inc	eax
+  201a02: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  201a05: 39 c8                        	cmp	eax, ecx
+  201a07: 73 13                        	jae	0x201a1c <_start+0x44c>
+  201a09: 48 8b 4d c0                  	mov	rcx, qword ptr [rbp - 0x40]
+  201a0d: 89 c0                        	mov	eax, eax
+  201a0f: c7 04 81 00 00 00 00         	mov	dword ptr [rcx + 4*rax], 0x0
+  201a16: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  201a19: 8b 4d cc                     	mov	ecx, dword ptr [rbp - 0x34]
+  201a1c: ff c0                        	inc	eax
+  201a1e: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  201a21: 39 c8                        	cmp	eax, ecx
+  201a23: 73 13                        	jae	0x201a38 <_start+0x468>
+  201a25: 48 8b 4d c0                  	mov	rcx, qword ptr [rbp - 0x40]
+  201a29: 89 c0                        	mov	eax, eax
+  201a2b: c7 04 81 0c 00 00 00         	mov	dword ptr [rcx + 4*rax], 0xc
+  201a32: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  201a35: 8b 4d cc                     	mov	ecx, dword ptr [rbp - 0x34]
+  201a38: ff c0                        	inc	eax
+  201a3a: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  201a3d: 39 c8                        	cmp	eax, ecx
+  201a3f: 73 13                        	jae	0x201a54 <_start+0x484>
+  201a41: 48 8b 4d c0                  	mov	rcx, qword ptr [rbp - 0x40]
+  201a45: 89 c0                        	mov	eax, eax
+  201a47: c7 04 81 06 00 00 00         	mov	dword ptr [rcx + 4*rax], 0x6
+  201a4e: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  201a51: 8b 4d cc                     	mov	ecx, dword ptr [rbp - 0x34]
+  201a54: ff c0                        	inc	eax
+  201a56: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  201a59: 39 c8                        	cmp	eax, ecx
+  201a5b: 73 14                        	jae	0x201a71 <_start+0x4a1>
+  201a5d: 48 8b 4d c0                  	mov	rcx, qword ptr [rbp - 0x40]
+  201a61: 89 c0                        	mov	eax, eax
+  201a63: ba 70 42 21 00               	mov	edx, 0x214270
+  201a68: 89 14 81                     	mov	dword ptr [rcx + 4*rax], edx
+  201a6b: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  201a6e: 8b 4d cc                     	mov	ecx, dword ptr [rbp - 0x34]
+  201a71: ff c0                        	inc	eax
+  201a73: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  201a76: 39 c8                        	cmp	eax, ecx
+  201a78: 73 18                        	jae	0x201a92 <_start+0x4c2>
+  201a7a: 48 8b 55 c0                  	mov	rdx, qword ptr [rbp - 0x40]
+  201a7e: b9 70 42 21 00               	mov	ecx, 0x214270
+  201a83: 89 c0                        	mov	eax, eax
+  201a85: 48 c1 e9 20                  	shr	rcx, 0x20
+  201a89: 89 0c 82                     	mov	dword ptr [rdx + 4*rax], ecx
+  201a8c: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  201a8f: 8b 4d cc                     	mov	ecx, dword ptr [rbp - 0x34]
+  201a92: ff c0                        	inc	eax
+  201a94: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  201a97: 39 c8                        	cmp	eax, ecx
+  201a99: 73 19                        	jae	0x201ab4 <_start+0x4e4>
+  201a9b: 48 8b 4d c0                  	mov	rcx, qword ptr [rbp - 0x40]
+  201a9f: 89 c0                        	mov	eax, eax
+  201aa1: 48 89 9d 70 ff ff ff         	mov	qword ptr [rbp - 0x90], rbx
+  201aa8: c7 04 81 30 00 00 00         	mov	dword ptr [rcx + 4*rax], 0x30
+  201aaf: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  201ab2: eb 07                        	jmp	0x201abb <_start+0x4eb>
+  201ab4: 48 89 9d 70 ff ff ff         	mov	qword ptr [rbp - 0x90], rbx
+  201abb: ff c0                        	inc	eax
+  201abd: 45 31 f6                     	xor	r14d, r14d
+  201ac0: 4c 8d 4d 80                  	lea	r9, [rbp - 0x80]
+  201ac4: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  201ac7: b0 01                        	mov	al, 0x1
+  201ac9: 0f 1f 80 00 00 00 00         	nop	dword ptr [rax]
+  201ad0: 89 85 7c ff ff ff            	mov	dword ptr [rbp - 0x84], eax
+  201ad6: 41 c1 e6 08                  	shl	r14d, 0x8
+  201ada: 31 c0                        	xor	eax, eax
+  201adc: 45 31 e4                     	xor	r12d, r12d
+  201adf: 4c 89 b5 58 ff ff ff         	mov	qword ptr [rbp - 0xa8], r14
+  201ae6: 66 2e 0f 1f 84 00 00 00 00 00	nop	word ptr cs:[rax + rax]
+  201af0: 48 89 85 50 ff ff ff         	mov	qword ptr [rbp - 0xb0], rax
+  201af7: 48 8d 04 85 00 00 00 00      	lea	rax, [4*rax]
+  201aff: bb 03 00 00 00               	mov	ebx, 0x3
+  201b04: c5 f8 10 84 80 f4 03 20 00   	vmovups	xmm0, xmmword ptr [rax + 4*rax + 0x2003f4]
+  201b0d: 8b 84 80 f0 03 20 00         	mov	eax, dword ptr [rax + 4*rax + 0x2003f0]
+  201b14: 89 85 78 ff ff ff            	mov	dword ptr [rbp - 0x88], eax
+  201b1a: c5 f8 29 45 80               	vmovaps	xmmword ptr [rbp - 0x80], xmm0
+  201b1f: c5 f8 57 c0                  	vxorps	xmm0, xmm0, xmm0
+  201b23: c5 f8 29 45 90               	vmovaps	xmmword ptr [rbp - 0x70], xmm0
+  201b28: 0f 1f 84 00 00 00 00 00      	nop	dword ptr [rax + rax]
+  201b30: 44 8b ad 78 ff ff ff         	mov	r13d, dword ptr [rbp - 0x88]
+  201b37: be 76 05 20 00               	mov	esi, 0x200576
+  201b3c: 48 8d 7d c0                  	lea	rdi, [rbp - 0x40]
+  201b40: ba 01 00 00 00               	mov	edx, 0x1
+  201b45: b9 06 00 00 00               	mov	ecx, 0x6
+  201b4a: 4c 8d 45 a0                  	lea	r8, [rbp - 0x60]
+  201b4e: 4d 63 e4                     	movsxd	r12, r12d
+  201b51: 4d 89 cf                     	mov	r15, r9
+  201b54: 44 89 e8                     	mov	eax, r13d
+  201b57: 44 09 f0                     	or	eax, r14d
+  201b5a: 89 45 a0                     	mov	dword ptr [rbp - 0x60], eax
+  201b5d: 48 c7 45 a4 ff ff ff ff      	mov	qword ptr [rbp - 0x5c], -0x1
+  201b65: c7 45 ac ff ff ff ff         	mov	dword ptr [rbp - 0x54], 0xffffffff
+  201b6c: c5 f8 77                     	vzeroupper
+  201b6f: e8 7c 0b 00 00               	call	0x2026f0 <render>
+  201b74: 41 8d 8e 00 08 00 00         	lea	ecx, [r14 + 0x800]
+  201b7b: be 76 05 20 00               	mov	esi, 0x200576
+  201b80: 48 8d 7d c0                  	lea	rdi, [rbp - 0x40]
+  201b84: ba 01 00 00 00               	mov	edx, 0x1
+  201b89: 4c 8d 45 a0                  	lea	r8, [rbp - 0x60]
+  201b8d: 4d 89 f9                     	mov	r9, r15
+  201b90: 4a 89 04 e5 b0 4d 21 00      	mov	qword ptr [8*r12 + 0x214db0], rax
+  201b98: 44 09 e9                     	or	ecx, r13d
+  201b9b: 89 4d a0                     	mov	dword ptr [rbp - 0x60], ecx
+  201b9e: b9 06 00 00 00               	mov	ecx, 0x6
+  201ba3: 48 c7 45 a4 ff ff ff ff      	mov	qword ptr [rbp - 0x5c], -0x1
+  201bab: c7 45 ac ff ff ff ff         	mov	dword ptr [rbp - 0x54], 0xffffffff
+  201bb2: e8 39 0b 00 00               	call	0x2026f0 <render>
+  201bb7: 41 8d 8e 00 10 00 00         	lea	ecx, [r14 + 0x1000]
+  201bbe: be 76 05 20 00               	mov	esi, 0x200576
+  201bc3: 48 8d 7d c0                  	lea	rdi, [rbp - 0x40]
+  201bc7: ba 01 00 00 00               	mov	edx, 0x1
+  201bcc: 4c 8d 45 a0                  	lea	r8, [rbp - 0x60]
+  201bd0: 4d 89 f9                     	mov	r9, r15
+  201bd3: 4a 89 04 e5 b8 4d 21 00      	mov	qword ptr [8*r12 + 0x214db8], rax
+  201bdb: 44 09 e9                     	or	ecx, r13d
+  201bde: 89 4d a0                     	mov	dword ptr [rbp - 0x60], ecx
+  201be1: b9 06 00 00 00               	mov	ecx, 0x6
+  201be6: 48 c7 45 a4 ff ff ff ff      	mov	qword ptr [rbp - 0x5c], -0x1
+  201bee: c7 45 ac ff ff ff ff         	mov	dword ptr [rbp - 0x54], 0xffffffff
+  201bf5: e8 f6 0a 00 00               	call	0x2026f0 <render>
+  201bfa: 4a 89 04 e5 c0 4d 21 00      	mov	qword ptr [8*r12 + 0x214dc0], rax
+  201c02: 4d 89 f9                     	mov	r9, r15
+  201c05: 49 83 c4 03                  	add	r12, 0x3
+  201c09: 41 81 c6 00 02 00 00         	add	r14d, 0x200
+  201c10: ff cb                        	dec	ebx
+  201c12: 0f 85 18 ff ff ff            	jne	0x201b30 <_start+0x560>
+  201c18: 48 8b 85 50 ff ff ff         	mov	rax, qword ptr [rbp - 0xb0]
+  201c1f: 4c 8b b5 58 ff ff ff         	mov	r14, qword ptr [rbp - 0xa8]
+  201c26: 48 ff c0                     	inc	rax
+  201c29: 48 83 f8 05                  	cmp	rax, 0x5
+  201c2d: 0f 85 bd fe ff ff            	jne	0x201af0 <_start+0x520>
+  201c33: bf b0 4d 21 00               	mov	edi, 0x214db0
+  201c38: be 68 01 00 00               	mov	esi, 0x168
+  201c3d: e8 9e 0d 00 00               	call	0x2029e0 <fnv_step>
+  201c42: 44 8b 85 7c ff ff ff         	mov	r8d, dword ptr [rbp - 0x84]
+  201c49: 48 89 c2                     	mov	rdx, rax
+  201c4c: bf 64 04 20 00               	mov	edi, 0x200464
+  201c51: b8 40 05 20 00               	mov	eax, 0x200540
+  201c56: 49 bc cd cc cc cc cc cc cc cc	movabs	r12, -0x3333333333333333
+  201c60: 41 f6 c0 01                  	test	r8b, 0x1
+  201c64: 48 0f 45 f8                  	cmovne	rdi, rax
+  201c68: b8 02 00 00 00               	mov	eax, 0x2
+  201c6d: 0f 05                        	syscall
+  201c6f: b8 14 00 00 00               	mov	eax, 0x14
+  201c74: c6 45 94 00                  	mov	byte ptr [rbp - 0x6c], 0x0
+  201c78: 0f 1f 84 00 00 00 00 00      	nop	dword ptr [rax + rax]
+  201c80: c4 c2 f3 f6 cc               	mulx	rcx, rcx, r12
+  201c85: 89 d7                        	mov	edi, edx
+  201c87: 48 c1 e9 03                  	shr	rcx, 0x3
+  201c8b: 8d 34 09                     	lea	esi, [rcx + rcx]
+  201c8e: 8d 34 b6                     	lea	esi, [rsi + 4*rsi]
+  201c91: 29 f7                        	sub	edi, esi
+  201c93: 40 80 cf 30                  	or	dil, 0x30
+  201c97: 40 88 bc 05 7f ff ff ff      	mov	byte ptr [rbp + rax - 0x81], dil
+  201c9f: 48 ff c8                     	dec	rax
+  201ca2: 48 83 fa 09                  	cmp	rdx, 0x9
+  201ca6: 48 89 ca                     	mov	rdx, rcx
+  201ca9: 77 d5                        	ja	0x201c80 <_start+0x6b0>
+  201cab: 48 8d 7c 05 80               	lea	rdi, [rbp + rax - 0x80]
+  201cb0: b8 02 00 00 00               	mov	eax, 0x2
+  201cb5: 0f 05                        	syscall
+  201cb7: b8 01 00 00 00               	mov	eax, 0x1
+  201cbc: bf 0a 00 00 00               	mov	edi, 0xa
+  201cc1: 41 be 01 00 00 00            	mov	r14d, 0x1
+  201cc7: 4d 89 f9                     	mov	r9, r15
+  201cca: 0f 05                        	syscall
+  201ccc: b8 00 00 00 00               	mov	eax, 0x0
+  201cd1: 41 f6 c0 01                  	test	r8b, 0x1
+  201cd5: 0f 85 f5 fd ff ff            	jne	0x201ad0 <_start+0x500>
+  201cdb: c5 fa 10 05 c5 e6 ff ff      	vmovss	xmm0, dword ptr [rip - 0x193b] # 0x2003a8
+  201ce3: c5 fa 10 0d b1 e6 ff ff      	vmovss	xmm1, dword ptr [rip - 0x194f] # 0x20039c
+  201ceb: c5 fa 10 15 ad e6 ff ff      	vmovss	xmm2, dword ptr [rip - 0x1953] # 0x2003a0
+  201cf3: c5 fa 10 1d 99 e6 ff ff      	vmovss	xmm3, dword ptr [rip - 0x1967] # 0x200394
+  201cfb: c5 fa 10 25 95 e6 ff ff      	vmovss	xmm4, dword ptr [rip - 0x196b] # 0x200398
+  201d03: c5 7a 10 05 99 e6 ff ff      	vmovss	xmm8, dword ptr [rip - 0x1967] # 0x2003a4
+  201d0b: c5 7a 10 0d 7d e6 ff ff      	vmovss	xmm9, dword ptr [rip - 0x1983] # 0x200390
+  201d13: 4c 8b 85 70 ff ff ff         	mov	r8, qword ptr [rbp - 0x90]
+  201d1a: 31 c0                        	xor	eax, eax
+  201d1c: 48 be 2d 7f 95 4c 2d f4 51 58	movabs	rsi, 0x5851f42d4c957f2d
+  201d26: 48 bf 4f 81 67 f7 7e 7b 05 14	movabs	rdi, 0x14057b7ef767814f
+  201d30: e9 4b 01 00 00               	jmp	0x201e80 <_start+0x8b0>
+  201d35: 66 66 2e 0f 1f 84 00 00 00 00 00     	nop	word ptr cs:[rax + rax]
+  201d40: c5 ca 5e f4                  	vdivss	xmm6, xmm6, xmm4
+  201d44: c5 d2 59 ea                  	vmulss	xmm5, xmm5, xmm2
+  201d48: 48 89 c1                     	mov	rcx, rax
+  201d4b: 4c 0f af c6                  	imul	r8, rsi
+  201d4f: 48 ff c0                     	inc	rax
+  201d52: 48 c1 e1 04                  	shl	rcx, 0x4
+  201d56: c5 d2 58 eb                  	vaddss	xmm5, xmm5, xmm3
+  201d5a: 49 01 f8                     	add	r8, rdi
+  201d5d: 4c 89 c2                     	mov	rdx, r8
+  201d60: 4c 0f af c6                  	imul	r8, rsi
+  201d64: c5 d2 59 ef                  	vmulss	xmm5, xmm5, xmm7
+  201d68: 48 c1 ea 21                  	shr	rdx, 0x21
+  201d6c: 0f b6 d2                     	movzx	edx, dl
+  201d6f: c5 fa 11 ac 49 70 42 21 00   	vmovss	dword ptr [rcx + 2*rcx + 0x214270], xmm5
+  201d78: 49 01 f8                     	add	r8, rdi
+  201d7b: c5 ca 58 f3                  	vaddss	xmm6, xmm6, xmm3
+  201d7f: c5 ca 59 ef                  	vmulss	xmm5, xmm6, xmm7
+  201d83: c5 fa 11 ac 49 74 42 21 00   	vmovss	dword ptr [rcx + 2*rcx + 0x214274], xmm5
+  201d8c: c5 c2 59 e9                  	vmulss	xmm5, xmm7, xmm1
+  201d90: c5 fa 11 ac 49 78 42 21 00   	vmovss	dword ptr [rcx + 2*rcx + 0x214278], xmm5
+  201d99: c5 aa 2a ea                  	vcvtsi2ss	xmm5, xmm10, edx
+  201d9d: 4c 89 c2                     	mov	rdx, r8
+  201da0: c5 fa 11 bc 49 7c 42 21 00   	vmovss	dword ptr [rcx + 2*rcx + 0x21427c], xmm7
+  201da9: 4c 0f af c6                  	imul	r8, rsi
+  201dad: 48 c1 ea 21                  	shr	rdx, 0x21
+  201db1: 0f b6 d2                     	movzx	edx, dl
+  201db4: 49 01 f8                     	add	r8, rdi
+  201db7: c4 c1 52 5e e8               	vdivss	xmm5, xmm5, xmm8
+  201dbc: c5 fa 11 ac 49 80 42 21 00   	vmovss	dword ptr [rcx + 2*rcx + 0x214280], xmm5
+  201dc5: c5 aa 2a ea                  	vcvtsi2ss	xmm5, xmm10, edx
+  201dc9: 4c 89 c2                     	mov	rdx, r8
+  201dcc: 4c 0f af c6                  	imul	r8, rsi
+  201dd0: 48 c1 ea 21                  	shr	rdx, 0x21
+  201dd4: 0f b6 d2                     	movzx	edx, dl
+  201dd7: 49 01 f8                     	add	r8, rdi
+  201dda: c4 c1 52 5e e8               	vdivss	xmm5, xmm5, xmm8
+  201ddf: c5 fa 11 ac 49 84 42 21 00   	vmovss	dword ptr [rcx + 2*rcx + 0x214284], xmm5
+  201de8: c5 aa 2a ea                  	vcvtsi2ss	xmm5, xmm10, edx
+  201dec: 4c 89 c2                     	mov	rdx, r8
+  201def: 4c 0f af c6                  	imul	r8, rsi
+  201df3: 48 c1 ea 21                  	shr	rdx, 0x21
+  201df7: 0f b6 d2                     	movzx	edx, dl
+  201dfa: 49 01 f8                     	add	r8, rdi
+  201dfd: c4 c1 52 5e e8               	vdivss	xmm5, xmm5, xmm8
+  201e02: c5 fa 11 ac 49 88 42 21 00   	vmovss	dword ptr [rcx + 2*rcx + 0x214288], xmm5
+  201e0b: c5 aa 2a ea                  	vcvtsi2ss	xmm5, xmm10, edx
+  201e0f: 4c 89 c2                     	mov	rdx, r8
+  201e12: 4c 0f af c6                  	imul	r8, rsi
+  201e16: 48 c1 ea 21                  	shr	rdx, 0x21
+  201e1a: 81 e2 ff 03 00 00            	and	edx, 0x3ff
+  201e20: 49 01 f8                     	add	r8, rdi
+  201e23: c4 c1 52 5e e8               	vdivss	xmm5, xmm5, xmm8
+  201e28: c5 fa 11 ac 49 8c 42 21 00   	vmovss	dword ptr [rcx + 2*rcx + 0x21428c], xmm5
+  201e31: c5 aa 2a ea                  	vcvtsi2ss	xmm5, xmm10, edx
+  201e35: 4c 89 c2                     	mov	rdx, r8
+  201e38: 48 c1 ea 21                  	shr	rdx, 0x21
+  201e3c: 81 e2 ff 03 00 00            	and	edx, 0x3ff
+  201e42: c5 b2 59 ed                  	vmulss	xmm5, xmm9, xmm5
+  201e46: c5 fa 11 ac 49 90 42 21 00   	vmovss	dword ptr [rcx + 2*rcx + 0x214290], xmm5
+  201e4f: c5 aa 2a ea                  	vcvtsi2ss	xmm5, xmm10, edx
+  201e53: c5 b2 59 ed                  	vmulss	xmm5, xmm9, xmm5
+  201e57: c5 fa 11 ac 49 94 42 21 00   	vmovss	dword ptr [rcx + 2*rcx + 0x214294], xmm5
+  201e60: c7 84 49 98 42 21 00 00 00 00 00     	mov	dword ptr [rcx + 2*rcx + 0x214298], 0x0
+  201e6b: c7 84 49 9c 42 21 00 00 00 00 00     	mov	dword ptr [rcx + 2*rcx + 0x21429c], 0x0
+  201e76: 48 83 f8 3c                  	cmp	rax, 0x3c
+  201e7a: 0f 84 8e 00 00 00            	je	0x201f0e <_start+0x93e>
+  201e80: 4c 0f af c6                  	imul	r8, rsi
+  201e84: c5 f8 28 f9                  	vmovaps	xmm7, xmm1
+  201e88: 49 01 f8                     	add	r8, rdi
+  201e8b: 4c 89 c1                     	mov	rcx, r8
+  201e8e: 4c 0f af c6                  	imul	r8, rsi
+  201e92: 48 c1 e9 21                  	shr	rcx, 0x21
+  201e96: 48 69 d1 ab aa aa 2a         	imul	rdx, rcx, 0x2aaaaaab
+  201e9d: 49 01 f8                     	add	r8, rdi
+  201ea0: 48 c1 ea 28                  	shr	rdx, 0x28
+  201ea4: c1 e2 09                     	shl	edx, 0x9
+  201ea7: 8d 14 52                     	lea	edx, [rdx + 2*rdx]
+  201eaa: 29 d1                        	sub	ecx, edx
+  201eac: 81 c1 00 ff ff ff            	add	ecx, 0xffffff00
+  201eb2: c5 aa 2a e9                  	vcvtsi2ss	xmm5, xmm10, ecx
+  201eb6: 4c 89 c1                     	mov	rcx, r8
+  201eb9: 4c 0f af c6                  	imul	r8, rsi
+  201ebd: 48 c1 e9 21                  	shr	rcx, 0x21
+  201ec1: 48 69 d1 39 8e e3 38         	imul	rdx, rcx, 0x38e38e39
+  201ec8: 49 01 f8                     	add	r8, rdi
+  201ecb: c5 d2 59 e8                  	vmulss	xmm5, xmm5, xmm0
+  201ecf: 48 c1 ea 28                  	shr	rdx, 0x28
+  201ed3: c1 e2 07                     	shl	edx, 0x7
+  201ed6: 8d 14 d2                     	lea	edx, [rdx + 8*rdx]
+  201ed9: 29 d1                        	sub	ecx, edx
+  201edb: 81 c1 40 ff ff ff            	add	ecx, 0xffffff40
+  201ee1: c5 aa 2a f1                  	vcvtsi2ss	xmm6, xmm10, ecx
+  201ee5: 4c 89 c1                     	mov	rcx, r8
+  201ee8: 48 c1 e9 21                  	shr	rcx, 0x21
+  201eec: 48 83 e1 03                  	and	rcx, 0x3
+  201ef0: c5 ca 59 f0                  	vmulss	xmm6, xmm6, xmm0
+  201ef4: 0f 84 46 fe ff ff            	je	0x201d40 <_start+0x770>
+  201efa: c5 f8 28 f9                  	vmovaps	xmm7, xmm1
+  201efe: 66 90                        	nop
+  201f00: c5 c2 58 ff                  	vaddss	xmm7, xmm7, xmm7
+  201f04: 48 ff c9                     	dec	rcx
+  201f07: 75 f7                        	jne	0x201f00 <_start+0x930>
+  201f09: e9 32 fe ff ff               	jmp	0x201d40 <_start+0x770>
+  201f0e: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  201f11: 8b 4d cc                     	mov	ecx, dword ptr [rbp - 0x34]
+  201f14: 39 c8                        	cmp	eax, ecx
+  201f16: 73 11                        	jae	0x201f29 <_start+0x959>
+  201f18: 48 8b 4d c0                  	mov	rcx, qword ptr [rbp - 0x40]
+  201f1c: c7 04 81 08 00 00 04         	mov	dword ptr [rcx + 4*rax], 0x4000008
+  201f23: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  201f26: 8b 4d cc                     	mov	ecx, dword ptr [rbp - 0x34]
+  201f29: ff c0                        	inc	eax
+  201f2b: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  201f2e: 39 c8                        	cmp	eax, ecx
+  201f30: 73 13                        	jae	0x201f45 <_start+0x975>
+  201f32: 48 8b 4d c0                  	mov	rcx, qword ptr [rbp - 0x40]
+  201f36: 89 c0                        	mov	eax, eax
+  201f38: c7 04 81 01 00 00 00         	mov	dword ptr [rcx + 4*rax], 0x1
+  201f3f: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  201f42: 8b 4d cc                     	mov	ecx, dword ptr [rbp - 0x34]
+  201f45: ff c0                        	inc	eax
+  201f47: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  201f4a: 39 c8                        	cmp	eax, ecx
+  201f4c: 73 13                        	jae	0x201f61 <_start+0x991>
+  201f4e: 48 8b 4d c0                  	mov	rcx, qword ptr [rbp - 0x40]
+  201f52: 89 c0                        	mov	eax, eax
+  201f54: c7 04 81 00 00 00 00         	mov	dword ptr [rcx + 4*rax], 0x0
+  201f5b: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  201f5e: 8b 4d cc                     	mov	ecx, dword ptr [rbp - 0x34]
+  201f61: ff c0                        	inc	eax
+  201f63: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  201f66: 39 c8                        	cmp	eax, ecx
+  201f68: 73 13                        	jae	0x201f7d <_start+0x9ad>
+  201f6a: 48 8b 4d c0                  	mov	rcx, qword ptr [rbp - 0x40]
+  201f6e: 89 c0                        	mov	eax, eax
+  201f70: c7 04 81 00 00 00 00         	mov	dword ptr [rcx + 4*rax], 0x0
+  201f77: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  201f7a: 8b 4d cc                     	mov	ecx, dword ptr [rbp - 0x34]
+  201f7d: ff c0                        	inc	eax
+  201f7f: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  201f82: 39 c8                        	cmp	eax, ecx
+  201f84: 73 13                        	jae	0x201f99 <_start+0x9c9>
+  201f86: 48 8b 4d c0                  	mov	rcx, qword ptr [rbp - 0x40]
+  201f8a: 89 c0                        	mov	eax, eax
+  201f8c: c7 04 81 0c 00 00 00         	mov	dword ptr [rcx + 4*rax], 0xc
+  201f93: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  201f96: 8b 4d cc                     	mov	ecx, dword ptr [rbp - 0x34]
+  201f99: ff c0                        	inc	eax
+  201f9b: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  201f9e: 39 c8                        	cmp	eax, ecx
+  201fa0: 73 13                        	jae	0x201fb5 <_start+0x9e5>
+  201fa2: 48 8b 4d c0                  	mov	rcx, qword ptr [rbp - 0x40]
+  201fa6: 89 c0                        	mov	eax, eax
+  201fa8: c7 04 81 3c 00 00 00         	mov	dword ptr [rcx + 4*rax], 0x3c
+  201faf: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  201fb2: 8b 4d cc                     	mov	ecx, dword ptr [rbp - 0x34]
+  201fb5: ff c0                        	inc	eax
+  201fb7: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  201fba: 39 c8                        	cmp	eax, ecx
+  201fbc: 73 14                        	jae	0x201fd2 <_start+0xa02>
+  201fbe: 48 8b 4d c0                  	mov	rcx, qword ptr [rbp - 0x40]
+  201fc2: 89 c0                        	mov	eax, eax
+  201fc4: ba 70 42 21 00               	mov	edx, 0x214270
+  201fc9: 89 14 81                     	mov	dword ptr [rcx + 4*rax], edx
+  201fcc: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  201fcf: 8b 4d cc                     	mov	ecx, dword ptr [rbp - 0x34]
+  201fd2: ff c0                        	inc	eax
+  201fd4: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  201fd7: 39 c8                        	cmp	eax, ecx
+  201fd9: 73 18                        	jae	0x201ff3 <_start+0xa23>
+  201fdb: 48 8b 55 c0                  	mov	rdx, qword ptr [rbp - 0x40]
+  201fdf: b9 70 42 21 00               	mov	ecx, 0x214270
+  201fe4: 89 c0                        	mov	eax, eax
+  201fe6: 48 c1 e9 20                  	shr	rcx, 0x20
+  201fea: 89 0c 82                     	mov	dword ptr [rdx + 4*rax], ecx
+  201fed: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  201ff0: 8b 4d cc                     	mov	ecx, dword ptr [rbp - 0x34]
+  201ff3: ff c0                        	inc	eax
+  201ff5: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  201ff8: 39 c8                        	cmp	eax, ecx
+  201ffa: 73 10                        	jae	0x20200c <_start+0xa3c>
+  201ffc: 48 8b 4d c0                  	mov	rcx, qword ptr [rbp - 0x40]
+  202000: 89 c0                        	mov	eax, eax
+  202002: c7 04 81 30 00 00 00         	mov	dword ptr [rcx + 4*rax], 0x30
+  202009: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  20200c: c5 f8 28 05 3c e3 ff ff      	vmovaps	xmm0, xmmword ptr [rip - 0x1cc4] # 0x200350
+  202014: 4c 8d 75 c0                  	lea	r14, [rbp - 0x40]
+  202018: 48 8d 5d 80                  	lea	rbx, [rbp - 0x80]
+  20201c: ff c0                        	inc	eax
+  20201e: be fb 04 20 00               	mov	esi, 0x2004fb
+  202023: 41 b9 00 02 20 00            	mov	r9d, 0x200200
+  202029: ba 02 00 00 00               	mov	edx, 0x2
+  20202e: b9 3c 00 00 00               	mov	ecx, 0x3c
+  202033: 4c 89 f7                     	mov	rdi, r14
+  202036: 49 89 d8                     	mov	r8, rbx
+  202039: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  20203c: c5 f8 29 45 80               	vmovaps	xmmword ptr [rbp - 0x80], xmm0
+  202041: e8 aa 06 00 00               	call	0x2026f0 <render>
+  202046: c5 f8 28 05 d2 e2 ff ff      	vmovaps	xmm0, xmmword ptr [rip - 0x1d2e] # 0x200320
+  20204e: be fb 04 20 00               	mov	esi, 0x2004fb
+  202053: 41 b9 00 02 20 00            	mov	r9d, 0x200200
+  202059: 4c 89 f7                     	mov	rdi, r14
+  20205c: ba 02 00 00 00               	mov	edx, 0x2
+  202061: b9 3c 00 00 00               	mov	ecx, 0x3c
+  202066: 49 89 d8                     	mov	r8, rbx
+  202069: 48 89 05 40 2d 01 00         	mov	qword ptr [rip + 0x12d40], rax # 0x214db0 <hashes>
+  202070: c5 f8 29 45 80               	vmovaps	xmmword ptr [rbp - 0x80], xmm0
+  202075: e8 76 06 00 00               	call	0x2026f0 <render>
+  20207a: c5 f8 28 05 ae e2 ff ff      	vmovaps	xmm0, xmmword ptr [rip - 0x1d52] # 0x200330
+  202082: be fb 04 20 00               	mov	esi, 0x2004fb
+  202087: 41 b9 00 02 20 00            	mov	r9d, 0x200200
+  20208d: 4c 89 f7                     	mov	rdi, r14
+  202090: ba 02 00 00 00               	mov	edx, 0x2
+  202095: b9 3c 00 00 00               	mov	ecx, 0x3c
+  20209a: 49 89 d8                     	mov	r8, rbx
+  20209d: 48 89 05 14 2d 01 00         	mov	qword ptr [rip + 0x12d14], rax # 0x214db8 <hashes+0x8>
+  2020a4: c5 f8 29 45 80               	vmovaps	xmmword ptr [rbp - 0x80], xmm0
+  2020a9: e8 42 06 00 00               	call	0x2026f0 <render>
+  2020ae: bf b0 4d 21 00               	mov	edi, 0x214db0
+  2020b3: be 18 00 00 00               	mov	esi, 0x18
+  2020b8: 48 89 05 01 2d 01 00         	mov	qword ptr [rip + 0x12d01], rax # 0x214dc0 <hashes+0x10>
+  2020bf: e8 1c 09 00 00               	call	0x2029e0 <fnv_step>
+  2020c4: 48 89 c2                     	mov	rdx, rax
+  2020c7: b8 02 00 00 00               	mov	eax, 0x2
+  2020cc: bf b6 04 20 00               	mov	edi, 0x2004b6
+  2020d1: 0f 05                        	syscall
+  2020d3: b8 14 00 00 00               	mov	eax, 0x14
+  2020d8: c6 45 94 00                  	mov	byte ptr [rbp - 0x6c], 0x0
+  2020dc: 0f 1f 40 00                  	nop	dword ptr [rax]
+  2020e0: c4 c2 f3 f6 cc               	mulx	rcx, rcx, r12
+  2020e5: 89 d7                        	mov	edi, edx
+  2020e7: 48 c1 e9 03                  	shr	rcx, 0x3
+  2020eb: 8d 34 09                     	lea	esi, [rcx + rcx]
+  2020ee: 8d 34 b6                     	lea	esi, [rsi + 4*rsi]
+  2020f1: 29 f7                        	sub	edi, esi
+  2020f3: 40 80 cf 30                  	or	dil, 0x30
+  2020f7: 40 88 bc 05 7f ff ff ff      	mov	byte ptr [rbp + rax - 0x81], dil
+  2020ff: 48 ff c8                     	dec	rax
+  202102: 48 83 fa 09                  	cmp	rdx, 0x9
+  202106: 48 89 ca                     	mov	rdx, rcx
+  202109: 77 d5                        	ja	0x2020e0 <_start+0xb10>
+  20210b: c5 f8 28 0d 2d e2 ff ff      	vmovaps	xmm1, xmmword ptr [rip - 0x1dd3] # 0x200340
+  202113: 48 8d 7c 05 80               	lea	rdi, [rbp + rax - 0x80]
+  202118: b8 02 00 00 00               	mov	eax, 0x2
+  20211d: 0f 05                        	syscall
+  20211f: b8 01 00 00 00               	mov	eax, 0x1
+  202124: bf 0a 00 00 00               	mov	edi, 0xa
+  202129: c5 f8 57 c0                  	vxorps	xmm0, xmm0, xmm0
+  20212d: 4c 8d 45 80                  	lea	r8, [rbp - 0x80]
+  202131: be 01 00 00 00               	mov	esi, 0x1
+  202136: ba 06 00 00 00               	mov	edx, 0x6
+  20213b: 0f 05                        	syscall
+  20213d: 48 8d 7d c0                  	lea	rdi, [rbp - 0x40]
+  202141: 48 8d 8d 60 ff ff ff         	lea	rcx, [rbp - 0xa0]
+  202148: c5 fc 11 45 80               	vmovups	ymmword ptr [rbp - 0x80], ymm0
+  20214d: c5 f8 29 8d 60 ff ff ff      	vmovaps	xmmword ptr [rbp - 0xa0], xmm1
+  202155: c5 f8 77                     	vzeroupper
+  202158: e8 c3 08 00 00               	call	0x202a20 <draw>
+  20215d: 8b 75 c8                     	mov	esi, dword ptr [rbp - 0x38]
+  202160: 3b 75 cc                     	cmp	esi, dword ptr [rbp - 0x34]
+  202163: 76 15                        	jbe	0x20217a <_start+0xbaa>
+  202165: b8 02 00 00 00               	mov	eax, 0x2
+  20216a: bf 99 04 20 00               	mov	edi, 0x200499
+  20216f: 0f 05                        	syscall
+  202171: 48 c7 c2 ea ff ff ff         	mov	rdx, -0x16
+  202178: eb 2c                        	jmp	0x2021a6 <_start+0xbd6>
+  20217a: 48 8b 7d c0                  	mov	rdi, qword ptr [rbp - 0x40]
+  20217e: 48 c1 e6 02                  	shl	rsi, 0x2
+  202182: b8 10 00 00 00               	mov	eax, 0x10
+  202187: 31 d2                        	xor	edx, edx
+  202189: 0f 05                        	syscall
+  20218b: c7 45 c8 00 00 00 00         	mov	dword ptr [rbp - 0x38], 0x0
+  202192: 48 89 c2                     	mov	rdx, rax
+  202195: b8 02 00 00 00               	mov	eax, 0x2
+  20219a: bf 99 04 20 00               	mov	edi, 0x200499
+  20219f: 0f 05                        	syscall
+  2021a1: 48 85 d2                     	test	rdx, rdx
+  2021a4: 79 0f                        	jns	0x2021b5 <_start+0xbe5>
+  2021a6: b8 01 00 00 00               	mov	eax, 0x1
+  2021ab: bf 2d 00 00 00               	mov	edi, 0x2d
+  2021b0: 0f 05                        	syscall
+  2021b2: 48 f7 da                     	neg	rdx
+  2021b5: b8 14 00 00 00               	mov	eax, 0x14
+  2021ba: c6 45 b4 00                  	mov	byte ptr [rbp - 0x4c], 0x0
+  2021be: 66 90                        	nop
+  2021c0: c4 c2 f3 f6 cc               	mulx	rcx, rcx, r12
+  2021c5: 89 d7                        	mov	edi, edx
+  2021c7: 48 c1 e9 03                  	shr	rcx, 0x3
+  2021cb: 8d 34 09                     	lea	esi, [rcx + rcx]
+  2021ce: 8d 34 b6                     	lea	esi, [rsi + 4*rsi]
+  2021d1: 29 f7                        	sub	edi, esi
+  2021d3: 40 80 cf 30                  	or	dil, 0x30
+  2021d7: 40 88 7c 05 9f               	mov	byte ptr [rbp + rax - 0x61], dil
+  2021dc: 48 ff c8                     	dec	rax
+  2021df: 48 83 fa 09                  	cmp	rdx, 0x9
+  2021e3: 48 89 ca                     	mov	rdx, rcx
+  2021e6: 77 d8                        	ja	0x2021c0 <_start+0xbf0>
+  2021e8: c5 f8 28 05 f0 e0 ff ff      	vmovaps	xmm0, xmmword ptr [rip - 0x1f10] # 0x2002e0
+  2021f0: 48 8d 7c 05 a0               	lea	rdi, [rbp + rax - 0x60]
+  2021f5: b8 02 00 00 00               	mov	eax, 0x2
+  2021fa: 0f 05                        	syscall
+  2021fc: b8 01 00 00 00               	mov	eax, 0x1
+  202201: bf 0a 00 00 00               	mov	edi, 0xa
+  202206: 4c 8d 45 80                  	lea	r8, [rbp - 0x80]
+  20220a: be 01 00 00 00               	mov	esi, 0x1
+  20220f: ba 06 00 00 00               	mov	edx, 0x6
+  202214: 0f 05                        	syscall
+  202216: 48 8d 7d c0                  	lea	rdi, [rbp - 0x40]
+  20221a: 48 8d 8d 60 ff ff ff         	lea	rcx, [rbp - 0xa0]
+  202221: c5 f8 29 85 60 ff ff ff      	vmovaps	xmmword ptr [rbp - 0xa0], xmm0
+  202229: e8 f2 07 00 00               	call	0x202a20 <draw>
+  20222e: 8b 75 c8                     	mov	esi, dword ptr [rbp - 0x38]
+  202231: 3b 75 cc                     	cmp	esi, dword ptr [rbp - 0x34]
+  202234: 76 15                        	jbe	0x20224b <_start+0xc7b>
+  202236: b8 02 00 00 00               	mov	eax, 0x2
+  20223b: bf 54 04 20 00               	mov	edi, 0x200454
+  202240: 0f 05                        	syscall
+  202242: 48 c7 c2 ea ff ff ff         	mov	rdx, -0x16
+  202249: eb 2c                        	jmp	0x202277 <_start+0xca7>
+  20224b: 48 8b 7d c0                  	mov	rdi, qword ptr [rbp - 0x40]
+  20224f: 48 c1 e6 02                  	shl	rsi, 0x2
+  202253: b8 10 00 00 00               	mov	eax, 0x10
+  202258: 31 d2                        	xor	edx, edx
+  20225a: 0f 05                        	syscall
+  20225c: c7 45 c8 00 00 00 00         	mov	dword ptr [rbp - 0x38], 0x0
+  202263: 48 89 c2                     	mov	rdx, rax
+  202266: b8 02 00 00 00               	mov	eax, 0x2
+  20226b: bf 54 04 20 00               	mov	edi, 0x200454
+  202270: 0f 05                        	syscall
+  202272: 48 85 d2                     	test	rdx, rdx
+  202275: 79 0f                        	jns	0x202286 <_start+0xcb6>
+  202277: b8 01 00 00 00               	mov	eax, 0x1
+  20227c: bf 2d 00 00 00               	mov	edi, 0x2d
+  202281: 0f 05                        	syscall
+  202283: 48 f7 da                     	neg	rdx
+  202286: b8 14 00 00 00               	mov	eax, 0x14
+  20228b: c6 45 b4 00                  	mov	byte ptr [rbp - 0x4c], 0x0
+  20228f: 90                           	nop
+  202290: c4 c2 f3 f6 cc               	mulx	rcx, rcx, r12
+  202295: 89 d7                        	mov	edi, edx
+  202297: 48 c1 e9 03                  	shr	rcx, 0x3
+  20229b: 8d 34 09                     	lea	esi, [rcx + rcx]
+  20229e: 8d 34 b6                     	lea	esi, [rsi + 4*rsi]
+  2022a1: 29 f7                        	sub	edi, esi
+  2022a3: 40 80 cf 30                  	or	dil, 0x30
+  2022a7: 40 88 7c 05 9f               	mov	byte ptr [rbp + rax - 0x61], dil
+  2022ac: 48 ff c8                     	dec	rax
+  2022af: 48 83 fa 09                  	cmp	rdx, 0x9
+  2022b3: 48 89 ca                     	mov	rdx, rcx
+  2022b6: 77 d8                        	ja	0x202290 <_start+0xcc0>
+  2022b8: 48 8d 7c 05 a0               	lea	rdi, [rbp + rax - 0x60]
+  2022bd: b8 02 00 00 00               	mov	eax, 0x2
+  2022c2: 0f 05                        	syscall
+  2022c4: b8 01 00 00 00               	mov	eax, 0x1
+  2022c9: bf 0a 00 00 00               	mov	edi, 0xa
+  2022ce: 0f 05                        	syscall
+  2022d0: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  2022d3: 8b 55 cc                     	mov	edx, dword ptr [rbp - 0x34]
+  2022d6: 39 d0                        	cmp	eax, edx
+  2022d8: 73 11                        	jae	0x2022eb <_start+0xd1b>
+  2022da: 48 8b 4d c0                  	mov	rcx, qword ptr [rbp - 0x40]
+  2022de: c7 04 81 0f 00 00 0d         	mov	dword ptr [rcx + 4*rax], 0xd00000f
+  2022e5: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  2022e8: 8b 55 cc                     	mov	edx, dword ptr [rbp - 0x34]
+  2022eb: ff c0                        	inc	eax
+  2022ed: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  2022f0: 39 d0                        	cmp	eax, edx
+  2022f2: 73 13                        	jae	0x202307 <_start+0xd37>
+  2022f4: 48 8b 4d c0                  	mov	rcx, qword ptr [rbp - 0x40]
+  2022f8: 89 c0                        	mov	eax, eax
+  2022fa: c7 04 81 03 00 00 00         	mov	dword ptr [rcx + 4*rax], 0x3
+  202301: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  202304: 8b 55 cc                     	mov	edx, dword ptr [rbp - 0x34]
+  202307: ff c0                        	inc	eax
+  202309: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  20230c: 39 d0                        	cmp	eax, edx
+  20230e: 73 13                        	jae	0x202323 <_start+0xd53>
+  202310: 48 8b 4d c0                  	mov	rcx, qword ptr [rbp - 0x40]
+  202314: 89 c0                        	mov	eax, eax
+  202316: c7 04 81 00 00 00 00         	mov	dword ptr [rcx + 4*rax], 0x0
+  20231d: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  202320: 8b 55 cc                     	mov	edx, dword ptr [rbp - 0x34]
+  202323: ff c0                        	inc	eax
+  202325: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  202328: 48 8b 4d c0                  	mov	rcx, qword ptr [rbp - 0x40]
+  20232c: 39 d0                        	cmp	eax, edx
+  20232e: 73 0f                        	jae	0x20233f <_start+0xd6f>
+  202330: 89 c0                        	mov	eax, eax
+  202332: c7 04 81 7e 03 89 be         	mov	dword ptr [rcx + 4*rax], 0xbe89037e
+  202339: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  20233c: 8b 55 cc                     	mov	edx, dword ptr [rbp - 0x34]
+  20233f: ff c0                        	inc	eax
+  202341: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  202344: 39 d0                        	cmp	eax, edx
+  202346: 73 0f                        	jae	0x202357 <_start+0xd87>
+  202348: 89 c0                        	mov	eax, eax
+  20234a: c7 04 81 7e 09 fe be         	mov	dword ptr [rcx + 4*rax], 0xbefe097e
+  202351: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  202354: 8b 55 cc                     	mov	edx, dword ptr [rbp - 0x34]
+  202357: ff c0                        	inc	eax
+  202359: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  20235c: 39 d0                        	cmp	eax, edx
+  20235e: 73 0f                        	jae	0x20236f <_start+0xd9f>
+  202360: 89 c0                        	mov	eax, eax
+  202362: c7 04 81 20 08 00 10         	mov	dword ptr [rcx + 4*rax], 0x10000820
+  202369: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  20236c: 8b 55 cc                     	mov	edx, dword ptr [rbp - 0x34]
+  20236f: ff c0                        	inc	eax
+  202371: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  202374: 39 d0                        	cmp	eax, edx
+  202376: 73 0f                        	jae	0x202387 <_start+0xdb7>
+  202378: 89 c0                        	mov	eax, eax
+  20237a: c7 04 81 22 0a 02 10         	mov	dword ptr [rcx + 4*rax], 0x10020a22
+  202381: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  202384: 8b 55 cc                     	mov	edx, dword ptr [rbp - 0x34]
+  202387: ff c0                        	inc	eax
+  202389: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  20238c: 39 d0                        	cmp	eax, edx
+  20238e: 73 0f                        	jae	0x20239f <_start+0xdcf>
+  202390: 89 c0                        	mov	eax, eax
+  202392: c7 04 81 21 00 00 06         	mov	dword ptr [rcx + 4*rax], 0x6000021
+  202399: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  20239c: 8b 55 cc                     	mov	edx, dword ptr [rbp - 0x34]
+  20239f: ff c0                        	inc	eax
+  2023a1: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  2023a4: 39 d0                        	cmp	eax, edx
+  2023a6: 73 0f                        	jae	0x2023b7 <_start+0xde7>
+  2023a8: 89 c0                        	mov	eax, eax
+  2023aa: c7 04 81 23 02 02 06         	mov	dword ptr [rcx + 4*rax], 0x6020223
+  2023b1: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  2023b4: 8b 55 cc                     	mov	edx, dword ptr [rbp - 0x34]
+  2023b7: ff c0                        	inc	eax
+  2023b9: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  2023bc: 39 d0                        	cmp	eax, edx
+  2023be: 73 0f                        	jae	0x2023cf <_start+0xdff>
+  2023c0: 89 c0                        	mov	eax, eax
+  2023c2: c7 04 81 7e 09 7e 87         	mov	dword ptr [rcx + 4*rax], 0x877e097e
+  2023c9: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  2023cc: 8b 55 cc                     	mov	edx, dword ptr [rbp - 0x34]
+  2023cf: ff c0                        	inc	eax
+  2023d1: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  2023d4: 39 d0                        	cmp	eax, edx
+  2023d6: 73 0f                        	jae	0x2023e7 <_start+0xe17>
+  2023d8: 89 c0                        	mov	eax, eax
+  2023da: c7 04 81 08 0f 80 f0         	mov	dword ptr [rcx + 4*rax], 0xf0800f08
+  2023e1: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  2023e4: 8b 55 cc                     	mov	edx, dword ptr [rbp - 0x34]
+  2023e7: ff c0                        	inc	eax
+  2023e9: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  2023ec: 39 d0                        	cmp	eax, edx
+  2023ee: 73 0f                        	jae	0x2023ff <_start+0xe2f>
+  2023f0: 89 c0                        	mov	eax, eax
+  2023f2: c7 04 81 00 00 20 00         	mov	dword ptr [rcx + 4*rax], 0x200000
+  2023f9: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  2023fc: 8b 55 cc                     	mov	edx, dword ptr [rbp - 0x34]
+  2023ff: ff c0                        	inc	eax
+  202401: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  202404: 39 d0                        	cmp	eax, edx
+  202406: 73 0f                        	jae	0x202417 <_start+0xe47>
+  202408: 89 c0                        	mov	eax, eax
+  20240a: c7 04 81 70 3f 8c bf         	mov	dword ptr [rcx + 4*rax], 0xbf8c3f70
+  202411: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  202414: 8b 55 cc                     	mov	edx, dword ptr [rbp - 0x34]
+  202417: ff c0                        	inc	eax
+  202419: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  20241c: 39 d0                        	cmp	eax, edx
+  20241e: 73 0f                        	jae	0x20242f <_start+0xe5f>
+  202420: 89 c0                        	mov	eax, eax
+  202422: c7 04 81 0f 18 00 f8         	mov	dword ptr [rcx + 4*rax], 0xf800180f
+  202429: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  20242c: 8b 55 cc                     	mov	edx, dword ptr [rbp - 0x34]
+  20242f: ff c0                        	inc	eax
+  202431: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  202434: 39 d0                        	cmp	eax, edx
+  202436: 73 0f                        	jae	0x202447 <_start+0xe77>
+  202438: 89 c0                        	mov	eax, eax
+  20243a: c7 04 81 00 01 02 03         	mov	dword ptr [rcx + 4*rax], 0x3020100
+  202441: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  202444: 8b 55 cc                     	mov	edx, dword ptr [rbp - 0x34]
+  202447: ff c0                        	inc	eax
+  202449: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  20244c: 39 d0                        	cmp	eax, edx
+  20244e: 73 0f                        	jae	0x20245f <_start+0xe8f>
+  202450: 89 c0                        	mov	eax, eax
+  202452: c7 04 81 00 00 81 bf         	mov	dword ptr [rcx + 4*rax], 0xbf810000
+  202459: 8b 45 c8                     	mov	eax, dword ptr [rbp - 0x38]
+  20245c: 8b 55 cc                     	mov	edx, dword ptr [rbp - 0x34]
+  20245f: ff c0                        	inc	eax
+  202461: 89 45 c8                     	mov	dword ptr [rbp - 0x38], eax
+  202464: 39 d0                        	cmp	eax, edx
+  202466: 76 15                        	jbe	0x20247d <_start+0xead>
+  202468: b8 02 00 00 00               	mov	eax, 0x2
+  20246d: bf 13 05 20 00               	mov	edi, 0x200513
+  202472: 0f 05                        	syscall
+  202474: 48 c7 c2 ea ff ff ff         	mov	rdx, -0x16
+  20247b: eb 2e                        	jmp	0x2024ab <_start+0xedb>
+  20247d: 89 c6                        	mov	esi, eax
+  20247f: 48 8b 7d c0                  	mov	rdi, qword ptr [rbp - 0x40]
+  202483: b8 10 00 00 00               	mov	eax, 0x10
+  202488: 31 d2                        	xor	edx, edx
+  20248a: 48 c1 e6 02                  	shl	rsi, 0x2
+  20248e: 0f 05                        	syscall
+  202490: c7 45 c8 00 00 00 00         	mov	dword ptr [rbp - 0x38], 0x0
+  202497: 48 89 c2                     	mov	rdx, rax
+  20249a: b8 02 00 00 00               	mov	eax, 0x2
+  20249f: bf 13 05 20 00               	mov	edi, 0x200513
+  2024a4: 0f 05                        	syscall
+  2024a6: 48 85 d2                     	test	rdx, rdx
+  2024a9: 79 0f                        	jns	0x2024ba <_start+0xeea>
+  2024ab: b8 01 00 00 00               	mov	eax, 0x1
+  2024b0: bf 2d 00 00 00               	mov	edi, 0x2d
+  2024b5: 0f 05                        	syscall
+  2024b7: 48 f7 da                     	neg	rdx
+  2024ba: b8 14 00 00 00               	mov	eax, 0x14
+  2024bf: c6 45 b4 00                  	mov	byte ptr [rbp - 0x4c], 0x0
+  2024c3: 66 66 66 66 2e 0f 1f 84 00 00 00 00 00       	nop	word ptr cs:[rax + rax]
+  2024d0: c4 c2 f3 f6 cc               	mulx	rcx, rcx, r12
+  2024d5: 89 d7                        	mov	edi, edx
+  2024d7: 48 c1 e9 03                  	shr	rcx, 0x3
+  2024db: 8d 34 09                     	lea	esi, [rcx + rcx]
+  2024de: 8d 34 b6                     	lea	esi, [rsi + 4*rsi]
+  2024e1: 29 f7                        	sub	edi, esi
+  2024e3: 40 80 cf 30                  	or	dil, 0x30
+  2024e7: 40 88 7c 05 9f               	mov	byte ptr [rbp + rax - 0x61], dil
+  2024ec: 48 ff c8                     	dec	rax
+  2024ef: 48 83 fa 09                  	cmp	rdx, 0x9
+  2024f3: 48 89 ca                     	mov	rdx, rcx
+  2024f6: 77 d8                        	ja	0x2024d0 <_start+0xf00>
+  2024f8: c5 f8 28 05 f0 dd ff ff      	vmovaps	xmm0, xmmword ptr [rip - 0x2210] # 0x2002f0
+  202500: c5 fc 28 0d 78 dd ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x2288] # 0x200280
+  202508: 48 8d 7c 05 a0               	lea	rdi, [rbp + rax - 0x60]
+  20250d: b8 02 00 00 00               	mov	eax, 0x2
+  202512: 0f 05                        	syscall
+  202514: b8 01 00 00 00               	mov	eax, 0x1
+  202519: bf 0a 00 00 00               	mov	edi, 0xa
+  20251e: 48 8d 5d c0                  	lea	rbx, [rbp - 0x40]
+  202522: 41 b8 20 4f 21 00            	mov	r8d, 0x214f20
+  202528: be 0e 00 00 00               	mov	esi, 0xe
+  20252d: ba 03 00 00 00               	mov	edx, 0x3
+  202532: 41 b9 0d 00 00 00            	mov	r9d, 0xd
+  202538: 0f 05                        	syscall
+  20253a: 48 89 df                     	mov	rdi, rbx
+  20253d: b9 00 00 22 03               	mov	ecx, 0x3220000
+  202542: c5 f8 29 05 f6 29 01 00      	vmovaps	xmmword ptr [rip + 0x129f6], xmm0 # 0x214f40 <patched+0x20>
+  20254a: c7 05 fc 29 01 00 00 00 81 bf	mov	dword ptr [rip + 0x129fc], 0xbf810000 # 0x214f50 <patched+0x30>
+  202554: c5 fc 29 0d c4 29 01 00      	vmovaps	ymmword ptr [rip + 0x129c4], ymm1 # 0x214f20 <patched>
+  20255c: c5 f8 77                     	vzeroupper
+  20255f: e8 1c 00 00 00               	call	0x202580 <load>
+  202564: 48 89 df                     	mov	rdi, rbx
+  202567: e8 44 01 00 00               	call	0x2026b0 <pvg_submit>
+  20256c: bf 86 05 20 00               	mov	edi, 0x200586
+  202571: 48 89 c6                     	mov	rsi, rax
+  202574: e8 a7 00 00 00               	call	0x202620 <report>
+  202579: 31 c0                        	xor	eax, eax
+  20257b: 31 ff                        	xor	edi, edi
+  20257d: 0f 05                        	syscall
+  20257f: 90                           	nop
+
+0000000000202580 <load>:
+  202580: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202583: 44 8b 57 0c                  	mov	r10d, dword ptr [rdi + 0xc]
+  202587: 44 39 d0                     	cmp	eax, r10d
+  20258a: 73 18                        	jae	0x2025a4 <load+0x24>
+  20258c: 45 8d 51 02                  	lea	r10d, [r9 + 0x2]
+  202590: c1 e6 18                     	shl	esi, 0x18
+  202593: 44 09 d6                     	or	esi, r10d
+  202596: 4c 8b 17                     	mov	r10, qword ptr [rdi]
+  202599: 41 89 34 82                  	mov	dword ptr [r10 + 4*rax], esi
+  20259d: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  2025a0: 44 8b 57 0c                  	mov	r10d, dword ptr [rdi + 0xc]
+  2025a4: ff c0                        	inc	eax
+  2025a6: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  2025a9: 44 39 d0                     	cmp	eax, r10d
+  2025ac: 73 0f                        	jae	0x2025bd <load+0x3d>
+  2025ae: 48 8b 37                     	mov	rsi, qword ptr [rdi]
+  2025b1: 89 c0                        	mov	eax, eax
+  2025b3: 89 14 86                     	mov	dword ptr [rsi + 4*rax], edx
+  2025b6: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  2025b9: 44 8b 57 0c                  	mov	r10d, dword ptr [rdi + 0xc]
+  2025bd: ff c0                        	inc	eax
+  2025bf: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  2025c2: 44 39 d0                     	cmp	eax, r10d
+  2025c5: 73 0b                        	jae	0x2025d2 <load+0x52>
+  2025c7: 48 8b 17                     	mov	rdx, qword ptr [rdi]
+  2025ca: 89 c0                        	mov	eax, eax
+  2025cc: 89 0c 82                     	mov	dword ptr [rdx + 4*rax], ecx
+  2025cf: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  2025d2: 55                           	push	rbp
+  2025d3: ff c0                        	inc	eax
+  2025d5: 48 89 e5                     	mov	rbp, rsp
+  2025d8: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  2025db: 45 85 c9                     	test	r9d, r9d
+  2025de: 74 34                        	je	0x202614 <load+0x94>
+  2025e0: 44 89 c9                     	mov	ecx, r9d
+  2025e3: 31 d2                        	xor	edx, edx
+  2025e5: eb 16                        	jmp	0x2025fd <load+0x7d>
+  2025e7: 66 0f 1f 84 00 00 00 00 00   	nop	word ptr [rax + rax]
+  2025f0: ff c0                        	inc	eax
+  2025f2: 48 ff c2                     	inc	rdx
+  2025f5: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  2025f8: 48 39 d1                     	cmp	rcx, rdx
+  2025fb: 74 17                        	je	0x202614 <load+0x94>
+  2025fd: 3b 47 0c                     	cmp	eax, dword ptr [rdi + 0xc]
+  202600: 73 ee                        	jae	0x2025f0 <load+0x70>
+  202602: 41 8b 34 90                  	mov	esi, dword ptr [r8 + 4*rdx]
+  202606: 4c 8b 0f                     	mov	r9, qword ptr [rdi]
+  202609: 89 c0                        	mov	eax, eax
+  20260b: 41 89 34 81                  	mov	dword ptr [r9 + 4*rax], esi
+  20260f: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202612: eb dc                        	jmp	0x2025f0 <load+0x70>
+  202614: 5d                           	pop	rbp
+  202615: c3                           	ret
+  202616: 66 2e 0f 1f 84 00 00 00 00 00	nop	word ptr cs:[rax + rax]
+
+0000000000202620 <report>:
+  202620: b8 02 00 00 00               	mov	eax, 0x2
+  202625: 0f 05                        	syscall
+  202627: 48 89 f2                     	mov	rdx, rsi
+  20262a: 48 85 f6                     	test	rsi, rsi
+  20262d: 79 0f                        	jns	0x20263e <report+0x1e>
+  20262f: b8 01 00 00 00               	mov	eax, 0x1
+  202634: bf 2d 00 00 00               	mov	edi, 0x2d
+  202639: 0f 05                        	syscall
+  20263b: 48 f7 da                     	neg	rdx
+  20263e: 55                           	push	rbp
+  20263f: 48 89 e5                     	mov	rbp, rsp
+  202642: b8 14 00 00 00               	mov	eax, 0x14
+  202647: 48 b9 cd cc cc cc cc cc cc cc	movabs	rcx, -0x3333333333333333
+  202651: c6 45 f4 00                  	mov	byte ptr [rbp - 0xc], 0x0
+  202655: 66 66 2e 0f 1f 84 00 00 00 00 00     	nop	word ptr cs:[rax + rax]
+  202660: c4 e2 cb f6 f1               	mulx	rsi, rsi, rcx
+  202665: 41 89 d0                     	mov	r8d, edx
+  202668: 48 c1 ee 03                  	shr	rsi, 0x3
+  20266c: 8d 3c 36                     	lea	edi, [rsi + rsi]
+  20266f: 8d 3c bf                     	lea	edi, [rdi + 4*rdi]
+  202672: 41 29 f8                     	sub	r8d, edi
+  202675: 41 80 c8 30                  	or	r8b, 0x30
+  202679: 44 88 44 05 df               	mov	byte ptr [rbp + rax - 0x21], r8b
+  20267e: 48 ff c8                     	dec	rax
+  202681: 48 83 fa 09                  	cmp	rdx, 0x9
+  202685: 48 89 f2                     	mov	rdx, rsi
+  202688: 77 d6                        	ja	0x202660 <report+0x40>
+  20268a: 48 8d 7c 05 e0               	lea	rdi, [rbp + rax - 0x20]
+  20268f: b8 02 00 00 00               	mov	eax, 0x2
+  202694: 0f 05                        	syscall
+  202696: b8 01 00 00 00               	mov	eax, 0x1
+  20269b: bf 0a 00 00 00               	mov	edi, 0xa
+  2026a0: 0f 05                        	syscall
+  2026a2: 5d                           	pop	rbp
+  2026a3: c3                           	ret
+  2026a4: 66 66 66 2e 0f 1f 84 00 00 00 00 00  	nop	word ptr cs:[rax + rax]
+
+00000000002026b0 <pvg_submit>:
+  2026b0: 55                           	push	rbp
+  2026b1: 8b 77 08                     	mov	esi, dword ptr [rdi + 0x8]
+  2026b4: 48 89 e5                     	mov	rbp, rsp
+  2026b7: 3b 77 0c                     	cmp	esi, dword ptr [rdi + 0xc]
+  2026ba: 76 09                        	jbe	0x2026c5 <pvg_submit+0x15>
+  2026bc: 48 c7 c0 ea ff ff ff         	mov	rax, -0x16
+  2026c3: 5d                           	pop	rbp
+  2026c4: c3                           	ret
+  2026c5: 48 8b 0f                     	mov	rcx, qword ptr [rdi]
+  2026c8: 49 89 f8                     	mov	r8, rdi
+  2026cb: 48 c1 e6 02                  	shl	rsi, 0x2
+  2026cf: b8 10 00 00 00               	mov	eax, 0x10
+  2026d4: 31 d2                        	xor	edx, edx
+  2026d6: 48 89 cf                     	mov	rdi, rcx
+  2026d9: 0f 05                        	syscall
+  2026db: 41 c7 40 08 00 00 00 00      	mov	dword ptr [r8 + 0x8], 0x0
+  2026e3: 5d                           	pop	rbp
+  2026e4: c3                           	ret
+  2026e5: 66 66 2e 0f 1f 84 00 00 00 00 00     	nop	word ptr cs:[rax + rax]
+
+00000000002026f0 <render>:
+  2026f0: 55                           	push	rbp
+  2026f1: 48 89 e5                     	mov	rbp, rsp
+  2026f4: 41 56                        	push	r14
+  2026f6: 53                           	push	rbx
+  2026f7: 48 83 ec 20                  	sub	rsp, 0x20
+  2026fb: 48 89 f3                     	mov	rbx, rsi
+  2026fe: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202701: 8b 77 0c                     	mov	esi, dword ptr [rdi + 0xc]
+  202704: 49 89 fe                     	mov	r14, rdi
+  202707: 39 f0                        	cmp	eax, esi
+  202709: 73 12                        	jae	0x20271d <render+0x2d>
+  20270b: 49 8b 36                     	mov	rsi, qword ptr [r14]
+  20270e: c7 04 86 06 00 00 02         	mov	dword ptr [rsi + 4*rax], 0x2000006
+  202715: 41 8b 46 08                  	mov	eax, dword ptr [r14 + 0x8]
+  202719: 41 8b 76 0c                  	mov	esi, dword ptr [r14 + 0xc]
+  20271d: ff c0                        	inc	eax
+  20271f: 41 89 46 08                  	mov	dword ptr [r14 + 0x8], eax
+  202723: 39 f0                        	cmp	eax, esi
+  202725: 73 14                        	jae	0x20273b <render+0x4b>
+  202727: 49 8b 36                     	mov	rsi, qword ptr [r14]
+  20272a: 89 c0                        	mov	eax, eax
+  20272c: c7 04 86 00 00 00 00         	mov	dword ptr [rsi + 4*rax], 0x0
+  202733: 41 8b 46 08                  	mov	eax, dword ptr [r14 + 0x8]
+  202737: 41 8b 76 0c                  	mov	esi, dword ptr [r14 + 0xc]
+  20273b: ff c0                        	inc	eax
+  20273d: 41 89 46 08                  	mov	dword ptr [r14 + 0x8], eax
+  202741: 39 f0                        	cmp	eax, esi
+  202743: 73 14                        	jae	0x202759 <render+0x69>
+  202745: 49 8b 36                     	mov	rsi, qword ptr [r14]
+  202748: 89 c0                        	mov	eax, eax
+  20274a: c7 04 86 00 00 00 00         	mov	dword ptr [rsi + 4*rax], 0x0
+  202751: 41 8b 46 08                  	mov	eax, dword ptr [r14 + 0x8]
+  202755: 41 8b 76 0c                  	mov	esi, dword ptr [r14 + 0xc]
+  202759: ff c0                        	inc	eax
+  20275b: 41 89 46 08                  	mov	dword ptr [r14 + 0x8], eax
+  20275f: 39 f0                        	cmp	eax, esi
+  202761: 73 14                        	jae	0x202777 <render+0x87>
+  202763: 49 8b 36                     	mov	rsi, qword ptr [r14]
+  202766: 89 c0                        	mov	eax, eax
+  202768: c7 04 86 00 00 00 00         	mov	dword ptr [rsi + 4*rax], 0x0
+  20276f: 41 8b 46 08                  	mov	eax, dword ptr [r14 + 0x8]
+  202773: 41 8b 76 0c                  	mov	esi, dword ptr [r14 + 0xc]
+  202777: ff c0                        	inc	eax
+  202779: 41 89 46 08                  	mov	dword ptr [r14 + 0x8], eax
+  20277d: 39 f0                        	cmp	eax, esi
+  20277f: 73 14                        	jae	0x202795 <render+0xa5>
+  202781: 49 8b 36                     	mov	rsi, qword ptr [r14]
+  202784: 89 c0                        	mov	eax, eax
+  202786: c7 04 86 40 00 00 00         	mov	dword ptr [rsi + 4*rax], 0x40
+  20278d: 41 8b 46 08                  	mov	eax, dword ptr [r14 + 0x8]
+  202791: 41 8b 76 0c                  	mov	esi, dword ptr [r14 + 0xc]
+  202795: ff c0                        	inc	eax
+  202797: 41 89 46 08                  	mov	dword ptr [r14 + 0x8], eax
+  20279b: 39 f0                        	cmp	eax, esi
+  20279d: 73 14                        	jae	0x2027b3 <render+0xc3>
+  20279f: 49 8b 36                     	mov	rsi, qword ptr [r14]
+  2027a2: 89 c0                        	mov	eax, eax
+  2027a4: c7 04 86 30 00 00 00         	mov	dword ptr [rsi + 4*rax], 0x30
+  2027ab: 41 8b 46 08                  	mov	eax, dword ptr [r14 + 0x8]
+  2027af: 41 8b 76 0c                  	mov	esi, dword ptr [r14 + 0xc]
+  2027b3: ff c0                        	inc	eax
+  2027b5: 41 89 46 08                  	mov	dword ptr [r14 + 0x8], eax
+  2027b9: 39 f0                        	cmp	eax, esi
+  2027bb: 73 10                        	jae	0x2027cd <render+0xdd>
+  2027bd: 49 8b 36                     	mov	rsi, qword ptr [r14]
+  2027c0: 89 c0                        	mov	eax, eax
+  2027c2: c7 04 86 10 20 30 ff         	mov	dword ptr [rsi + 4*rax], 0xff302010
+  2027c9: 41 8b 46 08                  	mov	eax, dword ptr [r14 + 0x8]
+  2027cd: ff c0                        	inc	eax
+  2027cf: 89 d6                        	mov	esi, edx
+  2027d1: 89 ca                        	mov	edx, ecx
+  2027d3: 4c 89 c1                     	mov	rcx, r8
+  2027d6: 4c 89 f7                     	mov	rdi, r14
+  2027d9: 4d 89 c8                     	mov	r8, r9
+  2027dc: 41 89 46 08                  	mov	dword ptr [r14 + 0x8], eax
+  2027e0: e8 3b 02 00 00               	call	0x202a20 <draw>
+  2027e5: 41 8b 46 08                  	mov	eax, dword ptr [r14 + 0x8]
+  2027e9: 41 8b 4e 0c                  	mov	ecx, dword ptr [r14 + 0xc]
+  2027ed: 39 c8                        	cmp	eax, ecx
+  2027ef: 73 12                        	jae	0x202803 <render+0x113>
+  2027f1: 49 8b 0e                     	mov	rcx, qword ptr [r14]
+  2027f4: c7 04 81 08 00 00 05         	mov	dword ptr [rcx + 4*rax], 0x5000008
+  2027fb: 41 8b 46 08                  	mov	eax, dword ptr [r14 + 0x8]
+  2027ff: 41 8b 4e 0c                  	mov	ecx, dword ptr [r14 + 0xc]
+  202803: ff c0                        	inc	eax
+  202805: 41 89 46 08                  	mov	dword ptr [r14 + 0x8], eax
+  202809: 39 c8                        	cmp	eax, ecx
+  20280b: 73 14                        	jae	0x202821 <render+0x131>
+  20280d: 49 8b 0e                     	mov	rcx, qword ptr [r14]
+  202810: 89 c0                        	mov	eax, eax
+  202812: c7 04 81 00 00 00 00         	mov	dword ptr [rcx + 4*rax], 0x0
+  202819: 41 8b 46 08                  	mov	eax, dword ptr [r14 + 0x8]
+  20281d: 41 8b 4e 0c                  	mov	ecx, dword ptr [r14 + 0xc]
+  202821: ff c0                        	inc	eax
+  202823: 41 89 46 08                  	mov	dword ptr [r14 + 0x8], eax
+  202827: 39 c8                        	cmp	eax, ecx
+  202829: 73 14                        	jae	0x20283f <render+0x14f>
+  20282b: 49 8b 0e                     	mov	rcx, qword ptr [r14]
+  20282e: 89 c0                        	mov	eax, eax
+  202830: c7 04 81 00 00 00 00         	mov	dword ptr [rcx + 4*rax], 0x0
+  202837: 41 8b 46 08                  	mov	eax, dword ptr [r14 + 0x8]
+  20283b: 41 8b 4e 0c                  	mov	ecx, dword ptr [r14 + 0xc]
+  20283f: ff c0                        	inc	eax
+  202841: 41 89 46 08                  	mov	dword ptr [r14 + 0x8], eax
+  202845: 39 c8                        	cmp	eax, ecx
+  202847: 73 14                        	jae	0x20285d <render+0x16d>
+  202849: 49 8b 0e                     	mov	rcx, qword ptr [r14]
+  20284c: 89 c0                        	mov	eax, eax
+  20284e: c7 04 81 00 00 00 00         	mov	dword ptr [rcx + 4*rax], 0x0
+  202855: 41 8b 46 08                  	mov	eax, dword ptr [r14 + 0x8]
+  202859: 41 8b 4e 0c                  	mov	ecx, dword ptr [r14 + 0xc]
+  20285d: ff c0                        	inc	eax
+  20285f: 41 89 46 08                  	mov	dword ptr [r14 + 0x8], eax
+  202863: 39 c8                        	cmp	eax, ecx
+  202865: 73 14                        	jae	0x20287b <render+0x18b>
+  202867: 49 8b 0e                     	mov	rcx, qword ptr [r14]
+  20286a: 89 c0                        	mov	eax, eax
+  20286c: c7 04 81 40 00 00 00         	mov	dword ptr [rcx + 4*rax], 0x40
+  202873: 41 8b 46 08                  	mov	eax, dword ptr [r14 + 0x8]
+  202877: 41 8b 4e 0c                  	mov	ecx, dword ptr [r14 + 0xc]
+  20287b: ff c0                        	inc	eax
+  20287d: 41 89 46 08                  	mov	dword ptr [r14 + 0x8], eax
+  202881: 39 c8                        	cmp	eax, ecx
+  202883: 73 14                        	jae	0x202899 <render+0x1a9>
+  202885: 49 8b 0e                     	mov	rcx, qword ptr [r14]
+  202888: 89 c0                        	mov	eax, eax
+  20288a: c7 04 81 30 00 00 00         	mov	dword ptr [rcx + 4*rax], 0x30
+  202891: 41 8b 46 08                  	mov	eax, dword ptr [r14 + 0x8]
+  202895: 41 8b 4e 0c                  	mov	ecx, dword ptr [r14 + 0xc]
+  202899: ff c0                        	inc	eax
+  20289b: 41 89 46 08                  	mov	dword ptr [r14 + 0x8], eax
+  20289f: 39 c8                        	cmp	eax, ecx
+  2028a1: 73 15                        	jae	0x2028b8 <render+0x1c8>
+  2028a3: 49 8b 0e                     	mov	rcx, qword ptr [r14]
+  2028a6: 89 c0                        	mov	eax, eax
+  2028a8: ba 60 4f 21 00               	mov	edx, 0x214f60
+  2028ad: 89 14 81                     	mov	dword ptr [rcx + 4*rax], edx
+  2028b0: 41 8b 46 08                  	mov	eax, dword ptr [r14 + 0x8]
+  2028b4: 41 8b 4e 0c                  	mov	ecx, dword ptr [r14 + 0xc]
+  2028b8: ff c0                        	inc	eax
+  2028ba: 41 89 46 08                  	mov	dword ptr [r14 + 0x8], eax
+  2028be: 39 c8                        	cmp	eax, ecx
+  2028c0: 73 19                        	jae	0x2028db <render+0x1eb>
+  2028c2: 49 8b 16                     	mov	rdx, qword ptr [r14]
+  2028c5: b9 60 4f 21 00               	mov	ecx, 0x214f60
+  2028ca: 89 c0                        	mov	eax, eax
+  2028cc: 48 c1 e9 20                  	shr	rcx, 0x20
+  2028d0: 89 0c 82                     	mov	dword ptr [rdx + 4*rax], ecx
+  2028d3: 41 8b 46 08                  	mov	eax, dword ptr [r14 + 0x8]
+  2028d7: 41 8b 4e 0c                  	mov	ecx, dword ptr [r14 + 0xc]
+  2028db: ff c0                        	inc	eax
+  2028dd: 41 89 46 08                  	mov	dword ptr [r14 + 0x8], eax
+  2028e1: 39 c8                        	cmp	eax, ecx
+  2028e3: 73 14                        	jae	0x2028f9 <render+0x209>
+  2028e5: 49 8b 0e                     	mov	rcx, qword ptr [r14]
+  2028e8: 89 c0                        	mov	eax, eax
+  2028ea: c7 04 81 00 01 00 00         	mov	dword ptr [rcx + 4*rax], 0x100
+  2028f1: 41 8b 46 08                  	mov	eax, dword ptr [r14 + 0x8]
+  2028f5: 41 8b 4e 0c                  	mov	ecx, dword ptr [r14 + 0xc]
+  2028f9: ff c0                        	inc	eax
+  2028fb: 41 89 46 08                  	mov	dword ptr [r14 + 0x8], eax
+  2028ff: 39 c8                        	cmp	eax, ecx
+  202901: 76 22                        	jbe	0x202925 <render+0x235>
+  202903: b8 02 00 00 00               	mov	eax, 0x2
+  202908: 48 89 df                     	mov	rdi, rbx
+  20290b: 0f 05                        	syscall
+  20290d: 48 c7 c2 ea ff ff ff         	mov	rdx, -0x16
+  202914: b8 01 00 00 00               	mov	eax, 0x1
+  202919: bf 2d 00 00 00               	mov	edi, 0x2d
+  20291e: 0f 05                        	syscall
+  202920: 48 f7 da                     	neg	rdx
+  202923: eb 31                        	jmp	0x202956 <render+0x266>
+  202925: 89 c6                        	mov	esi, eax
+  202927: 49 8b 3e                     	mov	rdi, qword ptr [r14]
+  20292a: b8 10 00 00 00               	mov	eax, 0x10
+  20292f: 31 d2                        	xor	edx, edx
+  202931: 48 c1 e6 02                  	shl	rsi, 0x2
+  202935: 0f 05                        	syscall
+  202937: 41 c7 46 08 00 00 00 00      	mov	dword ptr [r14 + 0x8], 0x0
+  20293f: 48 85 c0                     	test	rax, rax
+  202942: 74 79                        	je	0x2029bd <render+0x2cd>
+  202944: 48 89 c2                     	mov	rdx, rax
+  202947: b8 02 00 00 00               	mov	eax, 0x2
+  20294c: 48 89 df                     	mov	rdi, rbx
+  20294f: 0f 05                        	syscall
+  202951: 48 85 d2                     	test	rdx, rdx
+  202954: 78 be                        	js	0x202914 <render+0x224>
+  202956: b8 14 00 00 00               	mov	eax, 0x14
+  20295b: 48 b9 cd cc cc cc cc cc cc cc	movabs	rcx, -0x3333333333333333
+  202965: c6 45 e4 00                  	mov	byte ptr [rbp - 0x1c], 0x0
+  202969: 0f 1f 80 00 00 00 00         	nop	dword ptr [rax]
+  202970: c4 e2 cb f6 f1               	mulx	rsi, rsi, rcx
+  202975: 41 89 d0                     	mov	r8d, edx
+  202978: 48 c1 ee 03                  	shr	rsi, 0x3
+  20297c: 8d 3c 36                     	lea	edi, [rsi + rsi]
+  20297f: 8d 3c bf                     	lea	edi, [rdi + 4*rdi]
+  202982: 41 29 f8                     	sub	r8d, edi
+  202985: 41 80 c8 30                  	or	r8b, 0x30
+  202989: 44 88 44 05 cf               	mov	byte ptr [rbp + rax - 0x31], r8b
+  20298e: 48 ff c8                     	dec	rax
+  202991: 48 83 fa 09                  	cmp	rdx, 0x9
+  202995: 48 89 f2                     	mov	rdx, rsi
+  202998: 77 d6                        	ja	0x202970 <render+0x280>
+  20299a: 48 8d 7c 05 d0               	lea	rdi, [rbp + rax - 0x30]
+  20299f: b8 02 00 00 00               	mov	eax, 0x2
+  2029a4: 0f 05                        	syscall
+  2029a6: b8 01 00 00 00               	mov	eax, 0x1
+  2029ab: bf 0a 00 00 00               	mov	edi, 0xa
+  2029b0: 0f 05                        	syscall
+  2029b2: 31 c0                        	xor	eax, eax
+  2029b4: 48 83 c4 20                  	add	rsp, 0x20
+  2029b8: 5b                           	pop	rbx
+  2029b9: 41 5e                        	pop	r14
+  2029bb: 5d                           	pop	rbp
+  2029bc: c3                           	ret
+  2029bd: bf 60 4f 21 00               	mov	edi, 0x214f60
+  2029c2: be 00 30 00 00               	mov	esi, 0x3000
+  2029c7: 48 83 c4 20                  	add	rsp, 0x20
+  2029cb: 5b                           	pop	rbx
+  2029cc: 41 5e                        	pop	r14
+  2029ce: 5d                           	pop	rbp
+  2029cf: eb 0f                        	jmp	0x2029e0 <fnv_step>
+  2029d1: 66 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00 	nop	word ptr cs:[rax + rax]
+
+00000000002029e0 <fnv_step>:
+  2029e0: 55                           	push	rbp
+  2029e1: 49 b8 25 23 22 84 e4 9c f2 cb	movabs	r8, -0x340d631b7bdddcdb
+  2029eb: 48 89 e5                     	mov	rbp, rsp
+  2029ee: 48 85 f6                     	test	rsi, rsi
+  2029f1: 74 25                        	je	0x202a18 <fnv_step+0x38>
+  2029f3: 31 c9                        	xor	ecx, ecx
+  2029f5: 48 ba b3 01 00 00 00 01 00 00	movabs	rdx, 0x100000001b3
+  2029ff: 90                           	nop
+  202a00: 0f b6 04 0f                  	movzx	eax, byte ptr [rdi + rcx]
+  202a04: 48 ff c1                     	inc	rcx
+  202a07: 4c 31 c0                     	xor	rax, r8
+  202a0a: 48 0f af c2                  	imul	rax, rdx
+  202a0e: 49 89 c0                     	mov	r8, rax
+  202a11: 48 39 ce                     	cmp	rsi, rcx
+  202a14: 75 ea                        	jne	0x202a00 <fnv_step+0x20>
+  202a16: 5d                           	pop	rbp
+  202a17: c3                           	ret
+  202a18: 4c 89 c0                     	mov	rax, r8
+  202a1b: 5d                           	pop	rbp
+  202a1c: c3                           	ret
+  202a1d: 0f 1f 00                     	nop	dword ptr [rax]
+
+0000000000202a20 <draw>:
+  202a20: 55                           	push	rbp
+  202a21: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202a24: 44 8b 4f 0c                  	mov	r9d, dword ptr [rdi + 0xc]
+  202a28: 48 89 e5                     	mov	rbp, rsp
+  202a2b: 44 39 c8                     	cmp	eax, r9d
+  202a2e: 73 12                        	jae	0x202a42 <draw+0x22>
+  202a30: 4c 8b 0f                     	mov	r9, qword ptr [rdi]
+  202a33: 41 c7 04 81 14 00 00 0f      	mov	dword ptr [r9 + 4*rax], 0xf000014
+  202a3b: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202a3e: 44 8b 4f 0c                  	mov	r9d, dword ptr [rdi + 0xc]
+  202a42: ff c0                        	inc	eax
+  202a44: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  202a47: 44 39 c8                     	cmp	eax, r9d
+  202a4a: 73 14                        	jae	0x202a60 <draw+0x40>
+  202a4c: 4c 8b 0f                     	mov	r9, qword ptr [rdi]
+  202a4f: 89 c0                        	mov	eax, eax
+  202a51: 41 c7 04 81 00 00 00 00      	mov	dword ptr [r9 + 4*rax], 0x0
+  202a59: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202a5c: 44 8b 4f 0c                  	mov	r9d, dword ptr [rdi + 0xc]
+  202a60: ff c0                        	inc	eax
+  202a62: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  202a65: 44 39 c8                     	cmp	eax, r9d
+  202a68: 73 14                        	jae	0x202a7e <draw+0x5e>
+  202a6a: 4c 8b 0f                     	mov	r9, qword ptr [rdi]
+  202a6d: 89 c0                        	mov	eax, eax
+  202a6f: 41 c7 04 81 00 00 00 00      	mov	dword ptr [r9 + 4*rax], 0x0
+  202a77: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202a7a: 44 8b 4f 0c                  	mov	r9d, dword ptr [rdi + 0xc]
+  202a7e: ff c0                        	inc	eax
+  202a80: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  202a83: 44 39 c8                     	cmp	eax, r9d
+  202a86: 73 10                        	jae	0x202a98 <draw+0x78>
+  202a88: 4c 8b 0f                     	mov	r9, qword ptr [rdi]
+  202a8b: 89 c0                        	mov	eax, eax
+  202a8d: 41 89 34 81                  	mov	dword ptr [r9 + 4*rax], esi
+  202a91: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202a94: 44 8b 4f 0c                  	mov	r9d, dword ptr [rdi + 0xc]
+  202a98: ff c0                        	inc	eax
+  202a9a: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  202a9d: 44 39 c8                     	cmp	eax, r9d
+  202aa0: 73 0f                        	jae	0x202ab1 <draw+0x91>
+  202aa2: 48 8b 37                     	mov	rsi, qword ptr [rdi]
+  202aa5: 89 c0                        	mov	eax, eax
+  202aa7: 89 14 86                     	mov	dword ptr [rsi + 4*rax], edx
+  202aaa: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202aad: 44 8b 4f 0c                  	mov	r9d, dword ptr [rdi + 0xc]
+  202ab1: ff c0                        	inc	eax
+  202ab3: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  202ab6: 44 39 c8                     	cmp	eax, r9d
+  202ab9: 73 13                        	jae	0x202ace <draw+0xae>
+  202abb: 48 8b 17                     	mov	rdx, qword ptr [rdi]
+  202abe: 89 c0                        	mov	eax, eax
+  202ac0: c7 04 82 01 00 00 00         	mov	dword ptr [rdx + 4*rax], 0x1
+  202ac7: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202aca: 44 8b 4f 0c                  	mov	r9d, dword ptr [rdi + 0xc]
+  202ace: ff c0                        	inc	eax
+  202ad0: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  202ad3: 44 39 c8                     	cmp	eax, r9d
+  202ad6: 73 13                        	jae	0x202aeb <draw+0xcb>
+  202ad8: 48 8b 17                     	mov	rdx, qword ptr [rdi]
+  202adb: 89 c0                        	mov	eax, eax
+  202add: c7 04 82 02 00 00 00         	mov	dword ptr [rdx + 4*rax], 0x2
+  202ae4: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202ae7: 44 8b 4f 0c                  	mov	r9d, dword ptr [rdi + 0xc]
+  202aeb: ff c0                        	inc	eax
+  202aed: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  202af0: 44 39 c8                     	cmp	eax, r9d
+  202af3: 73 13                        	jae	0x202b08 <draw+0xe8>
+  202af5: 48 8b 17                     	mov	rdx, qword ptr [rdi]
+  202af8: 89 c0                        	mov	eax, eax
+  202afa: c7 04 82 ff ff ff ff         	mov	dword ptr [rdx + 4*rax], 0xffffffff
+  202b01: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202b04: 44 8b 4f 0c                  	mov	r9d, dword ptr [rdi + 0xc]
+  202b08: ff c0                        	inc	eax
+  202b0a: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  202b0d: 44 39 c8                     	cmp	eax, r9d
+  202b10: 73 13                        	jae	0x202b25 <draw+0x105>
+  202b12: 48 8b 17                     	mov	rdx, qword ptr [rdi]
+  202b15: 89 c0                        	mov	eax, eax
+  202b17: c7 04 82 ff ff ff ff         	mov	dword ptr [rdx + 4*rax], 0xffffffff
+  202b1e: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202b21: 44 8b 4f 0c                  	mov	r9d, dword ptr [rdi + 0xc]
+  202b25: ff c0                        	inc	eax
+  202b27: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  202b2a: 44 39 c8                     	cmp	eax, r9d
+  202b2d: 73 11                        	jae	0x202b40 <draw+0x120>
+  202b2f: 8b 11                        	mov	edx, dword ptr [rcx]
+  202b31: 48 8b 37                     	mov	rsi, qword ptr [rdi]
+  202b34: 89 c0                        	mov	eax, eax
+  202b36: 89 14 86                     	mov	dword ptr [rsi + 4*rax], edx
+  202b39: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202b3c: 44 8b 4f 0c                  	mov	r9d, dword ptr [rdi + 0xc]
+  202b40: ff c0                        	inc	eax
+  202b42: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  202b45: 44 39 c8                     	cmp	eax, r9d
+  202b48: 73 12                        	jae	0x202b5c <draw+0x13c>
+  202b4a: 8b 51 04                     	mov	edx, dword ptr [rcx + 0x4]
+  202b4d: 48 8b 37                     	mov	rsi, qword ptr [rdi]
+  202b50: 89 c0                        	mov	eax, eax
+  202b52: 89 14 86                     	mov	dword ptr [rsi + 4*rax], edx
+  202b55: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202b58: 44 8b 4f 0c                  	mov	r9d, dword ptr [rdi + 0xc]
+  202b5c: ff c0                        	inc	eax
+  202b5e: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  202b61: 44 39 c8                     	cmp	eax, r9d
+  202b64: 73 12                        	jae	0x202b78 <draw+0x158>
+  202b66: 8b 51 08                     	mov	edx, dword ptr [rcx + 0x8]
+  202b69: 48 8b 37                     	mov	rsi, qword ptr [rdi]
+  202b6c: 89 c0                        	mov	eax, eax
+  202b6e: 89 14 86                     	mov	dword ptr [rsi + 4*rax], edx
+  202b71: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202b74: 44 8b 4f 0c                  	mov	r9d, dword ptr [rdi + 0xc]
+  202b78: ff c0                        	inc	eax
+  202b7a: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  202b7d: 44 39 c8                     	cmp	eax, r9d
+  202b80: 73 12                        	jae	0x202b94 <draw+0x174>
+  202b82: 8b 49 0c                     	mov	ecx, dword ptr [rcx + 0xc]
+  202b85: 48 8b 17                     	mov	rdx, qword ptr [rdi]
+  202b88: 89 c0                        	mov	eax, eax
+  202b8a: 89 0c 82                     	mov	dword ptr [rdx + 4*rax], ecx
+  202b8d: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202b90: 44 8b 4f 0c                  	mov	r9d, dword ptr [rdi + 0xc]
+  202b94: ff c0                        	inc	eax
+  202b96: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  202b99: 44 39 c8                     	cmp	eax, r9d
+  202b9c: 73 12                        	jae	0x202bb0 <draw+0x190>
+  202b9e: 41 8b 08                     	mov	ecx, dword ptr [r8]
+  202ba1: 48 8b 17                     	mov	rdx, qword ptr [rdi]
+  202ba4: 89 c0                        	mov	eax, eax
+  202ba6: 89 0c 82                     	mov	dword ptr [rdx + 4*rax], ecx
+  202ba9: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202bac: 44 8b 4f 0c                  	mov	r9d, dword ptr [rdi + 0xc]
+  202bb0: ff c0                        	inc	eax
+  202bb2: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  202bb5: 44 39 c8                     	cmp	eax, r9d
+  202bb8: 73 13                        	jae	0x202bcd <draw+0x1ad>
+  202bba: 41 8b 48 04                  	mov	ecx, dword ptr [r8 + 0x4]
+  202bbe: 48 8b 17                     	mov	rdx, qword ptr [rdi]
+  202bc1: 89 c0                        	mov	eax, eax
+  202bc3: 89 0c 82                     	mov	dword ptr [rdx + 4*rax], ecx
+  202bc6: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202bc9: 44 8b 4f 0c                  	mov	r9d, dword ptr [rdi + 0xc]
+  202bcd: ff c0                        	inc	eax
+  202bcf: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  202bd2: 44 39 c8                     	cmp	eax, r9d
+  202bd5: 73 13                        	jae	0x202bea <draw+0x1ca>
+  202bd7: 41 8b 48 08                  	mov	ecx, dword ptr [r8 + 0x8]
+  202bdb: 48 8b 17                     	mov	rdx, qword ptr [rdi]
+  202bde: 89 c0                        	mov	eax, eax
+  202be0: 89 0c 82                     	mov	dword ptr [rdx + 4*rax], ecx
+  202be3: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202be6: 44 8b 4f 0c                  	mov	r9d, dword ptr [rdi + 0xc]
+  202bea: ff c0                        	inc	eax
+  202bec: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  202bef: 44 39 c8                     	cmp	eax, r9d
+  202bf2: 73 13                        	jae	0x202c07 <draw+0x1e7>
+  202bf4: 41 8b 48 0c                  	mov	ecx, dword ptr [r8 + 0xc]
+  202bf8: 48 8b 17                     	mov	rdx, qword ptr [rdi]
+  202bfb: 89 c0                        	mov	eax, eax
+  202bfd: 89 0c 82                     	mov	dword ptr [rdx + 4*rax], ecx
+  202c00: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202c03: 44 8b 4f 0c                  	mov	r9d, dword ptr [rdi + 0xc]
+  202c07: ff c0                        	inc	eax
+  202c09: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  202c0c: 44 39 c8                     	cmp	eax, r9d
+  202c0f: 73 13                        	jae	0x202c24 <draw+0x204>
+  202c11: 41 8b 48 10                  	mov	ecx, dword ptr [r8 + 0x10]
+  202c15: 48 8b 17                     	mov	rdx, qword ptr [rdi]
+  202c18: 89 c0                        	mov	eax, eax
+  202c1a: 89 0c 82                     	mov	dword ptr [rdx + 4*rax], ecx
+  202c1d: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202c20: 44 8b 4f 0c                  	mov	r9d, dword ptr [rdi + 0xc]
+  202c24: ff c0                        	inc	eax
+  202c26: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  202c29: 44 39 c8                     	cmp	eax, r9d
+  202c2c: 73 13                        	jae	0x202c41 <draw+0x221>
+  202c2e: 41 8b 48 14                  	mov	ecx, dword ptr [r8 + 0x14]
+  202c32: 48 8b 17                     	mov	rdx, qword ptr [rdi]
+  202c35: 89 c0                        	mov	eax, eax
+  202c37: 89 0c 82                     	mov	dword ptr [rdx + 4*rax], ecx
+  202c3a: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202c3d: 44 8b 4f 0c                  	mov	r9d, dword ptr [rdi + 0xc]
+  202c41: ff c0                        	inc	eax
+  202c43: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  202c46: 44 39 c8                     	cmp	eax, r9d
+  202c49: 73 13                        	jae	0x202c5e <draw+0x23e>
+  202c4b: 41 8b 48 18                  	mov	ecx, dword ptr [r8 + 0x18]
+  202c4f: 48 8b 17                     	mov	rdx, qword ptr [rdi]
+  202c52: 89 c0                        	mov	eax, eax
+  202c54: 89 0c 82                     	mov	dword ptr [rdx + 4*rax], ecx
+  202c57: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202c5a: 44 8b 4f 0c                  	mov	r9d, dword ptr [rdi + 0xc]
+  202c5e: ff c0                        	inc	eax
+  202c60: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  202c63: 44 39 c8                     	cmp	eax, r9d
+  202c66: 73 0f                        	jae	0x202c77 <draw+0x257>
+  202c68: 41 8b 48 1c                  	mov	ecx, dword ptr [r8 + 0x1c]
+  202c6c: 48 8b 17                     	mov	rdx, qword ptr [rdi]
+  202c6f: 89 c0                        	mov	eax, eax
+  202c71: 89 0c 82                     	mov	dword ptr [rdx + 4*rax], ecx
+  202c74: 8b 47 08                     	mov	eax, dword ptr [rdi + 0x8]
+  202c77: ff c0                        	inc	eax
+  202c79: 89 47 08                     	mov	dword ptr [rdi + 0x8], eax
+  202c7c: 5d                           	pop	rbp
+  202c7d: c3                           	ret
+  202c7e: cc                           	int3
+  202c7f: cc                           	int3
+
+0000000000202c80 <memset>:
+  202c80: 48 89 f8                     	mov	rax, rdi
+  202c83: 48 85 d2                     	test	rdx, rdx
+  202c86: 0f 84 97 00 00 00            	je	0x202d23 <memset+0xa3>
+  202c8c: 48 83 fa 10                  	cmp	rdx, 0x10
+  202c90: 73 0b                        	jae	0x202c9d <memset+0x1d>
+  202c92: 48 89 c7                     	mov	rdi, rax
+  202c95: 49 89 d0                     	mov	r8, rdx
+  202c98: e9 8a 00 00 00               	jmp	0x202d27 <memset+0xa7>
+  202c9d: 48 81 fa 80 00 00 00         	cmp	rdx, 0x80
+  202ca4: 73 04                        	jae	0x202caa <memset+0x2a>
+  202ca6: 31 c9                        	xor	ecx, ecx
+  202ca8: eb 40                        	jmp	0x202cea <memset+0x6a>
+  202caa: c5 f9 6e c6                  	vmovd	xmm0, esi
+  202cae: 48 89 d1                     	mov	rcx, rdx
+  202cb1: 31 ff                        	xor	edi, edi
+  202cb3: 48 83 e1 80                  	and	rcx, -0x80
+  202cb7: c4 e2 7d 78 c0               	vpbroadcastb	ymm0, xmm0
+  202cbc: 0f 1f 40 00                  	nop	dword ptr [rax]
+  202cc0: c5 fe 7f 04 38               	vmovdqu	ymmword ptr [rax + rdi], ymm0
+  202cc5: c5 fe 7f 44 38 20            	vmovdqu	ymmword ptr [rax + rdi + 0x20], ymm0
+  202ccb: c5 fe 7f 44 38 40            	vmovdqu	ymmword ptr [rax + rdi + 0x40], ymm0
+  202cd1: c5 fe 7f 44 38 60            	vmovdqu	ymmword ptr [rax + rdi + 0x60], ymm0
+  202cd7: 48 83 ef 80                  	sub	rdi, -0x80
+  202cdb: 48 39 f9                     	cmp	rcx, rdi
+  202cde: 75 e0                        	jne	0x202cc0 <memset+0x40>
+  202ce0: 48 39 d1                     	cmp	rcx, rdx
+  202ce3: 74 3e                        	je	0x202d23 <memset+0xa3>
+  202ce5: f6 c2 70                     	test	dl, 0x70
+  202ce8: 74 57                        	je	0x202d41 <memset+0xc1>
+  202cea: c5 f9 6e c6                  	vmovd	xmm0, esi
+  202cee: 49 89 d1                     	mov	r9, rdx
+  202cf1: 41 89 d0                     	mov	r8d, edx
+  202cf4: 49 83 e1 f0                  	and	r9, -0x10
+  202cf8: 41 83 e0 0f                  	and	r8d, 0xf
+  202cfc: 4a 8d 3c 08                  	lea	rdi, [rax + r9]
+  202d00: c4 e2 79 78 c0               	vpbroadcastb	xmm0, xmm0
+  202d05: 66 66 2e 0f 1f 84 00 00 00 00 00     	nop	word ptr cs:[rax + rax]
+  202d10: c5 fa 7f 04 08               	vmovdqu	xmmword ptr [rax + rcx], xmm0
+  202d15: 48 83 c1 10                  	add	rcx, 0x10
+  202d19: 49 39 c9                     	cmp	r9, rcx
+  202d1c: 75 f2                        	jne	0x202d10 <memset+0x90>
+  202d1e: 49 39 d1                     	cmp	r9, rdx
+  202d21: 75 04                        	jne	0x202d27 <memset+0xa7>
+  202d23: c5 f8 77                     	vzeroupper
+  202d26: c3                           	ret
+  202d27: 55                           	push	rbp
+  202d28: 31 c9                        	xor	ecx, ecx
+  202d2a: 48 89 e5                     	mov	rbp, rsp
+  202d2d: 0f 1f 00                     	nop	dword ptr [rax]
+  202d30: 40 88 34 0f                  	mov	byte ptr [rdi + rcx], sil
+  202d34: 48 ff c1                     	inc	rcx
+  202d37: 49 39 c8                     	cmp	r8, rcx
+  202d3a: 75 f4                        	jne	0x202d30 <memset+0xb0>
+  202d3c: 5d                           	pop	rbp
+  202d3d: c5 f8 77                     	vzeroupper
+  202d40: c3                           	ret
+  202d41: 48 01 c1                     	add	rcx, rax
+  202d44: 83 e2 7f                     	and	edx, 0x7f
+  202d47: 48 89 cf                     	mov	rdi, rcx
+  202d4a: e9 46 ff ff ff               	jmp	0x202c95 <memset+0x15>
+  202d4f: 90                           	nop
+
+0000000000202d50 <memcpy>:
+  202d50: 48 89 f8                     	mov	rax, rdi
+  202d53: 48 85 d2                     	test	rdx, rdx
+  202d56: 0f 84 bc 00 00 00            	je	0x202e18 <memcpy+0xc8>
+  202d5c: 48 83 fa 10                  	cmp	rdx, 0x10
+  202d60: 72 1c                        	jb	0x202d7e <memcpy+0x2e>
+  202d62: 48 89 c1                     	mov	rcx, rax
+  202d65: 48 29 f1                     	sub	rcx, rsi
+  202d68: 48 81 f9 80 00 00 00         	cmp	rcx, 0x80
+  202d6f: 72 0d                        	jb	0x202d7e <memcpy+0x2e>
+  202d71: 48 81 fa 80 00 00 00         	cmp	rdx, 0x80
+  202d78: 73 12                        	jae	0x202d8c <memcpy+0x3c>
+  202d7a: 31 c9                        	xor	ecx, ecx
+  202d7c: eb 63                        	jmp	0x202de1 <memcpy+0x91>
+  202d7e: 48 89 f7                     	mov	rdi, rsi
+  202d81: 49 89 c0                     	mov	r8, rax
+  202d84: 49 89 d1                     	mov	r9, rdx
+  202d87: e9 90 00 00 00               	jmp	0x202e1c <memcpy+0xcc>
+  202d8c: 48 89 d1                     	mov	rcx, rdx
+  202d8f: 31 ff                        	xor	edi, edi
+  202d91: 48 83 e1 80                  	and	rcx, -0x80
+  202d95: 66 66 2e 0f 1f 84 00 00 00 00 00     	nop	word ptr cs:[rax + rax]
+  202da0: c5 fc 10 04 3e               	vmovups	ymm0, ymmword ptr [rsi + rdi]
+  202da5: c5 fc 10 4c 3e 20            	vmovups	ymm1, ymmword ptr [rsi + rdi + 0x20]
+  202dab: c5 fc 10 54 3e 40            	vmovups	ymm2, ymmword ptr [rsi + rdi + 0x40]
+  202db1: c5 fc 10 5c 3e 60            	vmovups	ymm3, ymmword ptr [rsi + rdi + 0x60]
+  202db7: c5 fc 11 04 38               	vmovups	ymmword ptr [rax + rdi], ymm0
+  202dbc: c5 fc 11 4c 38 20            	vmovups	ymmword ptr [rax + rdi + 0x20], ymm1
+  202dc2: c5 fc 11 54 38 40            	vmovups	ymmword ptr [rax + rdi + 0x40], ymm2
+  202dc8: c5 fc 11 5c 38 60            	vmovups	ymmword ptr [rax + rdi + 0x60], ymm3
+  202dce: 48 83 ef 80                  	sub	rdi, -0x80
+  202dd2: 48 39 f9                     	cmp	rcx, rdi
+  202dd5: 75 c9                        	jne	0x202da0 <memcpy+0x50>
+  202dd7: 48 39 d1                     	cmp	rcx, rdx
+  202dda: 74 3c                        	je	0x202e18 <memcpy+0xc8>
+  202ddc: f6 c2 70                     	test	dl, 0x70
+  202ddf: 74 64                        	je	0x202e45 <memcpy+0xf5>
+  202de1: 49 89 d2                     	mov	r10, rdx
+  202de4: 41 89 d1                     	mov	r9d, edx
+  202de7: 49 83 e2 f0                  	and	r10, -0x10
+  202deb: 41 83 e1 0f                  	and	r9d, 0xf
+  202def: 4a 8d 3c 16                  	lea	rdi, [rsi + r10]
+  202df3: 4e 8d 04 10                  	lea	r8, [rax + r10]
+  202df7: 66 0f 1f 84 00 00 00 00 00   	nop	word ptr [rax + rax]
+  202e00: c5 f8 10 04 0e               	vmovups	xmm0, xmmword ptr [rsi + rcx]
+  202e05: c5 f8 11 04 08               	vmovups	xmmword ptr [rax + rcx], xmm0
+  202e0a: 48 83 c1 10                  	add	rcx, 0x10
+  202e0e: 49 39 ca                     	cmp	r10, rcx
+  202e11: 75 ed                        	jne	0x202e00 <memcpy+0xb0>
+  202e13: 49 39 d2                     	cmp	r10, rdx
+  202e16: 75 04                        	jne	0x202e1c <memcpy+0xcc>
+  202e18: c5 f8 77                     	vzeroupper
+  202e1b: c3                           	ret
+  202e1c: 55                           	push	rbp
+  202e1d: 31 c9                        	xor	ecx, ecx
+  202e1f: 48 89 e5                     	mov	rbp, rsp
+  202e22: 66 66 66 66 66 2e 0f 1f 84 00 00 00 00 00    	nop	word ptr cs:[rax + rax]
+  202e30: 0f b6 14 0f                  	movzx	edx, byte ptr [rdi + rcx]
+  202e34: 41 88 14 08                  	mov	byte ptr [r8 + rcx], dl
+  202e38: 48 ff c1                     	inc	rcx
+  202e3b: 49 39 c9                     	cmp	r9, rcx
+  202e3e: 75 f0                        	jne	0x202e30 <memcpy+0xe0>
+  202e40: 5d                           	pop	rbp
+  202e41: c5 f8 77                     	vzeroupper
+  202e44: c3                           	ret
+  202e45: 48 01 ce                     	add	rsi, rcx
+  202e48: 83 e2 7f                     	and	edx, 0x7f
+  202e4b: 4c 8d 04 08                  	lea	r8, [rax + rcx]
+  202e4f: 48 89 f7                     	mov	rdi, rsi
+  202e52: e9 2d ff ff ff               	jmp	0x202d84 <memcpy+0x34>

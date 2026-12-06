@@ -167,6 +167,9 @@ const OpInfo& info(const Instruction& in) { return info(in.op); }
 
 bool isFloatOp(Op op) { return std::string_view(info(op).name).ends_with("_f32"); }
 bool isCompareX(Op op) { return std::string_view(info(op).name).starts_with("v_cmpx_"); }
+bool writesCarryMask(const Instruction& in) {
+    return (isVop3b(in.op) && (in.vop3 || info(in).format == Format::VOP3)) || (isCarryIn(in.op) && !in.vop3);
+}
 bool isBranch(Op op) {
     return is(op, {Op::S_BRANCH, Op::S_CBRANCH_SCC0, Op::S_CBRANCH_SCC1, Op::S_CBRANCH_VCCZ, Op::S_CBRANCH_VCCNZ,
                    Op::S_CBRANCH_EXECZ, Op::S_CBRANCH_EXECNZ});
@@ -430,25 +433,42 @@ std::string decode(std::span<const uint32_t> words, std::vector<Instruction>& ou
             case Format::MIMG: {
                 if (at + 1 >= words.size()) return fail("instruction MIMG tronquee");
                 const uint32_t w1 = words[at + 1];
-                size = 2;
+                const std::string what = info(in.op).name;
+                const bool sample = in.op != Op::IMAGE_LOAD;  // image_sample, _l, _lz (v0.15)
                 const unsigned nsa = (w >> 1) & 3, dim = (w >> 3) & 7;
+                // NSA (v0.15): the addresses after the first one in nsa more words, one byte each.
+                size = 2 + nsa;
+                if (at + 1 + nsa >= words.size()) return fail(what + " : instruction MIMG tronquee (adresses NSA)");
                 const bool r128 = (w >> 15) & 1, tfe = (w >> 16) & 1, lwe = (w >> 17) & 1, a16 = (w1 >> 30) & 1,
                            d16 = (w1 >> 31) & 1;
-                if (nsa) return fail("image_load : adresses non contigues (NSA) hors du sous-ensemble");
-                if (dim != 1) return fail(std::format("image_load : dimension {} (seule SQ_RSRC_IMG_2D est prise en charge)", dim));
-                if (r128 || tfe || lwe || a16 || d16) return fail("image_load : options r128 / tfe / lwe / a16 / d16 hors du sous-ensemble");
+                if (dim != 1) return fail(std::format("{} : dimension {} (seule SQ_RSRC_IMG_2D est prise en charge)", what, dim));
+                if (r128 || tfe || lwe || a16 || d16) return fail(what + " : options r128 / tfe / lwe / a16 / d16 hors du sous-ensemble");
                 in.dmask = static_cast<uint8_t>((w >> 8) & 0xF);
                 in.unorm = (w >> 12) & 1;
                 in.glc = (w >> 13) & 1;
                 in.slc = (w >> 25) & 1;
                 in.dlc = (w >> 7) & 1;
-                if (in.dmask == 0) return fail("image_load : dmask nul");
+                if (in.dmask == 0) return fail(what + " : dmask nul");
+                if (sample && in.unorm) return fail(what + " : coordonnees non normalisees (unorm) hors du sous-ensemble");
                 in.dst = Operand{static_cast<uint16_t>(((w1 >> 8) & 0xFF) + reg::Vgpr0),
                                  static_cast<uint8_t>(std::popcount(static_cast<unsigned>(in.dmask)))};
-                in.src[0] = Operand{static_cast<uint16_t>((w1 & 0xFF) + reg::Vgpr0), 2};
-                in.sources = 1;
+                // Addresses, one VGPR each: x, y (image_load: integers), s, t (sampling: floats), then the LOD of
+                // image_sample_l; contiguous from VADDR, or (NSA) VADDR then the bytes of the next words.
+                const unsigned addresses = in.op == Op::IMAGE_SAMPLE_L ? 3 : 2;
+                in.nsa = nsa != 0;
+                if (in.nsa && addresses - 1 > 4 * nsa) return fail(what + " : adresses NSA manquantes");
+                for (unsigned k = 0; k < addresses; ++k) {
+                    const uint32_t vgpr = k == 0 || !in.nsa ? (w1 & 0xFF) + k : (words[at + 2 + (k - 1) / 4] >> (8 * ((k - 1) % 4))) & 0xFF;
+                    if (vgpr > 255) return fail(what + " : adresses au-dela de v255");
+                    in.src[k] = Operand{static_cast<uint16_t>(vgpr + reg::Vgpr0), 1};
+                }
+                in.sources = static_cast<uint8_t>(addresses);
                 in.resource = static_cast<uint8_t>(((w1 >> 16) & 0x1F) * 4);
-                if (in.resource + 8 > 106) return fail("image_load : descripteur hors des registres scalaires");
+                if (in.resource + 8 > 106) return fail(what + " : descripteur hors des registres scalaires");
+                if (sample) {
+                    in.sampler = static_cast<uint8_t>(((w1 >> 21) & 0x1F) * 4);
+                    if (in.sampler + 4 > 106) return fail(what + " : echantillonneur hors des registres scalaires");
+                }
                 break;
             }
             case Format::SMEM: {
@@ -626,8 +646,15 @@ std::string disassemble(const Instruction& in) {
             break;
         case Format::MIMG: {
             add(in.dst);
-            add(in.src[0]);
+            if (in.nsa) {  // [va, vb, ...]
+                std::string list = "[";
+                for (unsigned k = 0; k < in.sources; ++k) list += (k ? ", " : "") + regName(in.src[k].code, 1);
+                ops.push_back(list + "]");
+            } else {
+                ops.push_back(regName(in.src[0].code, in.sources));
+            }
             ops.push_back(regName(in.resource, 8));
+            if (in.op != Op::IMAGE_LOAD) ops[2] += ", " + regName(in.sampler, 4);
             std::string flags = std::format(" dmask:0x{:x} dim:SQ_RSRC_IMG_2D", in.dmask);
             if (in.unorm) flags += " unorm";
             if (in.glc) flags += " glc";
@@ -703,8 +730,7 @@ std::string disassemble(const Instruction& in) {
             } else if (in.op != Op::V_NOP && !(oi.format == Format::SOPC)) {
                 add(in.dst);
             }
-            if (isVop3b(in.op) && (in.vop3 || oi.format == Format::VOP3)) add(in.sdst);
-            if (isCarryIn(in.op) && !in.vop3) add(in.sdst);
+            if (writesCarryMask(in)) add(in.sdst);
             for (unsigned k = 0; k < in.sources; ++k) {
                 if (in.src[k].code == reg::Literal && (in.op == Op::V_FMAMK_F32 || in.op == Op::V_FMAAK_F32)) {
                     ops.push_back(std::format("0x{:x}", in.literal));

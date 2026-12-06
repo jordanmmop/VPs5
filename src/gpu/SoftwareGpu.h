@@ -30,6 +30,19 @@ public:
     void loadRdnaProgram(unsigned id, const RdnaProgram& program) override;
     // Lanes per wave of the RDNA 2 programs (32 by default; 1..32, for the tests).
     void setRdnaWaveLanes(unsigned lanes) { rdnaLanes_ = std::clamp(lanes, 1U, 32U); }
+    // Tiled rendering of drawRdnaPipeline (v0.15): host threads (1..kMaxRdnaThreads; default: the host's hardware
+    // threads, at most 8) and side of the square screen tiles in pixels (8..1024, default 64). The images, the
+    // counters and the errors do not depend on either (docs/gpu-rdna.md section 13).
+    static constexpr unsigned kMaxRdnaThreads = 64;
+    void setRdnaThreads(unsigned threads) { rdnaThreads_ = std::clamp(threads, 1U, kMaxRdnaThreads); }
+    void setRdnaTileSize(unsigned pixels) { rdnaTile_ = std::clamp(pixels, 8U, 1024U); }
+    [[nodiscard]] unsigned rdnaThreads() const { return rdnaThreads_; }
+    [[nodiscard]] unsigned rdnaTileSize() const { return rdnaTile_; }
+    // Waves of pixel shader run by drawRdnaPipeline since the creation (v0.15: the lanes are filled with the
+    // fragments of several sub-triangles of a tile when no pixel repeats; false: the waves of each sub-triangle
+    // apart, as before v0.15, for the measures).
+    [[nodiscard]] uint64_t rdnaPixelWaves() const { return pixelWaves_; }
+    void setRdnaGatherWaves(bool gather) { gather_ = gather; }
     void drawProgram(const ProgramDraw& draw, std::span<const Vertex> vertices) override;
     void dispatchRdna(const RdnaDispatch& dispatch) override;
     void drawRdnaPipeline(const RdnaDraw& draw) override;
@@ -84,7 +97,17 @@ public:
     // Coordinates in 1/16 pixel (subpixelBits = 4, the vertices of the PVG format), or in 1/256 pixel
     // (subpixelBits = 8: the RDNA 2 graphics pipeline, v0.12, the precision of llvmpipe and of AMD GPUs).
     static void rasterize(const Vertex& a, const Vertex& b, const Vertex& c, uint32_t width, uint32_t height,
-                          F&& covered, unsigned subpixelBits = 4);
+                          F&& covered, unsigned subpixelBits = 4) {
+        rasterizeBox(a, b, c, Box{0, 0, width, height}, std::forward<F>(covered), subpixelBits);
+    }
+    // The same, restricted to the pixels x0 <= x < x1, y0 <= y < y1 (a screen tile, v0.15): the pixels and their
+    // weights are those of rasterize, in the same order (rows, then columns).
+    struct Box {
+        uint32_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    };
+    template <typename F>
+    static void rasterizeBox(const Vertex& a, const Vertex& b, const Vertex& c, const Box& box, F&& covered,
+                             unsigned subpixelBits = 4);
 
 private:
     struct Surface {
@@ -96,14 +119,19 @@ private:
     std::array<RdnaProgram, kMaxPrograms> rdna_;
     std::array<bool, kMaxPrograms> isRdna_{};
     unsigned rdnaLanes_ = 32;
+    unsigned rdnaThreads_ = defaultThreads();
+    unsigned rdnaTile_ = 64;
+    bool gather_ = true;
     ClipStats clip_;
     uint64_t fragments_ = 0;
+    uint64_t pixelWaves_ = 0;
+    static unsigned defaultThreads();
     void drawRdna(const ProgramDraw& d, std::span<const Vertex> vertices);
 };
 
 template <typename F>
-void SoftwareGpu::rasterize(const Vertex& a, const Vertex& b0, const Vertex& c0, uint32_t width, uint32_t height,
-                            F&& covered, unsigned subpixelBits) {
+void SoftwareGpu::rasterizeBox(const Vertex& a, const Vertex& b0, const Vertex& c0, const Box& box, F&& covered,
+                               unsigned subpixelBits) {
     // Edge function of p -> q at point (x, y), all in 1/16 pixel:
     // E = (qx - px) * (y - py) - (qy - py) * (x - px).
     auto edge = [](int64_t px, int64_t py, int64_t qx, int64_t qy, int64_t x, int64_t y) {
@@ -135,8 +163,8 @@ void SoftwareGpu::rasterize(const Vertex& a, const Vertex& b0, const Vertex& c0,
     const int64_t one = int64_t{1} << subpixelBits, half = one / 2;
     auto firstPixel = [&](int64_t v) { return v - half >= 0 ? (v - half + one - 1) / one : -((half - v) / one); };
     auto lastPixel = [&](int64_t v) { return v - half >= 0 ? (v - half) / one : -((half - v + one - 1) / one); };
-    const int64_t x0 = std::max<int64_t>(0, firstPixel(minX)), x1 = std::min<int64_t>(int64_t{width} - 1, lastPixel(maxX));
-    const int64_t y0 = std::max<int64_t>(0, firstPixel(minY)), y1 = std::min<int64_t>(int64_t{height} - 1, lastPixel(maxY));
+    const int64_t x0 = std::max<int64_t>(box.x0, firstPixel(minX)), x1 = std::min<int64_t>(int64_t{box.x1} - 1, lastPixel(maxX));
+    const int64_t y0 = std::max<int64_t>(box.y0, firstPixel(minY)), y1 = std::min<int64_t>(int64_t{box.y1} - 1, lastPixel(maxY));
     for (int64_t y = y0; y <= y1; ++y) {
         const int64_t cy = one * y + half;
         for (int64_t x = x0; x <= x1; ++x) {

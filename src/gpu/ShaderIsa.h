@@ -99,9 +99,22 @@ struct ShaderPixel {
     std::array<uint32_t, 8> constants{};
 };
 
-// Texture access of the executor: size of a slot (0 x 0 = no texture) and texel.
+// Sampler of a texture slot (v0.15, image_sample* of the RDNA 2 pixel shaders with export): bit 0 bilinear filter
+// (otherwise nearest), bits 2..1 addressing of u, bits 4..3 of v (kAddress*). Given by bits 12..8 of the texture
+// words of DRAW_RDNA, DRAW_RDNA_3D and DRAW_RDNA_MRT (docs/gpu-rdna.md section 13).
+inline constexpr uint32_t kSamplerBilinear = 1;
+inline constexpr uint32_t kAddressRepeat = 0, kAddressClampToEdge = 1, kAddressMirroredRepeat = 2;
+inline constexpr uint32_t kSamplerBits = 5;  // bits used
+inline constexpr uint32_t samplerState(bool bilinear, uint32_t addressU, uint32_t addressV) {
+    return (bilinear ? kSamplerBilinear : 0U) | (addressU << 1) | (addressV << 3);
+}
+inline constexpr uint32_t samplerAddressU(uint32_t sampler) { return (sampler >> 1) & 3; }
+inline constexpr uint32_t samplerAddressV(uint32_t sampler) { return (sampler >> 3) & 3; }
+
+// Texture access of the executor: size of a slot (0 x 0 = no texture), texel and sampler (v0.15).
 struct ShaderTextures {
     std::array<uint32_t, kTextureSlots> width{}, height{};
+    std::array<uint32_t, kTextureSlots> sampler{};
     std::function<uint32_t(unsigned slot, uint32_t x, uint32_t y)> texel;
 };
 

@@ -118,6 +118,7 @@ struct RdnaDraw {
     uint32_t count = 0;                      // vertices: count / 3 triangles
     std::array<uint32_t, 4> buffers{};       // of the vertex shader (surfaces), or kNoBuffer
     std::array<uint32_t, 4> textures{};      // of the pixel shader, or kNoTexture
+    std::array<uint32_t, 4> samplers{};      // v0.15: sampler of each slot (samplerState, ShaderIsa.h)
     std::array<uint32_t, 8> constants{};     // s32..s39 of the pixel shader
     // v0.13 (DRAW_RDNA_3D): index buffer, depth surface, depth test and blending.
     uint32_t indices = kNoBuffer;            // surface holding the indices, or kNoBuffer: vertices 0..count-1

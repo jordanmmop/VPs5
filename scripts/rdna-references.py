@@ -171,6 +171,18 @@ def subset_lines():
                       "image_load v[4:7], v[8:9], s[24:31] dmask:0xf dim:SQ_RSRC_IMG_2D unorm glc",
                       "image_load v[4:7], v[8:9], s[24:31] dmask:0xf dim:SQ_RSRC_IMG_2D unorm slc dlc",
                       "image_load v[4:7], v[254:255], s[96:103] dmask:0xf dim:SQ_RSRC_IMG_2D unorm glc slc dlc"]
+            # v0.15: sampling (descriptor and sampler anywhere for the decoder; buildRdnaProgram restricts them)
+            for dmask, d in (("0x1", "v4"), ("0x5", "v[4:5]"), ("0xe", "v[4:6]"), ("0xf", "v[4:7]")):
+                lines.append(f"image_sample {d}, v[8:9], s[8:15], s[12:15] dmask:{dmask} dim:SQ_RSRC_IMG_2D")
+            lines += ["image_sample_lz v[0:3], v[2:3], s[0:7], s[4:7] dmask:0xf dim:SQ_RSRC_IMG_2D",
+                      "image_sample_lz v[4:7], v[254:255], s[96:103], s[100:103] dmask:0xf dim:SQ_RSRC_IMG_2D glc slc dlc",
+                      "image_sample_l v[0:3], v[2:4], s[16:23], s[20:23] dmask:0xf dim:SQ_RSRC_IMG_2D",
+                      "image_sample_l v[10:11], v[5:7], s[24:31], s[4:7] dmask:0x9 dim:SQ_RSRC_IMG_2D glc",
+                      "image_sample v[0:3], v[2:3], s[24:31], s[28:31] dmask:0xf dim:SQ_RSRC_IMG_2D dlc",
+                      "image_sample_l v[0:3], [v4, v6, v8], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D",  # NSA
+                      "image_sample v[0:3], [v9, v4], s[16:23], s[20:23] dmask:0xf dim:SQ_RSRC_IMG_2D",
+                      "image_load v[4:7], [v8, v2], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm",
+                      "s_wqm_b32 exec_lo, exec_lo", "s_wqm_b32 s0, s1", "s_wqm_b32 s5, 0x12345678"]
         elif fmt == "SMEM":
             d = {1: "s1", 2: "s[2:3]", 4: "s[4:7]", 8: "s[8:15]", 16: "s[16:31]"}[
                 {"s_buffer_load_dword": 1, "s_buffer_load_dwordx2": 2, "s_buffer_load_dwordx4": 4,
@@ -265,7 +277,7 @@ REFUSED = [  # outside the subset: decoded far enough to be named, then refused
     "ds_write_b32 v1, v2 gds",
     "ds_read_u8 v1, v2",
     "tbuffer_load_format_x v1, v0, s[0:3], 0 format:[BUF_FMT_32_FLOAT] offen",
-    "s_wqm_b32 exec_lo, exec_lo",         # whole quad mode
+    "s_wqm_b64 s[0:1], s[2:3]",           # whole quad mode of wave64
     "v_div_scale_f32 v1, vcc_lo, v2, v2, v3",
     "v_fract_f32_e32 v1, v2",
     "s_and_b64 exec, exec, s[2:3]",       # wave64
@@ -278,7 +290,13 @@ REFUSED = [  # outside the subset: decoded far enough to be named, then refused
     "exp prim v0, off, off, off",         # primitive export (target 20)
     "v_interp_p1_f32_e64 v2, v0, attr1.x",
     "v_interp_p1ll_f16 v1, v0, attr0.x",
-    "image_sample v[0:3], v[4:5], s[8:15], s[16:19] dmask:0xf dim:SQ_RSRC_IMG_2D",
+    "image_sample_c v[0:3], v[4:6], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D",  # depth compare
+    "image_sample_d v[0:3], v[4:9], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D",  # given derivatives
+    "image_sample_b v[0:3], v[4:6], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D",  # LOD bias
+    "image_gather4 v[0:3], v[4:5], s[8:15], s[12:15] dmask:0x1 dim:SQ_RSRC_IMG_2D",
+    "image_sample v[0:3], v[4:5], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D unorm",  # texel coordinates
+    "image_sample v[0:3], v[4:6], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D_ARRAY",
+    "image_sample v[0:1], v[4:5], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D d16",
     "image_load v[4:8], v[8:9], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm tfe",
     "image_load v[4:7], v[8:10], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D_ARRAY unorm",
     "v_add_f16_e32 v1, v2, v3",

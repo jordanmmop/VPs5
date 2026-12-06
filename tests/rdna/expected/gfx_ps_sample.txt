@@ -1,0 +1,11 @@
+000000  s_mov_b32 s9, exec_lo
+000004  s_wqm_b32 exec_lo, exec_lo
+000008  v_mul_f32_e32 v0, s32, v4
+00000c  v_mul_f32_e32 v1, s34, v5
+000010  v_add_f32_e32 v0, s33, v0
+000014  v_add_f32_e32 v1, s35, v1
+000018  s_and_b32 exec_lo, exec_lo, s9
+00001c  image_sample v[0:3], v[0:1], s[0:7], s[4:7] dmask:0xf dim:SQ_RSRC_IMG_2D
+000024  s_waitcnt vmcnt(0)
+000028  exp mrt0 v0, v1, v2, v3 done vm
+000030  s_endpgm

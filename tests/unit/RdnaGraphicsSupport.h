@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "gpu/GpuCommands.h"
+#include "gpu/SoftwareGpu.h"
 #include "gpu/rdna/RdnaShader.h"
 
 namespace ps5v::gpu::test {
@@ -164,6 +165,41 @@ inline PixelExports modelPixelExports(const std::string& ps, const std::array<Rd
     e.colour[0] = modelPixel(ps, t, fr, tex);
     e.mask = 1;
     return e;
+}
+
+// The rasterization of a scene by the models (w x h target): vertex model, the reference's viewport transform,
+// rasterization and barycentric coordinates (SoftwareGpu::rasterize), and `pixel(triangle, fragment)` for each
+// covered pixel, in the order of the draw (the triangles inside the view volume only: no clipping here).
+template <typename Pixel>
+void modelRaster(const std::string& vs, const Scene& s, uint32_t w, uint32_t h, Pixel&& pixel) {
+    const float hw = static_cast<float>(w) / 2.0F, hh = static_cast<float>(h) / 2.0F;
+    for (uint32_t t = 0; t + 2 < s.count(); t += 3) {
+        const std::array<RdnaExports, 3> tri = {modelVertex(vs, s, t), modelVertex(vs, s, t + 1), modelVertex(vs, s, t + 2)};
+        std::array<Vertex, 3> screen{};
+        std::array<double, 3> ws{};
+        bool visible = true;
+        for (unsigned k = 0; k < 3; ++k) {
+            const float x = f(tri[k].pos[0]), y = f(tri[k].pos[1]), z = f(tri[k].pos[2]), ww = f(tri[k].pos[3]);
+            const float fx = hw * (x / ww) + hw, fy = hh * (y / ww) + hh;
+            visible = visible && ww > 0.0F && z >= 0.0F && z <= ww;
+            screen[k] = {static_cast<int32_t>(std::nearbyint(fx * 256.0F)), static_cast<int32_t>(std::nearbyint(fy * 256.0F)), 0};
+            ws[k] = ww;
+        }
+        if (!visible) continue;
+        SoftwareGpu::rasterize(screen[0], screen[1], screen[2], w, h, [&](uint32_t x, uint32_t y, int64_t wa, int64_t wb, int64_t wc, int64_t area) {
+            const double a = static_cast<double>(area);
+            const double la = static_cast<double>(wa) / a, lb = static_cast<double>(wb) / a, lc = static_cast<double>(wc) / a;
+            const double qa = la / ws[0], qb = lb / ws[1], qc = lc / ws[2], sum = qa + qb + qc;
+            RdnaFragment fr;
+            fr.i = static_cast<float>(qb / sum);
+            fr.j = static_cast<float>(qc / sum);
+            fr.li = static_cast<float>(lb);
+            fr.lj = static_cast<float>(lc);
+            fr.x = x;
+            fr.y = y;
+            pixel(tri, fr);
+        }, 8);
+    }
 }
 
 inline Texture randomTexture(std::mt19937& rng) {

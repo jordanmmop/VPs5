@@ -17,7 +17,7 @@ CFLAGS=(--target=x86_64-unknown-none-elf -march=znver2 -O2 -ffreestanding -fno-b
         -ffile-prefix-map="$PWD"=.)
 
 for prog in hello fibonacci relocations simd benchmark fault spin heap tls threads parallel deadlock threadfault syscalls \
-            vector calls gpu shaders rdna compute graphics scene3d gbuffer; do
+            vector calls gpu shaders rdna compute graphics scene3d gbuffer sampling; do
     for kind in static pie; do
         if [ "$kind" = static ]; then
             pic=(-fno-pic); ldflags=(-static)

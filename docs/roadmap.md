@@ -155,18 +155,31 @@ positions accrochées (choix du projet) ; rien n'est vérifié sur un vrai GPU R
 Détails : [gpu-rdna.md](gpu-rdna.md) §12. Bande de garde prise à llvmpipe pour comparer, pas au matériel ;
 traitement du NaN de `mrtz` choisi par le projet ; rien n'est vérifié sur un vrai GPU RDNA 2.
 
-## Étape 0.15 — prochaine étape proposée : rendu de référence plus rapide et échantillonnage des textures
+## Étape 0.15 — rendu de référence par tuiles et échantillonnage des textures (faite)
+
+| Objectif | Statut | Vérification |
+|---|---|---|
+| Rendu de référence parallèle par tuiles d'écran, images identiques au bit près à celles d'un seul thread ; vagues mieux remplies | fait | première passe (sommets, découpage, faces) sur un thread, tuiles dessinées par plusieurs threads hôtes dans l'ordre du dessin, vagues regroupant plusieurs sous-triangles tant qu'aucun pixel ne revient ; **100 images identiques** (10 dessins × 10 réglages : 1 à 8 threads, tuiles de 8 à 1024, vagues de 7 ou 32 voies) : cibles, profondeur, compteurs, fragments ; erreur de vague signalée pour tout réglage |
+| Accélération mesurée de 1 à 4 threads, débit avant et après | fait | @@ROADMAP_BENCH@@ |
+| Échantillonnage des textures (`image_sample`, `_l`, `_lz` : au plus proche, bilinéaire ; répétition, bord, miroir), écart avec l'échantillonneur de Vulkan mesuré ; textures recalculées en Python ; refus testés | fait | définition du projet appliquée par la référence et la traduction ; référence identique à un modèle C++ (198 images) et au calcul Python du programme `sampling` ; llvmpipe : au plus proche identique sauf en miroir exactement sur les bords des texels (7 722 pixels sur 15 360 : llvmpipe réfléchit la coordonnée), bilinéaire à ±1 (19 338 sur 110 592) ; 14 refus au chargement et 5 refus de paquets testés ; 21 contre-épreuves détectées |
+
+Détails : [gpu-rdna.md](gpu-rdna.md) §13. Un seul niveau de texture ; échantillonneur fixé par le dessin ;
+accélération seulement sur les grandes cibles ; rien n'est vérifié sur un vrai GPU RDNA 2.
+
+## Étape 0.16 — prochaine étape proposée : quads, dérivées et mipmaps ; interprète des shaders plus rapide
 
 Toujours sur des shaders écrits pour le projet et compilés par LLVM, sans donnée de la PS5 :
 
-1. **Rendu de référence parallèle** : rastérisation et shaders de pixels répartis par tuiles d'écran sur
-   plusieurs threads hôtes, triangles traités dans l'ordre dans chaque tuile, pour des images **identiques
-   au bit près** à celles d'un seul thread ; vagues de pixels mieux remplies (fragments de plusieurs
-   sous-triangles quand l'ordre le permet). Accélération mesurée de 1 à 4 threads sur les dessins de §12.7.
-2. **Échantillonnage des textures** (`image_sample` : coordonnées normalisées, filtre au plus proche et
-   bilinéaire, répétition et bornage), aujourd'hui refusé ; écart avec l'échantillonneur de Vulkan mesuré.
-3. *Critères* : images identiques entre 1 et N threads ; débit mesuré avant et après ; textures comparées à
-   Vulkan et recalculées en Python ; refus testés.
+1. **Quads 2 × 2 et mipmaps** : vagues formées de quads 2 × 2 dans la référence (voies auxiliaires
+   comprises), dérivées (`v_interp` et échanges entre voies d'un quad) et niveau de détail implicite
+   d'`image_sample` ; textures à plusieurs niveaux (chaîne de mipmaps dans une surface), filtrage entre
+   niveaux (au plus proche et linéaire, `image_sample_b` avec biais). Écart de niveau de détail et de
+   couleur mesuré contre llvmpipe.
+2. **Interprète des shaders plus rapide** : 71 % du temps du rendu de référence est dans l'interprétation des
+   shaders de pixels (callgrind, v0.14) ; instructions pré-décodées en opérations spécialisées (opérandes
+   résolus au chargement), gain mesuré sur les dessins de §12.7 et §13.7, images inchangées au bit près.
+3. *Critères* : images identiques avant et après l'accélération ; niveau de détail et mipmaps comparés à
+   Vulkan et recalculés en Python ; refus testés ; débit mesuré.
 
 ## Étapes suivantes (ordre indicatif)
 - Code traduit : accès mémoire moins coûteux (registres de travail sans sauvegarde quand ils sont morts,
@@ -176,8 +189,9 @@ Toujours sur des shaders écrits pour le projet et compilés par LLVM, sans donn
 - ~~Processeur de commandes GPU expérimental~~ (0.8) et ~~shaders traduits en SPIR-V~~ (0.9, jeu
   d'instructions inventé) ; ~~recompilation de shaders RDNA 2 → SPIR-V~~ (0.10, shaders de pixels écrits
   pour le projet) ; ~~calcul et mémoire~~ (0.11) ; ~~pipeline graphique~~ (0.12) ; ~~scènes 3D (découpage, indices,
-  profondeur, mélange)~~ (0.13) ; ~~faces, bande de garde, cibles multiples~~ (0.14) ; rendu de référence
-  parallèle et échantillonnage des textures (proposé en 0.15).
+  profondeur, mélange)~~ (0.13) ; ~~faces, bande de garde, cibles multiples~~ (0.14) ; ~~rendu de référence
+  parallèle et échantillonnage des textures~~ (0.15) ; quads, mipmaps et interprète plus rapide (proposé en
+  0.16).
 - Audio, stockage, puis compatibilité avec des homebrew dont la distribution est autorisée.
 
 La compatibilité avec des logiciels PS5 réels ne sera annoncée qu'avec des tests démontrant leur exécution.

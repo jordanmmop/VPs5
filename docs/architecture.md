@@ -125,7 +125,13 @@ sommets, copie chaque surface de profondeur dans une image `D32_SFLOAT` le temps
 statistiques de découpage du pipeline ; le mode `compare` mesure la profondeur en ulp. v0.14 :
 `DRAW_RDNA_MRT` (cibles 0 à 7) ; `frontFacing` élimine les faces après découpage ; un shader de pixels qui
 exporte `mrtz` fait passer le test de profondeur après lui ; côté Vulkan, une passe de rendu par masque de
-cibles, `cullMode` / `frontFace` dans l'état du pipeline et `FragDepth` dans le shader traduit.
+cibles, `cullMode` / `frontFace` dans l'état du pipeline et `FragDepth` dans le shader traduit. v0.15 :
+`drawRdnaPipeline` fait la première passe (sommets, découpage, faces) sur un thread, range les sous-triangles
+par tuiles d'écran et dessine les tuiles sur plusieurs threads hôtes (`std::jthread`), chaque tuile dans
+l'ordre du dessin, ses vagues regroupant les fragments de plusieurs sous-triangles tant qu'aucun pixel ne
+revient (images identiques quel que soit le nombre de threads) ; `image_sample*` lit l'échantillonneur de
+l'emplacement (mots 4 à 7 du descripteur, porté par les bits 12..8 du mot de texture du paquet) ; `VulkanGpu`
+crée un `VkSampler` par état et le lie à côté des textures.
 
 ### Temps et événements (`emulator/scheduler`, `system/Machine`)
 L'horloge de référence est le compteur de cycles invité. `Machine::run(n)` exécute le CPU jusqu'au

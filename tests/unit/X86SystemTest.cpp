@@ -1,10 +1,12 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <filesystem>
 #include <format>
 #include <set>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <string>
 #include <thread>
@@ -275,13 +277,14 @@ TEST(X86JitTest, TranslatedCodeGivesExactlyTheInterpreterResults) {
                           {"threadfault", 0}, {"spin", 1'234'567}, {"benchmark", 0}, {"parallel", 0},
                           {"vector", 0},   {"calls", 0},     {"gpu", 0},         {"shaders", 0},
                           {"rdna", 0},     {"compute", 0},   {"graphics", 0},    {"scene3d", 0},
-                          {"gbuffer", 0}};
+                          {"gbuffer", 0},  {"sampling", 0}};
     // Programs whose blocks run often enough to be translated (simd: vector
     // code, left to the interpreter; the others run most blocks only once).
     const std::set<std::string> translatedAtThreshold2 = {"fibonacci", "heap", "tls",       "threads",
                                                           "syscalls",  "spin", "benchmark", "parallel",
                                                           "vector",    "calls",  "gpu",       "shaders", "rdna",
-                                                          "compute", "graphics", "scene3d", "gbuffer"};
+                                                          "compute", "graphics", "scene3d", "gbuffer",
+                                                          "sampling"};
     for (const Case& c : cases) {
         for (const char* kind : {"static", "pie"}) {
             const std::string name = std::string(c.program) + "-" + kind;
@@ -595,6 +598,19 @@ const char* const kGbufferOutput =
     "etat inconnu : -22\n";
 // Its counts, printed by the same script: 720 triangles, 188 inside, 191 clipped into 341, 341 rejected, 298 culled.
 constexpr gpu::ClipStats kGbufferClip{720, 188, 191, 341, 341, 0, 298};
+// Output of the x86-64 program sampling (v0.15), recomputed by scripts/x86-test-outputs.py sampling: image_sample
+// (s_wqm_b32 before it) for the 18 sampler states on 5 sets of coordinates (magnified, minified, exact texel edges,
+// beyond 2^30 texels and infinite, NaN), image_sample_l and image_sample_lz (NSA) of two textures with interpolated
+// coordinates, the sampler of each slot in its texture word (docs/gpu-rdna.md section 13).
+const char* const kSamplingOutput =
+    "chargement : 0\n"
+    "plus proche (9 adressages x 5 jeux de coordonnees) : 8766550205347727050\n"
+    "bilineaire (9 adressages x 5 jeux de coordonnees) : 11316351916360305687\n"
+    "image_sample_l et image_sample_lz (perspective, 3 paires d'etats) : 8350763227117443232\n"
+    "adressage 3 : -22\n"
+    "bits 31 a 13 : -22\n"
+    "echantillonnage dans un shader de sommets : -22\n"
+    "echantillonneur ecrit par le programme : -22\n";
 }  // namespace
 
 TEST(X86RdnaTest, ProgramsGiveTheExpectedImagesInEveryMode) {
@@ -944,4 +960,90 @@ TEST(X86GpuTest, WithoutCommandProcessorTheCallIsRefused) {
     auto r = runSystem(load("gpu-static"), cfg);
     ASSERT_TRUE(r);
     EXPECT_EQ(r.value().output.rfind("soumission 1 : -38\n", 0), 0U) << r.value().output;
+}
+
+TEST(X86SamplingTest, SamplersGiveTheExpectedImagesInEveryMode) {
+    for (const char* kind : {"static", "pie"}) {
+        for (const auto& [m, jit] : {std::pair<Mode, bool>{kModes[0], false}, {kModes[2], true}}) {
+            auto processor = gpu::CommandProcessor::create(gpu::Mode::Reference).value();
+            SystemConfig cfg;
+            cfg.cores = 4;
+            cfg.parallel = m.parallel;
+            cfg.lockstep = m.lockstep;
+            cfg.quantum = 997;
+            cfg.jit.enabled = jit;
+            cfg.gpu = processor.get();
+            auto r = runSystem(load(std::string("sampling-") + kind), cfg);
+            ASSERT_TRUE(r);
+            EXPECT_EQ(r.value().stop.reason, StopReason::Exited) << r.value().stop.message;
+            EXPECT_EQ(r.value().output, kSamplingOutput) << kind << " " << m.name << " jit " << jit;
+            const gpu::GpuReport g = processor->report();
+            EXPECT_EQ(g.rdnaGraphicsLoaded, 3U);
+            EXPECT_EQ(g.rdnaDraws, 93U);  // 90 squares, 3 scenes of 20 triangles
+            EXPECT_EQ(g.rdnaTriangles, 240U);
+            EXPECT_EQ(g.rejected, 4U);
+            ASSERT_EQ(g.errors.size(), 4U);
+            EXPECT_NE(g.errors[0].find("texture 0 : adressage 3 inconnu"), std::string::npos);
+            EXPECT_NE(g.errors[1].find("texture 0 : bits 31 a 13 non nuls (0x00002003)"), std::string::npos);
+            EXPECT_NE(g.errors[2].find("echantillonnage et mode quad entier reserves aux shaders de pixels a export"), std::string::npos);
+            EXPECT_NE(g.errors[3].find("descripteur ou echantillonneur ecrit par le programme (s5)"), std::string::npos);
+        }
+    }
+}
+
+// Compare mode: Vulkan's sampler (llvmpipe here) against the reference after each draw. Measured on llvmpipe
+// (docs/gpu-rdna.md section 13): the nearest filter gives the reference's texels except exactly on the texel edges
+// with the mirrored repeat (llvmpipe mirrors the coordinate, not the texel index); the bilinear filter differs by
+// 1 at most; beyond 2^30 texels, infinite or NaN coordinates are not defined by Vulkan (measured, not bounded).
+TEST(X86SamplingTest, VulkanSamplerIsMeasured) {
+    if (auto v = gpu::VulkanGpu::create(); !v) GTEST_SKIP() << v.error();
+    for (const char* kind : {"static", "pie"}) {
+        auto processor = gpu::CommandProcessor::create(gpu::Mode::Compare).value();
+        SystemConfig cfg;
+        cfg.cores = 2;
+        cfg.gpu = processor.get();
+        auto r = runSystem(load(std::string("sampling-") + kind), cfg);
+        ASSERT_TRUE(r);
+        EXPECT_EQ(r.value().output, kSamplingOutput) << kind;  // the guest reads the reference images
+        const gpu::GpuReport g = processor->report();
+        EXPECT_EQ(g.differingPixelsExact, 0U) << kind;
+        ASSERT_EQ(g.history.size(), 1U + 93U + 4U);  // load, 93 draws, 4 refusals
+        const char* const sets[] = {"agrandie", "reduite", "bords des texels", "au-dela de 2^30, infinies", "NaN"};
+        for (unsigned filter = 0; filter < 2; ++filter) {
+            for (unsigned set = 0; set < 5; ++set) {
+                uint64_t differing = 0, mirrorDiffering = 0;
+                unsigned maxDifference = 0, maxMirror = 0;
+                for (unsigned a = 0; a < 9; ++a) {
+                    const auto& h = g.history[1 + 45 * filter + 9 * set + a];
+                    const bool mirror = a / 3 == 2 || a % 3 == 2;  // addressing of u = a / 3, of v = a % 3
+                    if (mirror && set == 2 && filter == 0) {
+                        mirrorDiffering += h.differing;
+                        maxMirror = std::max(maxMirror, h.maxDifference);
+                    } else {
+                        differing += h.differing;
+                        maxDifference = std::max(maxDifference, h.maxDifference);
+                    }
+                }
+                std::cout << std::format("[ sampling ] {} : {} , {} : {} pixel(s) different(s), ecart max {}{}\n", kind,
+                                         filter ? "bilineaire" : "plus proche", sets[set], differing + mirrorDiffering,
+                                         std::max(maxDifference, maxMirror),
+                                         mirrorDiffering ? std::format(" (dont {} en repetition miroir, ecart max {})", mirrorDiffering, maxMirror)
+                                                         : std::string{});
+                if (g.device.find("llvmpipe") == std::string::npos || set >= 3) continue;
+                if (filter == 0) {
+                    EXPECT_EQ(differing, 0U) << kind << " " << sets[set];
+                } else {
+                    EXPECT_LE(maxDifference, 1U) << kind << " " << sets[set];
+                }
+            }
+        }
+        uint64_t uv = 0;
+        unsigned uvMax = 0;
+        for (unsigned k = 0; k < 3; ++k) {
+            uv += g.history[91 + k].differing;
+            uvMax = std::max(uvMax, g.history[91 + k].maxDifference);
+        }
+        std::cout << std::format("[ sampling ] {} : image_sample_l / _lz (perspective) : {} pixel(s) different(s), ecart max {}\n", kind, uv,
+                                 uvMax);
+    }
 }

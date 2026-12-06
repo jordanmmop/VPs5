@@ -2,7 +2,7 @@
 
 Projet expérimental dont l'objectif **à long terme** est l'émulation de la PlayStation 5 sous Windows 10/11.
 
-> **État réel (v0.14.0)** : aucun logiciel PS5 ne peut être exécuté. Cette version fournit l'infrastructure
+> **État réel (v0.15.0)** : aucun logiciel PS5 ne peut être exécuté. Cette version fournit l'infrastructure
 > d'émulation — mémoire virtuelle 64 bits, processeur pédagogique, interruptions, ordonnanceur, rendu
 > Vulkan, manettes, diagnostic, tests — validée sur une **machine expérimentale** inventée pour le projet
 > (processeur **PVX-1**), un **chargeur ELF64**, un **désassembleur x86-64** et un **interpréteur x86-64
@@ -17,7 +17,8 @@ Projet expérimental dont l'objectif **à long terme** est l'émulation de la Pl
 > barrières, opérations entre voies) et un **pipeline graphique** (shaders de sommets qui lisent des tampons,
 > interpolation `v_interp_*`, exports de position, de paramètres et de couleur ; en v0.13 découpage contre les
 > plans proche et lointain, dessin indexé, tampon de profondeur et mélange ; en v0.14 découpage en x et y,
-> élimination des faces, 8 cibles de couleur et profondeur écrite par le shader) écrits pour le projet et
+> élimination des faces, 8 cibles de couleur et profondeur écrite par le shader ; en v0.15 rendu de référence
+> par tuiles sur plusieurs threads et échantillonnage des textures `image_sample`) écrits pour le projet et
 > compilés par LLVM, des
 > textures et un affichage dans la fenêtre, images comparées pixel à pixel. PVX-1 n'est **pas** le
 > processeur de la PS5, et aucun shader PS5 n'est utilisé.
@@ -52,6 +53,7 @@ Projet expérimental dont l'objectif **à long terme** est l'émulation de la Pl
 | **Pipeline graphique RDNA 2** (v0.12) : shaders de sommets (tampons, `exp pos0` / `param`), interpolation `v_interp_*`, export `mrt0` ; rastérisation à 8 bits de sous-pixel ; traduits en shaders de sommets et de pixels Vulkan | Expérimental | 6 shaders identiques au modèle de leur source ; couverture identique à Vulkan ; couleurs identiques à w = 1, ±1 en perspective ; écart d'interpolation mesuré (1,46 ulp en moyenne à w = 1) ; programme `graphics` recalculé en Python |
 | **Scènes 3D RDNA 2** (v0.13) : découpage contre les plans proche et lointain, dessin indexé 16 / 32 bits, tampon de profondeur `float32` (test, écriture, 8 comparaisons), mélange par l'alpha exporté ; Vulkan : profondeur `D32_SFLOAT`, indices lus par le shader de sommets, statistiques de découpage | Expérimental | référence identique à un modèle C++ et au calcul Python du programme `scene3d` (couleur, profondeur, triangles découpés : 304, dont 76 découpés en 118) ; Vulkan (llvmpipe) : couleurs à ±1, profondeur mesurée (547 ulp en moyenne, 1,57 contre les positions non accrochées), découpage identique triangle par triangle dans le cône de vue |
 | **Faces, bande de garde, cibles multiples** (v0.14) : rejet et découpage en x et y (bande de garde ou plans de la vue, règle de llvmpipe), élimination des faces avant / arrière, paquet `DRAW_RDNA_MRT` (8 cibles), profondeur écrite par le shader (`mrtz`, test après le shader, NaN → 0, bornée) ; Vulkan : passes à plusieurs cibles, `cullMode`, `FragDepth` | Expérimental | référence identique au modèle C++ et au calcul Python du programme `gbuffer` ; primitives en sortie du découpage égales à celles de Vulkan (llvmpipe) **partout** : 466 dessins sur 466, 495 sur 495 avec élimination ; couleurs à ±2 ; débit du rendu de référence mesuré (3,6 à 7,4 M pixels/s à 1280 × 720, un thread) ; bande de garde du matériel non vérifiée |
+| **Tuiles et échantillonnage** (v0.15) : rendu de référence par tuiles d'écran sur plusieurs threads hôtes (vagues regroupant plusieurs sous-triangles), `image_sample` / `_l` / `_lz` et `s_wqm_b32` (au plus proche ou bilinéaire ; répétition, bord ou miroir ; un seul niveau), échantillonneur porté par le mot de texture ; Vulkan : un `VkSampler` par état | Expérimental | images identiques au bit près de 1 à 8 threads (100 images) ; @@README_SPEED@@ ; échantillonnage identique à un modèle C++ et au calcul Python du programme `sampling` ; Vulkan (llvmpipe) : au plus proche identique sauf en miroir sur les bords exacts des texels, bilinéaire à ±1 |
 | **Recompilation dynamique des blocs x86-64** (code hôte ré-encodé, vectoriel AVX2/FMA, division, cibles indirectes, TLB logicielle, blocs chaînés, W^X) | Expérimental | identique à l'interpréteur (programmes complets, mémoire comprise) ; 385 formes comparées au processeur réel ; ×29 sur `benchmark`, ×21 sur `vector` |
 | Exécution native des programmes de test (référence et mesures, sans isolation) | Expérimental | Linux ; chemin Windows compilé, non exécuté |
 | Logiciel PS5 : environnement système, GPU RDNA 2, audio, SSD | **Absent** | — |
@@ -219,6 +221,15 @@ comparées, et les primitives comptées par les deux rendus :
 build\windows-vs2022\bin\Release\ps5v-cli.exe x86run tests\x86\bin\gbuffer-static.elf --gpu compare
 ```
 
+Échantillonnage des textures (v0.15, [docs/gpu-rdna.md](docs/gpu-rdna.md) §13) : le programme `sampling`
+dessine un carré texturé dans les 18 états de l'échantillonneur (2 filtres × 9 adressages) sur 5 jeux de
+coordonnées, puis des triangles en perspective qui lisent deux textures avec deux échantillonneurs ; en mode
+`compare`, l'écart avec l'échantillonneur de Vulkan est mesuré :
+
+```powershell
+build\windows-vs2022\bin\Release\ps5v-cli.exe x86run tests\x86\bin\sampling-static.elf --gpu compare
+```
+
 Programmes multi-threads sur plusieurs cœurs (détails et mesures : [docs/x86-system.md](docs/x86-system.md)) :
 
 ```powershell
@@ -300,7 +311,7 @@ scripts/            analyse d'environnement, compilation Windows, shaders, progr
 - [docs/x86-performance.md](docs/x86-performance.md) — profils, synchronisation, recompilation dynamique : mesures et décision
 - [docs/gpu-commands.md](docs/gpu-commands.md) — processeur de commandes graphiques : format, règles, Vulkan, comparaisons, mesures
 - [docs/gpu-shaders.md](docs/gpu-shaders.md) — shaders de pixels : jeu d'instructions PVS, branches et boucles, traduction SPIR-V, textures, affichage, écarts mesurés
-- [docs/gpu-rdna.md](docs/gpu-rdna.md) — sous-ensemble de l'ISA RDNA 2 (gfx1030) : décodage, interprète par vagues, traduction SPIR-V, shaders de calcul (v0.11), pipeline graphique (v0.12), scènes 3D (v0.13), faces, bande de garde et cibles multiples (v0.14), validation
+- [docs/gpu-rdna.md](docs/gpu-rdna.md) — sous-ensemble de l'ISA RDNA 2 (gfx1030) : décodage, interprète par vagues, traduction SPIR-V, shaders de calcul (v0.11), pipeline graphique (v0.12), scènes 3D (v0.13), faces, bande de garde et cibles multiples (v0.14), rendu par tuiles et échantillonnage (v0.15), validation
 - [docs/roadmap.md](docs/roadmap.md) — étapes, critères de validation, prochaine étape
 - [docs/limitations.md](docs/limitations.md) — limites actuelles et blocages
 - [docs/pvx1-isa.md](docs/pvx1-isa.md) — spécification du processeur pédagogique et de la machine

@@ -1,11 +1,14 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <cstring>
 #include <format>
 #include <map>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gpu/CommandProcessor.h"
@@ -137,6 +140,45 @@ TEST(GpuSoftwareTest, TrianglesThatTileAnAreaCoverEachPixelExactlyOnce) {
         }
         for (int v : coverage) ASSERT_LE(v, 1);
     }
+}
+
+// v0.15: the pixels of a triangle drawn tile by tile (rasterizeBox) are those of the whole surface, with the same
+// weights, for tiles of every size and position (random triangles in 1/256 pixel, partly outside the surface).
+TEST(GpuSoftwareTest, TilesCoverTheSamePixelsWithTheSameWeights) {
+    using Pixel = std::array<int64_t, 6>;
+    std::mt19937 rng(2015);
+    const uint32_t w = 61, h = 47;
+    uint64_t pixels = 0;
+    for (int t = 0; t < 300; ++t) {
+        auto coord = [&](uint32_t size) { return static_cast<int32_t>(rng() % ((size + 20) * 256)) - 10 * 256; };
+        const Vertex a{coord(w), coord(h), 0}, b{coord(w), coord(h), 0}, c{coord(w), coord(h), 0};
+        std::vector<Pixel> whole;
+        SoftwareGpu::rasterize(a, b, c, w, h, [&](uint32_t x, uint32_t y, int64_t wa, int64_t wb, int64_t wc, int64_t area) {
+            whole.push_back({x, y, wa, wb, wc, area});
+        }, 8);
+        for (uint32_t tile : {1U, 5U, 8U, 16U, 64U}) {
+            std::vector<Pixel> tiled;
+            for (uint32_t y0 = 0; y0 < h; y0 += tile) {
+                for (uint32_t x0 = 0; x0 < w; x0 += tile) {
+                    const SoftwareGpu::Box box{x0, y0, std::min(w, x0 + tile), std::min(h, y0 + tile)};
+                    std::vector<Pixel> in;
+                    SoftwareGpu::rasterizeBox(a, b, c, box, [&](uint32_t x, uint32_t y, int64_t wa, int64_t wb, int64_t wc, int64_t area) {
+                        EXPECT_TRUE(x >= box.x0 && x < box.x1 && y >= box.y0 && y < box.y1);
+                        in.push_back({x, y, wa, wb, wc, area});
+                    }, 8);
+                    // Inside a tile: rows, then columns, as on the whole surface.
+                    EXPECT_TRUE(std::is_sorted(in.begin(), in.end(), [](const Pixel& p, const Pixel& q) {
+                        return std::pair(p[1], p[0]) < std::pair(q[1], q[0]);
+                    }));
+                    tiled.insert(tiled.end(), in.begin(), in.end());
+                }
+            }
+            std::sort(tiled.begin(), tiled.end(), [](const Pixel& p, const Pixel& q) { return std::pair(p[1], p[0]) < std::pair(q[1], q[0]); });
+            EXPECT_EQ(tiled, whole) << "triangle " << t << ", tuiles de " << tile;
+        }
+        pixels += whole.size();
+    }
+    EXPECT_GT(pixels, 50000U);
 }
 
 // Centres exactly on an edge: top and left edges are inside, bottom and right are not.

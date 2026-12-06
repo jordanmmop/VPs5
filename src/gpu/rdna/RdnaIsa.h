@@ -10,14 +10,14 @@
 // Wave32 only. Supported: the scalar (SOP1, SOP2, SOPK, SOPC, SOPP) and vector
 // (VOP1, VOP2, VOPC, VOP3 / VOP3B) instructions listed in RdnaOpcodes.inc
 // (opcode numbers read from llvm-mc by scripts/rdna-opcodes.py), image_load
-// (2D) and, since v0.11, the memory of compute shaders (s_buffer_load_*,
+// (2D), image_sample / image_sample_l / image_sample_lz (2D, v0.15) and, since v0.11, the memory of compute shaders (s_buffer_load_*,
 // buffer_load / store / atomic_* on raw buffers, LDS ds_*), DPP16 on VOP1 /
 // VOP2 and the cross-lane operations v_readlane, v_writelane, v_readfirstlane,
 // v_mbcnt_*, v_permlane(x)16, ds_bpermute_b32, ds_swizzle_b32, and since v0.12
 // the graphics pipeline: v_interp_p1 / p2 / mov_f32 and exp (mrt0, null, pos0,
 // param0..31). Everything else
 // is refused explicitly when decoding: other memory (global / flat / scalar
-// loads from an address, formatted buffers, GDS), DPP8, SDWA, s_wqm,
+// loads from an address, formatted buffers, GDS), DPP8, SDWA, s_wqm_b64,
 // 16-bit / 64-bit / packed arithmetic, wave64 operations.
 //
 // Pixel shader convention of the project (not a real driver's): 4 texture
@@ -84,10 +84,12 @@ struct Instruction {
     uint16_t simm16 = 0;  // SOPK / SOPP
     bool clamp = false;
     uint8_t omod = 0;     // 0, 1 = mul:2, 2 = mul:4, 3 = div:2
-    // image_load
+    // image_load, image_sample* (v0.15)
     uint8_t dmask = 0;
     bool unorm = false, glc = false, slc = false, dlc = false;
-    uint8_t resource = 0;  // first SGPR of the descriptor (image_load, s_buffer_load, buffer_*)
+    uint8_t resource = 0;  // first SGPR of the descriptor (image_load, image_sample*, s_buffer_load, buffer_*)
+    uint8_t sampler = 0;   // image_sample*: first SGPR of the sampler descriptor (v0.15)
+    bool nsa = false;      // MIMG: addresses in non-contiguous VGPRs (src[0..sources-1], v0.15)
     // memory (v0.11): byte offset of the instruction (SMEM 21 bits, MUBUF 12 bits, DS 16 bits or offset0
     // with offset1 for ds_read2 / ds_write2), soffset register (SMEM / MUBUF; reg::Null: none)
     uint32_t memOffset = 0;
@@ -110,6 +112,7 @@ struct Instruction {
 [[nodiscard]] const OpInfo& info(const Instruction& in);
 [[nodiscard]] bool isFloatOp(Op op);        // takes float sources (modifiers, denormal flushing)
 [[nodiscard]] bool isCompareX(Op op);       // v_cmpx_*: writes EXEC
+[[nodiscard]] bool writesCarryMask(const Instruction& in);  // VOP3B carry / borrow, v_*_co_ci_u32: writes sdst
 [[nodiscard]] bool isBranch(Op op);         // s_branch, s_cbranch_*
 [[nodiscard]] bool isCrossLane(const Instruction& in);  // reads other lanes (DPP, readlane, permlane, mbcnt...)
 [[nodiscard]] bool isMemoryStore(Op op);    // buffer_store_*, buffer_atomic_*, ds_write*, ds atomics

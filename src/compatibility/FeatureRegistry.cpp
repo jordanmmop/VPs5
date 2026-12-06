@@ -175,11 +175,24 @@ constexpr std::array kFeatures = {
             "avec une seule cible, plans de la vue sinon (règle de llvmpipe, pas celle du matériel). Élimination des faces "
             "avant / arrière (sens horaire ou antihoraire) après découpage. Paquet DRAW_RDNA_MRT : 8 cibles de couleur "
             "(mrt0 à mrt7) ; profondeur écrite par le shader (mrtz : test après le shader, NaN -> 0, bornée à [0, 1]). "
-            "Vulkan : passes de rendu à plusieurs cibles, cullMode / frontFace, FragDepth. Rendu de référence sur un thread.",
+            "Vulkan : passes de rendu à plusieurs cibles, cullMode / frontFace, FragDepth. Rendu de référence sur un thread "
+            "(par tuiles sur plusieurs threads depuis la v0.15).",
             "référence identique à un modèle C++ et au calcul Python du programme gbuffer (toutes les cibles et la "
             "profondeur, 720 triangles dont 298 éliminés) ; primitives en sortie du découpage égales à celles de Vulkan "
             "(llvmpipe) partout : 466 dessins sur 466, 495 sur 495 avec élimination ; couleurs à ±2 ; débit mesuré (3,6 à "
             "7,4 M pixels/s à 1280 x 720) ; 8 contre-épreuves détectées"},
+    Feature{"Rendu", "Rendu de référence par tuiles et échantillonnage des textures RDNA 2 (v0.15)", S::Experimental,
+            "Rendu de référence parallèle : sommets, découpage et faces sur un thread, puis tuiles d'écran dessinées par "
+            "plusieurs threads hôtes, chaque tuile dans l'ordre du dessin, vagues regroupant plusieurs sous-triangles tant "
+            "qu'aucun pixel ne revient : images identiques au bit près quel que soit le nombre de threads. image_sample, "
+            "image_sample_l, image_sample_lz (adresses NSA) et s_wqm_b32 : filtre au plus proche ou bilinéaire, répétition, "
+            "bord ou miroir en u et en v (bits 12..8 du mot de texture), un seul niveau. Vulkan : un VkSampler par état. "
+            "Descripteur et échantillonneur jamais écrits par le programme (refus au chargement).",
+            "100 images des tuiles identiques à la référence d'un thread (1 à 8 threads, tuiles de 8 à 1024) ; débit 4 "
+            "threads / 1 thread mesuré en 1280 x 720 (@@SPEEDUP@@), aucune accélération en 64 x 48 ; échantillonnage "
+            "identique à un modèle C++ (198 images) et au calcul Python du programme sampling ; Vulkan (llvmpipe) : au plus "
+            "proche identique sauf en miroir sur les bords exacts des texels (llvmpipe réfléchit la coordonnée), bilinéaire "
+            "à ±1 ; 21 contre-épreuves détectées"},
     Feature{"x86-64", "Exécution native comparée", S::Experimental,
             "Les programmes de test s'exécutent aussi directement sur le processeur hôte (syscall remplacé par un "
             "piège) pour servir de référence et mesurer l'écart de vitesse ; appels mémoire et horloge de l'ABI v2 "

@@ -1274,11 +1274,159 @@ def gbuffer():
     return out
 
 
+# --- sampling (v0.15): image_sample, image_sample_l, image_sample_lz with the project's sampler ---
+def f32s(x):
+    """f32 with the overflow of float32 arithmetic: a result beyond the largest float32 rounds to infinity."""
+    try:
+        return f32(x)
+    except OverflowError:
+        return math.copysign(math.inf, x)
+
+
+def sample(tex, tw, th, state, s, t):
+    """The project's sampler (docs/gpu-rdna.md section 13): u = s tw, v = t th in float32 (not finite -> 0, kept in
+    [-2^30, 2^30]); nearest: texel (floor u, floor v); bilinear: the four texels around (u - 0.5, v - 0.5) weighted
+    (1 - a)(1 - b), a (1 - b), (1 - a) b, a b, the products added in that order; addressing per coordinate:
+    0 repeat, 1 clamp to edge, 2 mirrored repeat; channels byte / 255 (image_load). No denormal flushing (fixed
+    function)."""
+    def in_texels(c, n):
+        x = f32s(c * n)
+        if x != x or math.isinf(x):
+            return 0.0
+        return min(max(x, -2.0 ** 30), 2.0 ** 30)
+    def addr(i, n, mode):
+        if mode == 0:
+            return i % n  # Python: non-negative remainder
+        if mode == 2:
+            p = i % (2 * n)
+            return p if p < n else 2 * n - 1 - p
+        return min(max(i, 0), n - 1)
+    def texel(x, y):
+        word = tex[addr(y, th, (state >> 3) & 3) * tw + addr(x, tw, (state >> 1) & 3)]
+        return [f32_round(Fraction((word >> (8 * c)) & 0xFF, 255)) for c in range(4)]
+    uu, vv = in_texels(s, tw), in_texels(t, th)
+    if not state & 1:
+        return texel(math.floor(uu), math.floor(vv))
+    a, b = f32(uu - 0.5), f32(vv - 0.5)
+    x0, y0 = math.floor(a), math.floor(b)
+    al, be = f32(a - x0), f32(b - y0)
+    w = [f32(f32(1.0 - al) * f32(1.0 - be)), f32(al * f32(1.0 - be)), f32(f32(1.0 - al) * be), f32(al * be)]
+    q = [texel(x0, y0), texel(x0 + 1, y0), texel(x0, y0 + 1), texel(x0 + 1, y0 + 1)]
+    out = []
+    for c in range(4):
+        acc = f32(w[0] * q[0][c])
+        for n in range(1, 4):
+            acc = f32(acc + f32(w[n] * q[n][c]))
+        out.append(acc)
+    return out
+
+
+def sampling():
+    """The x86-64 program sampling (v0.15): gfx_ps_sample (s = (x + 0.5) c0 + c1, t = (y + 0.5) c2 + c3, mrt0 = the
+    sample) on a square covering the target for the 18 states and 5 sets of coordinates, gfx_ps_sample_uv
+    (image_sample_l and image_sample_lz of two textures, interpolated coordinates) on triangles in perspective,
+    from the LLVM IR sources and docs/gpu-rdna.md sections 11 to 13."""
+    st = [0x5A3B1E5EED15]
+    def nxt():
+        st[0] = (st[0] * 6364136223846793005 + 1442695040888963407) & M64
+        return st[0] >> 33
+    W, H, N = 64, 48, 60
+    tex0 = [nxt() & M32 for _ in range(13 * 10)]
+    tex1 = [nxt() & M32 for _ in range(16 * 8)]
+    textures = {3: (tex0, 13, 10), 4: (tex1, 16, 8)}
+
+    def fl(x):  # float mode 0x00: f32 denormals flushed, overflow to infinity
+        return flush(f32s(x))
+    def fma(a, b, c):
+        return flush(f32_round(Fraction(a) * Fraction(b) + Fraction(c)))
+    def vertex(x, y, w):
+        v = [f32(x * w), f32(y * w), f32(0.5 * w), w]
+        v += [f32_round(Fraction(nxt() % 256, 255)) for _ in range(4)]
+        v += [float(nxt() % 1024) / 1024.0, float(nxt() % 1024) / 1024.0, 0.0, 0.0]
+        return v
+    def bits(u):
+        return struct.unpack("<f", struct.pack("<I", u))[0]
+    def image_hash(px):
+        return fnv(b"".join(v.to_bytes(4, "little") for v in px))
+
+    out = "chargement : 0\n"
+    for _ in range(6):  # the square: gfx_ps_sample reads only the pixel position (every pixel drawn once)
+        vertex(0.0, 0.0, 1.0)
+    sets = [(3, 0x3D200000, 0xBF400000, 0x3D600000, 0xBF400000), (3, 0x3DE00000, 0xC0400000, 0x3E100000, 0xC0400000),
+            (4, 0x3D800000, 0xBF080000, 0x3E000000, 0xBF100000), (3, 0x7E800000, 0x00000000, 0xFE800000, 0x00000000),
+            (3, 0x3D200000, 0xBF400000, 0x00000000, 0x7FC00000)]
+    for filt in range(2):
+        hashes = b""
+        for surface, *cb in sets:
+            c = [bits(v) for v in cb]
+            tex, tw, th = textures[surface]
+            for au in range(3):
+                for av in range(3):
+                    state = filt | au << 1 | av << 3
+                    px = []
+                    for y in range(H):
+                        for x in range(W):
+                            s = fl(fl((x + 0.5) * c[0]) + c[1])
+                            t = fl(fl((y + 0.5) * c[2]) + c[3])
+                            px.append(outf(sample(tex, tw, th, state, s, t)))
+                    hashes += image_hash(px).to_bytes(8, "little")
+        label = "bilineaire" if filt else "plus proche"
+        out += f"{label} (9 adressages x 5 jeux de coordonnees) : {fnv(hashes)}\n"
+
+    vb = []
+    for _ in range(N):
+        xs = float(nxt() % (96 * 16) - 16 * 16) / 16.0
+        ys = float(nxt() % (72 * 16) - 12 * 16) / 16.0
+        w = 0.5 * 2.0 ** (nxt() % 4)
+        vb.append(vertex(f32(f32(xs / 32.0) - 1.0), f32(f32(ys / 24.0) - 1.0), w))
+    def interp(params, attr, chan, i, j):  # v_interp_p1 then v_interp_p2 (fused, P10 = p1 - p0)
+        p0, p1, p2 = (params[k][attr][chan] for k in range(3))
+        return fma(fl(p2 - p0), j, fma(fl(p1 - p0), i, p0))
+    def ps_sample_uv(params, i, j, st1, st2):
+        u, v = interp(params, 1, 0, i, j), interp(params, 1, 1, i, j)
+        s = fl(fl(u * 3.0) + -1.0)
+        t = fl(fl(v * 2.5) + -0.75)
+        a = sample(tex0, 13, 10, st1, s, t)  # image_sample_l, LOD ignored (one level)
+        b = sample(tex1, 16, 8, st2, t, s)   # image_sample_lz
+        col = [interp(params, 0, ch, i, j) for ch in range(3)]
+        return [fl(a[0] * col[0]), fl(a[1] * col[1]), fl(b[2] * col[2]), b[3]]
+    pairs = [(1 | 2 << 1 | 0 << 3, 0 | 1 << 1 | 2 << 3), (0, 1 | 1 << 1 | 1 << 3), (1 | 0 << 1 | 2 << 3, 2 << 1 | 0 << 3)]
+    hashes = b""
+    for st1, st2 in pairs:
+        px = [0xFF302010] * (W * H)
+        for t0 in range(0, N, 3):
+            tri = [(v[0:4], [v[4:8], [v[8], v[9], 0.0, 1.0]]) for v in vb[t0:t0 + 3]]  # gfx_vs_basic
+            poly, _ = clip_polygon([(tri[k][0], [1.0 if c == k else 0.0 for c in range(3)]) for k in range(3)], True)
+            params = [p for _, p in tri]
+            for f in range(1, len(poly) - 1):
+                sub = [poly[0], poly[f], poly[f + 1]]
+                screen, ws = [], []
+                for pos, _ in sub:
+                    x, y, z, w = pos
+                    fx = f32(f32(32.0 * f32(x / w)) + 32.0)
+                    fy = f32(f32(24.0 * f32(y / w)) + 24.0)
+                    screen.append((round(fx * 256.0), round(fy * 256.0)))
+                    ws.append(w)
+                def compose(cf, corner):
+                    return cf[0] * sub[0][1][corner] + cf[1] * sub[1][1][corner] + cf[2] * sub[2][1][corner]
+                for x, y, la, lb, lc in raster_weights(screen[0], screen[1], screen[2], W, H, 256):
+                    qa, qb, qc = la / ws[0], lb / ws[1], lc / ws[2]
+                    total = qa + qb + qc
+                    beta = (qa / total, qb / total, qc / total)
+                    px[y * W + x] = outf(ps_sample_uv(params, f32(compose(beta, 1)), f32(compose(beta, 2)), st1, st2))
+        hashes += image_hash(px).to_bytes(8, "little")
+    out += f"image_sample_l et image_sample_lz (perspective, 3 paires d'etats) : {fnv(hashes)}\n"
+    out += ("adressage 3 : -22\nbits 31 a 13 : -22\nechantillonnage dans un shader de sommets : -22\n"
+            "echantillonneur ecrit par le programme : -22\n")
+    return out
+
+
 if __name__ == "__main__":
-    which = sys.argv[1:] or ["vector", "calls", "gpu", "shaders", "rdna", "compute", "graphics", "scene3d", "gbuffer"]
+    which = sys.argv[1:] or ["vector", "calls", "gpu", "shaders", "rdna", "compute", "graphics", "scene3d", "gbuffer", "sampling"]
     for name in which:
         sys.stdout.write({"vector": vector, "calls": calls, "gpu": gpu, "shaders": shaders, "rdna": rdna,
-                          "compute": compute, "graphics": graphics, "scene3d": scene3d, "gbuffer": gbuffer}[name]())
+                          "compute": compute, "graphics": graphics, "scene3d": scene3d, "gbuffer": gbuffer,
+                          "sampling": sampling}[name]())
         if name == "scene3d":  # clipping counts of the reference renderer, for the test of the program
             c = CLIP3D
             sys.stderr.write(f"decoupage : {c['triangles']} triangles, {c['inside']} entiers, {c['clipped']} decoupes "

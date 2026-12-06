@@ -320,7 +320,25 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                     state = *q++;
                 }
                 for (unsigned k = 0; k < 4; ++k) d.buffers[k] = q[k];
-                for (unsigned k = 0; k < 4; ++k) d.textures[k] = q[4 + k];
+                for (unsigned k = 0; k < 4; ++k) {
+                    // v0.15: bits 12..8 = sampler of the slot (bilinear, addressing of u and v), bits 31..13 zero.
+                    const uint32_t word = q[4 + k];
+                    if (word == kNoTexture) {
+                        d.textures[k] = kNoTexture;
+                        continue;
+                    }
+                    d.textures[k] = word & 0xFF;
+                    d.samplers[k] = (word >> 8) & ((1U << kSamplerBits) - 1);
+                    if (word >> (8 + kSamplerBits)) {
+                        return fail(kErrInvalid, std::format("{} : texture {} : bits 31 a 13 non nuls (0x{:08X})", name, k, word));
+                    }
+                    for (const uint32_t mode : {samplerAddressU(d.samplers[k]), samplerAddressV(d.samplers[k])}) {
+                        if (mode > kAddressMirroredRepeat) {
+                            return fail(kErrInvalid, std::format("{} : texture {} : adressage {} inconnu (0 repetition, 1 bord, 2 miroir)",
+                                                                 name, k, mode));
+                        }
+                    }
+                }
                 for (unsigned k = 0; k < 8; ++k) d.constants[k] = q[8 + k];
                 d.index32 = (state & kDraw3dIndex32) != 0;
                 d.depthTest = (state & kDraw3dDepthTest) != 0;

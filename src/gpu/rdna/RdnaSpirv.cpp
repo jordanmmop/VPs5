@@ -336,8 +336,8 @@ private:
 
     void imageLoad(const rdna::Instruction& in) {
         const unsigned rs = in.resource;
-        const uint32_t vx = in.src[0].code - Vgpr0, vd = in.dst.code - Vgpr0;
-        const uint32_t x = ld(v_[vx]), y = ld(v_[vx + 1]);
+        const uint32_t vd = in.dst.code - Vgpr0;
+        const uint32_t x = ld(v_[in.src[0].code - Vgpr0]), y = ld(v_[in.src[1].code - Vgpr0]);
         const uint32_t wd = ld(s_[rs + 1]), ht = ld(s_[rs + 2]);
         const uint32_t inDescriptor = op(Op::LogicalAnd, tBool, {op(Op::ULessThan, tBool, {x, wd}), op(Op::ULessThan, tBool, {y, ht})});
         const int fixed = staticSlot(rs);
@@ -368,6 +368,29 @@ private:
         unsigned out = 0;
         for (uint32_t c = 0; c < 4; ++c) {
             if ((in.dmask >> c) & 1) vwrite(vd + out++, asUint(channel[c]), on);
+        }
+    }
+
+    // image_sample* (v0.15): Vulkan's sampler (VkSampler of the slot's state, set 0 binding 4 + slot), at LOD 0: the
+    // texture has one level and the same filter for magnification and minification, so the LOD (given by
+    // image_sample_l, from the quad's derivatives for image_sample) does not change the result. The descriptor and
+    // the sampler are those of fixed slots (buildRdnaProgram); no texture (size 0): 0, as the reference.
+    void imageSample(const rdna::Instruction& in) {
+        const unsigned k = in.resource / 8, j = in.sampler / 8;
+        const uint32_t vd = in.dst.code - Vgpr0;
+        const uint32_t coord = op(Op::CompositeConstruct, tV2Float_,
+                                  {asFloat(ld(v_[in.src[0].code - Vgpr0])), asFloat(ld(v_[in.src[1].code - Vgpr0]))});
+        const uint32_t sampled = op(Op::SampledImage, tSampledImage_, {op(Op::Load, tImage, {vTex[k]}), op(Op::Load, tSampler_, {vSamplers_[j]})});
+        const uint32_t texel = m_.id();
+        Module::emit(m_.code, Op::ImageSampleExplicitLod, {tV4Float, texel, sampled, coord, 0x2 /* Lod */, f32(0.0F)});
+        const uint32_t present = op(Op::LogicalAnd, tBool, {op(Op::INotEqual, tBool, {pushConstant(8 + 2 * k), u32(0)}),
+                                                            op(Op::INotEqual, tBool, {pushConstant(9 + 2 * k), u32(0)})});
+        const uint32_t on = active();
+        unsigned out = 0;
+        for (uint32_t c = 0; c < 4; ++c) {
+            if (!((in.dmask >> c) & 1)) continue;
+            const uint32_t v = op(Op::Select, tFloat, {present, op(Op::CompositeExtract, tFloat, {texel, c}), f32(0.0F)});
+            vwrite(vd + out++, asUint(v), on);
         }
     }
 
@@ -756,6 +779,9 @@ private:
     // Pixel shader (v0.14): one output per exported target (location k = mrtk), FragDepth for mrtz.
     std::array<std::array<uint32_t, 4>, kRdnaMaxTargets> colours_{};
     std::array<uint32_t, kRdnaMaxTargets> vOuts_{};
+    // image_sample* (v0.15): a sampler per slot, set 0 bindings 4 to 7.
+    std::array<uint32_t, kTextureSlots> vSamplers_{};
+    uint32_t tSampler_ = 0, tSampledImage_ = 0, tV2Float_ = 0;
     uint32_t exported_ = 0, depth_ = 0, vFragDepth_ = 0;
 
     void declareBuffers(uint32_t set, bool readOnly) {
@@ -816,6 +842,24 @@ private:
                 vTex[s] = variable(tPtrImage, kUniformConstant);
                 Module::emit(m_.decorations, Op::Decorate, {vTex[s], kDecDescriptorSet, 0});
                 Module::emit(m_.decorations, Op::Decorate, {vTex[s], kDecBinding, s});
+            }
+            const bool sampling = std::any_of(p_.code.begin(), p_.code.end(), [](const rdna::Instruction& in) {
+                return rdna::info(in).format == rdna::Format::MIMG && in.op != RdnaOp::IMAGE_LOAD;
+            });
+            if (sampling) {
+                tSampler_ = m_.id();
+                Module::emit(g, Op::TypeSampler, {tSampler_});
+                tSampledImage_ = m_.id();
+                Module::emit(g, Op::TypeSampledImage, {tSampledImage_, tImage});
+                tV2Float_ = m_.id();
+                Module::emit(g, Op::TypeVector, {tV2Float_, tFloat, 2});
+                const uint32_t tPtrSampler = m_.id();
+                Module::emit(g, Op::TypePointer, {tPtrSampler, kUniformConstant, tSampler_});
+                for (unsigned s = 0; s < kTextureSlots; ++s) {
+                    vSamplers_[s] = variable(tPtrSampler, kUniformConstant);
+                    Module::emit(m_.decorations, Op::Decorate, {vSamplers_[s], kDecDescriptorSet, 0});
+                    Module::emit(m_.decorations, Op::Decorate, {vSamplers_[s], kDecBinding, kTextureSlots + s});
+                }
             }
         }
         tV3Float_ = m_.id();
@@ -1347,7 +1391,13 @@ private:
             }
             case rdna::Format::SOP1: sop1(in); return;
             case rdna::Format::SOP2: sop2(in); return;
-            case rdna::Format::MIMG: imageLoad(in); return;
+            case rdna::Format::MIMG:
+                if (in.op == RdnaOp::IMAGE_LOAD) {
+                    imageLoad(in);
+                } else {
+                    imageSample(in);
+                }
+                return;
             case rdna::Format::SMEM:
             case rdna::Format::MUBUF:
             case rdna::Format::DS: memory(in); return;
@@ -1374,6 +1424,14 @@ private:
         auto bxor = [&](uint32_t x, uint32_t y) { return op(Op::BitwiseXor, tUint, {x, y}); };
         switch (in.op) {
             case RdnaOp::S_MOV_B32: d = a; break;
+            case RdnaOp::S_WQM_B32: {  // v0.15: nibbles with a bit set -> 0xF (lane model: this lane's quad alone,
+                                       // Vulkan runs the helper invocations of the derivatives by itself)
+                uint32_t x = bor(a, op(Op::ShiftRightLogical, tUint, {a, u32(1)}));
+                x = bor(x, op(Op::ShiftRightLogical, tUint, {x, u32(2)}));
+                d = op(Op::IMul, tUint, {band(x, u32(0x11111111U)), u32(0xF)});
+                sccFromD = true;
+                break;
+            }
             case RdnaOp::S_CMOV_B32: d = op(Op::Select, tUint, {sccBool(), a, sread(in, in.dst)}); break;
             case RdnaOp::S_NOT_B32: d = bnot(a); sccFromD = true; break;
             case RdnaOp::S_BREV_B32: d = op(Op::BitReverse, tUint, {a}); break;

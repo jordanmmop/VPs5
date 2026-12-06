@@ -7,7 +7,7 @@
 000030  ds_write_b32 v1, v2 gds
 000038  ds_read_u8 v1, v2
 000040  tbuffer_load_format_x v1, v0, s[0:3], 0 format:[BUF_FMT_32_FLOAT] offen
-000048  s_wqm_b32 exec_lo, exec_lo
+000048  s_wqm_b64 s[0:1], s[2:3]
 00004c  v_div_scale_f32 v1, vcc_lo, v2, v2, v3
 000054  v_fract_f32_e32 v1, v2
 000058  s_and_b64 exec, exec, s[2:3]
@@ -20,11 +20,17 @@
 00008c  exp prim v0, off, off, off
 000094  v_interp_p1_f32_e64 v2, v0, attr1.x
 00009c  v_interp_p1ll_f16 v1, v0, attr0.x
-0000a4  image_sample v[0:3], v[4:5], s[8:15], s[16:19] dmask:0xf dim:SQ_RSRC_IMG_2D
-0000ac  image_load v[4:8], v[8:9], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm tfe
-0000b4  image_load v[4:7], v[8:10], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D_ARRAY unorm
-0000bc  v_add_f16_e32 v1, v2, v3
-0000c0  v_pk_add_f16 v1, v2, v3
-0000c8  v_cndmask_b32_e64 v8, v1, v2, exec_lo/*Invalid register, operand has 'SReg_1_XEXEC' register class*/
-0000d0  v_add_f32_sdwa v1, v2, v3 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_1 src1_sel:DWORD
-0000d8  v_mad_u32_u16 v1, v2, v3, v4 op_sel:[1,0,0,0]
+0000a4  image_sample_c v[0:3], v[4:6], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
+0000ac  image_sample_d v[0:3], v[4:9], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
+0000b4  image_sample_b v[0:3], v[4:6], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
+0000bc  image_gather4 v[0:3], v[4:5], s[8:15], s[12:15] dmask:0x1 dim:SQ_RSRC_IMG_2D
+0000c4  image_sample v[0:3], v[4:5], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D unorm
+0000cc  image_sample v[0:3], v[4:6], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D_ARRAY
+0000d4  image_sample v[0:1], v[4:5], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D d16
+0000dc  image_load v[4:8], v[8:9], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm tfe
+0000e4  image_load v[4:7], v[8:10], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D_ARRAY unorm
+0000ec  v_add_f16_e32 v1, v2, v3
+0000f0  v_pk_add_f16 v1, v2, v3
+0000f8  v_cndmask_b32_e64 v8, v1, v2, exec_lo/*Invalid register, operand has 'SReg_1_XEXEC' register class*/
+000100  v_add_f32_sdwa v1, v2, v3 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_1 src1_sel:DWORD
+000108  v_mad_u32_u16 v1, v2, v3, v4 op_sel:[1,0,0,0]
