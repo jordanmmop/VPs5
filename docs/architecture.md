@@ -129,7 +129,8 @@ cibles, `cullMode` / `frontFace` dans l'état du pipeline et `FragDepth` dans le
 `drawRdnaPipeline` fait la première passe (sommets, découpage, faces) sur un thread, range les sous-triangles
 par tuiles d'écran et dessine les tuiles sur plusieurs threads hôtes (`std::jthread`), chaque tuile dans
 l'ordre du dessin, ses vagues regroupant les fragments de plusieurs sous-triangles tant qu'aucun pixel ne
-revient (images identiques quel que soit le nombre de threads) ; `image_sample*` lit l'échantillonneur de
+revient (images identiques quel que soit le nombre de threads), ses tableaux gardés d'un dessin à l'autre ;
+`image_sample*` lit l'échantillonneur de
 l'emplacement (mots 4 à 7 du descripteur, porté par les bits 12..8 du mot de texture du paquet) ; `VulkanGpu`
 crée un `VkSampler` par état et le lie à côté des textures.
 

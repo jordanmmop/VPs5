@@ -122,6 +122,26 @@ private:
     unsigned rdnaThreads_ = defaultThreads();
     unsigned rdnaTile_ = 64;
     bool gather_ = true;
+    // Buffers of drawRdnaPipeline kept from one draw to the next (v0.15): reused instead of allocated, and their
+    // pages touched for the first time, at every draw (which cost more than the drawing on a 64 x 48 target).
+    struct RdnaSubTriangle {
+        std::array<Vertex, 3> screen{};
+        std::array<double, 3> w{}, zn{};
+        std::array<std::array<double, 3>, 3> weights{};  // weights[k]: clipping weights of the sub-triangle's vertex k
+        uint32_t triangle = 0;                            // in rdnaTris_
+    };
+    struct RdnaTileScratch {  // one per thread
+        std::vector<RdnaFragment> fragments;
+        std::vector<float> depths;
+        std::vector<RdnaExports> out;
+        std::vector<uint8_t> pending;  // per pixel of the tile: a fragment gathered and not yet written
+    };
+    std::vector<uint32_t> rdnaIds_;
+    std::vector<RdnaExports> rdnaVertices_;
+    std::vector<std::array<RdnaExports, 3>> rdnaTris_;  // the triangles with something to draw
+    std::vector<RdnaSubTriangle> rdnaSubs_;
+    std::vector<std::vector<uint32_t>> rdnaBins_;  // per tile: its sub-triangles, in order
+    std::vector<RdnaTileScratch> rdnaScratch_;
     ClipStats clip_;
     uint64_t fragments_ = 0;
     uint64_t pixelWaves_ = 0;

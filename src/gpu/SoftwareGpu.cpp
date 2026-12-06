@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <functional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -367,7 +368,8 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
         if (d.buffers[k] != kNoBuffer) buffers[k].bytes = std::span<uint8_t>(surfaces_[d.buffers[k]].pixels);
     }
     // Vertex of each position of the list: its index (index buffer, little-endian) or the position.
-    std::vector<uint32_t> ids(d.count);
+    std::vector<uint32_t>& ids = rdnaIds_;
+    ids.resize(d.count);
     for (uint32_t v = 0; v < d.count; ++v) {
         if (d.indices == kNoBuffer) {
             ids[v] = v;
@@ -377,7 +379,8 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
         ids[v] = d.index32 ? uint32_t{at[0]} | uint32_t{at[1]} << 8 | uint32_t{at[2]} << 16 | uint32_t{at[3]} << 24
                            : uint32_t{at[0]} | uint32_t{at[1]} << 8;
     }
-    std::vector<RdnaExports> vertices(d.count);
+    std::vector<RdnaExports>& vertices = rdnaVertices_;
+    vertices.assign(d.count, RdnaExports{});
     for (uint32_t v = 0; v < d.count; v += rdnaLanes_) {
         const std::size_t n = std::min<std::size_t>(rdnaLanes_, d.count - v);
         const std::string why = runRdnaVertexWave(vs, std::span(ids).subspan(v, n), buffers, std::span(vertices).subspan(v, n));
@@ -404,17 +407,14 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
     const bool guardBand = usesGuardBand(d);
 
     // 1. In order: clipping, fan, facing, 1/256 pixel.
-    struct SubTriangle {
-        std::array<Vertex, 3> screen{};
-        std::array<double, 3> w{}, zn{};
-        std::array<std::array<double, 3>, 3> weights{};  // weights[k]: clipping weights of the sub-triangle's vertex k
-        uint32_t triangle = 0;                            // in tris
-    };
-    std::vector<std::array<RdnaExports, 3>> tris;  // the triangles with something to draw
-    std::vector<SubTriangle> subs;
+    using SubTriangle = RdnaSubTriangle;
+    std::vector<std::array<RdnaExports, 3>>& tris = rdnaTris_;
+    std::vector<SubTriangle>& subs = rdnaSubs_;
+    tris.clear();
+    subs.clear();
     for (uint32_t t = 0; t + 2 < d.count; t += 3) {
         ++clip_.triangles;
-        const std::array<RdnaExports, 3> tri = {vertices[t], vertices[t + 1], vertices[t + 2]};
+        const RdnaExports* const tri = &vertices[t];
         std::array<ClipVertex, 3> corners{};
         bool usable = true;
         for (unsigned k = 0; k < 3; ++k) {
@@ -471,7 +471,7 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
                 }
             }
             if (!stored) {
-                tris.push_back(tri);
+                tris.push_back({tri[0], tri[1], tri[2]});
                 stored = true;
             }
             st.triangle = static_cast<uint32_t>(tris.size() - 1);
@@ -482,7 +482,9 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
     // 2. Tiles: the sub-triangles whose bounding box (in pixels, conservative) touches each one, in order.
     const uint32_t tile = rdnaTile_;
     const uint32_t tilesX = (width + tile - 1) / tile, tilesY = (height + tile - 1) / tile;
-    std::vector<std::vector<uint32_t>> bins(std::size_t{tilesX} * tilesY);
+    std::vector<std::vector<uint32_t>>& bins = rdnaBins_;
+    bins.resize(std::size_t{tilesX} * tilesY);
+    for (std::vector<uint32_t>& b : bins) b.clear();
     for (uint32_t s = 0; s < subs.size(); ++s) {
         const std::array<Vertex, 3>& v = subs[s].screen;
         // Pixel x is covered only if its centre 256 x + 128 is in [min, max].
@@ -504,12 +506,7 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
         std::string error;
     };
     std::vector<TileResult> results(bins.size());
-    struct Scratch {
-        std::vector<RdnaFragment> fragments;
-        std::vector<float> depths;
-        std::vector<RdnaExports> out;
-        std::vector<uint8_t> pending;  // per pixel of the tile: a fragment gathered and not yet written
-    };
+    using Scratch = RdnaTileScratch;
     auto drawTile = [&](std::size_t index, Scratch& s) {
         const uint32_t tx = static_cast<uint32_t>(index % tilesX), ty = static_cast<uint32_t>(index / tilesX);
         const Box box{tx * tile, ty * tile, std::min(width, (tx + 1) * tile), std::min(height, (ty + 1) * tile)};
@@ -619,8 +616,7 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
         flush();
     };
     std::atomic<std::size_t> next{0};
-    auto work = [&] {
-        Scratch s;
+    auto work = [&](Scratch& s) {
         for (std::size_t i = next++; i < bins.size(); i = next++) {
             if (bins[i].empty()) continue;
             try {
@@ -632,10 +628,11 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
     };
     const std::size_t busy = static_cast<std::size_t>(std::count_if(bins.begin(), bins.end(), [](const auto& b) { return !b.empty(); }));
     const unsigned threads = static_cast<unsigned>(std::min<std::size_t>(rdnaThreads_, std::max<std::size_t>(busy, 1)));
+    if (rdnaScratch_.size() < threads) rdnaScratch_.resize(threads);
     {
         std::vector<std::jthread> pool;
-        for (unsigned k = 1; k < threads; ++k) pool.emplace_back(work);
-        work();
+        for (unsigned k = 1; k < threads; ++k) pool.emplace_back(work, std::ref(rdnaScratch_[k]));
+        work(rdnaScratch_[0]);
     }
     for (const TileResult& r : results) {
         fragments_ += r.fragments;

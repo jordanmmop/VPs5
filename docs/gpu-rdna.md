@@ -681,6 +681,13 @@ et les shaders sont toujours écrits pour le projet et compilés par LLVM.
    aucune image.
 6. **Erreurs** : une vague arrêtée (boucle sans fin : 2²² instructions) arrête sa tuile ; les autres tuiles vont
    jusqu'au bout, puis l'erreur de la première tuile (dans l'ordre des lignes) est signalée.
+7. **Tampons gardés** : les tableaux du dessin (sommets ombrés, triangles et sous-triangles retenus, listes des
+   tuiles, fragments et sorties de chaque thread) restent alloués d'un dessin à l'autre. Alloués à chaque
+   dessin, ils grandissaient dans de la mémoire neuve (défauts de page) : la v0.15 était alors **jusqu'à 1,47 ×
+   plus lente que la v0.14** en 64 × 48 pour presque le même nombre d'instructions (callgrind, ramené au même
+   nombre de dessins : 1,08 G contre 1,07 G).
+8. Avec des tuiles de 64 pixels, une cible de 64 × 48 n'a **qu'une tuile** : un seul thread dessine, quel que
+   soit `N` (§13.7).
 
 Mesuré par `ps5v-cli` ou par les tests : `SoftwareGpu::rdnaPixelWaves()` (vagues exécutées) et
 `rdnaFragments()` (fragments ombrés).
@@ -785,7 +792,9 @@ l'échantillonneur d'un emplacement sans texture, qu'un programme peut lire ; l'
 identique » échouait sur 7 722 pixels, d'où l'étude du miroir de llvmpipe (§13.5) ; `s_wqm_b32` rendu sans
 effet n'était vu par aucun test (les voies ajoutées n'exportent rien), d'où le test de l'instruction seule ;
 l'interprète x86-64 n'a pas `bextr`, que Clang produisait dans `sampling.c` (fonction de hachage gardée hors
-ligne).
+ligne) ; la première mesure de débit montrait la v0.15 plus lente que la v0.14 en 64 × 48 (jusqu'à 1,47 ×) :
+callgrind donnait le même nombre d'instructions, le temps partait dans les tableaux réalloués à chaque dessin,
+désormais gardés (§13.1, point 7).
 
 ### 13.7 Débit
 
@@ -799,5 +808,6 @@ ligne).
   bilinéaire à ±1 (poids en virgule fixe de llvmpipe).
 - Échantillonneur fixé par le dessin (pas de descripteur calculé par le shader) ; descripteurs au format du
   projet.
-- Le rendu par tuiles n'accélère que les grandes cibles : en 64 × 48, la première passe (sommets, découpage)
-  sur un thread et la création des threads dominent (§13.7).
+- Le rendu par tuiles n'accélère que les grandes cibles : en 64 × 48, avec des tuiles de 64 pixels, il n'y a
+  qu'une tuile, donc un seul thread (des tuiles plus petites n'ont pas été mesurées) ; la première passe
+  (sommets, découpage, faces) reste sur un thread à toutes les tailles (§13.7).

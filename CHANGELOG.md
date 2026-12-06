@@ -33,6 +33,9 @@ Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable
 - Mesure de débit (`Rdna3dTest.ReferenceThroughput`) : 1 à 4 threads, vagues regroupées ou par
   sous-triangle, meilleur dessin sur 3 tours entrelacés (la machine de mesure est partagée).
 - Décodage comparé à `llvm-objdump` et `spirv-val` : 23 shaders (les deux nouveaux compris).
+- Rendu de référence RDNA 2 : tableaux du dessin (sommets, triangles, sous-triangles, tuiles, fragments)
+  gardés d'un dessin à l'autre. Réalloués à chaque dessin, ils rendaient la v0.15 jusqu'à 1,47 × plus lente
+  que la v0.14 en 64 × 48, pour presque le même nombre d'instructions (callgrind).
 
 ### Mesuré
 @@CHANGELOG_BENCH@@
