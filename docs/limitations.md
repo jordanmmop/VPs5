@@ -56,7 +56,7 @@
 | Vérification | Résultat |
 |---|---|
 | Compilation Linux GCC 13.3 (Debug et Release, `-Wall -Wextra -Wconversion…`, 0 avertissement) | faite |
-| 290 tests CTest (unitaires, intégration, homebrew, CLI) sous Linux, Debug, Release et interface | **tous réussis** (286 exécutés ; les quatre mesures de débit, shaders PVS, RDNA 2, calcul RDNA 2 et rendu de référence 3D, sont sautées sauf `PS5V_SHADER_BENCH=1`) |
+| 303 tests CTest (unitaires, intégration, homebrew, CLI) sous Linux, Debug, Release et interface | **tous réussis** (299 exécutés ; les quatre mesures de débit, shaders PVS, RDNA 2, calcul RDNA 2 et rendu de référence 3D, sont sautées sauf `PS5V_SHADER_BENCH=1`) |
 | Sous-ensemble RDNA 2 : décodage contre `llvm-objdump` (4 586 + 462 instructions), 7 shaders contre le modèle de leur source et contre Vulkan, programmes aléatoires du sous-ensemble, programme `rdna` recalculé en Python | **identiques** (llvmpipe) ; écarts mesurés et expliqués pour rcp / rsq / sqrt et la couleur interpolée ; pas de vrai GPU RDNA 2 |
 | Shaders de calcul RDNA 2 (v0.11) : 6 shaders contre le modèle de leur source et contre Vulkan, programmes aléatoires en vagues de calcul, programme `compute` recalculé en Python | **identiques** (llvmpipe) ; pas de vrai GPU RDNA 2 |
 | Pipeline graphique RDNA 2 (v0.12) : 6 shaders contre le modèle de leur source, images de référence contre Vulkan, écart d'interpolation, programme `graphics` recalculé en Python | référence **identique** aux modèles et à Python ; Vulkan (llvmpipe) : couverture identique, couleurs identiques à w = 1 et ±1 en perspective, interpolation à 1,46 ulp en moyenne (w = 1) ; pas de vrai GPU RDNA 2 |

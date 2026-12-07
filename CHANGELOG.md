@@ -39,6 +39,8 @@ Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable
   5 niveaux ajoutée), fragments par vague et part de voies auxiliaires.
 - Décodage comparé à `llvm-objdump` et `spirv-val` : 25 shaders (les deux nouveaux compris).
 - `.gitignore` : fichiers compilés de Python (un `.pyc` versionné par erreur en a été retiré).
+- 303 tests CTest (299 exécutés, les 4 mesures de débit sautées sauf `PS5V_SHADER_BENCH=1`), réussis en Debug,
+  Release et avec l'interface ; compilation MinGW sans avertissement.
 
 ### Mesuré
 - **Gain du pré-décodage** (même binaire, chemin générique contre pré-décodé, meilleur de 3 passes, machine à
