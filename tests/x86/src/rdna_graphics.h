@@ -33,6 +33,21 @@ static const u32 rdna_gfx_ps_gbuffer[35] = {
     0xF800100F, 0x06050402, 0x020E0EFF, 0x7FC00000, 0xF800101F, 0x010B0003,
     0xF800102F, 0x060A0908, 0xF8001881, 0x00000007, 0xBF810000,
 };
+// gfx_ps_mip.ll : 16 instructions, 72 octets (pixels)
+static const u32 rdna_gfx_ps_mip_flags = 0x00 << 8 | 0x2u << 16;
+static const u32 rdna_gfx_ps_mip[18] = {
+    0xBE89037E, 0xBEFE097E, 0xBEFC0328, 0xC8080400, 0xC8000500, 0xC8090401,
+    0xC8010501, 0x10020420, 0x10040022, 0x06000221, 0x06020423, 0x877E097E,
+    0xF0800F08, 0x00200000, 0xBF8C3F70, 0xF800180F, 0x03020100, 0xBF810000,
+};
+// gfx_ps_mip_bias.ll : 17 instructions, 76 octets (pixels)
+static const u32 rdna_gfx_ps_mip_bias_flags = 0x00 << 8 | 0x2u << 16;
+static const u32 rdna_gfx_ps_mip_bias[19] = {
+    0xBE81037E, 0xBEFE097E, 0xBEFC0328, 0xC8080400, 0xC8000500, 0xC8090401,
+    0xC8010501, 0x10020420, 0x10000022, 0x06020221, 0x06040023, 0x7E000224,
+    0x877E017E, 0xF0940F08, 0x00620000, 0xBF8C3F70, 0xF800180F, 0x03020100,
+    0xBF810000,
+};
 // gfx_ps_mrt8.ll : 22 instructions, 120 octets (pixels)
 static const u32 rdna_gfx_ps_mrt8_flags = 0x00 << 8 | 0x2u << 16;
 static const u32 rdna_gfx_ps_mrt8[30] = {

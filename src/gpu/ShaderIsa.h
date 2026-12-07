@@ -30,6 +30,7 @@
 // by Vulkan (2.5 ulp...), and denormals may be flushed by a GPU: those
 // differences are measured, not hidden.
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -100,20 +101,60 @@ struct ShaderPixel {
 };
 
 // Sampler of a texture slot (v0.15, image_sample* of the RDNA 2 pixel shaders with export): bit 0 bilinear filter
-// (otherwise nearest), bits 2..1 addressing of u, bits 4..3 of v (kAddress*). Given by bits 12..8 of the texture
-// words of DRAW_RDNA, DRAW_RDNA_3D and DRAW_RDNA_MRT (docs/gpu-rdna.md section 13).
+// (otherwise nearest), bits 2..1 addressing of u, bits 4..3 of v (kAddress*). v0.16: bit 5 linear filtering between
+// the levels of a mipmapped texture (otherwise the nearest level), bits 9..6 = the texture's levels - 1 (1 to 16).
+// Given by bits 17..8 of the texture words of DRAW_RDNA, DRAW_RDNA_3D and DRAW_RDNA_MRT (docs/gpu-rdna.md
+// sections 13 and 15).
 inline constexpr uint32_t kSamplerBilinear = 1;
+inline constexpr uint32_t kSamplerMipLinear = 1U << 5;
 inline constexpr uint32_t kAddressRepeat = 0, kAddressClampToEdge = 1, kAddressMirroredRepeat = 2;
-inline constexpr uint32_t kSamplerBits = 5;  // bits used
-inline constexpr uint32_t samplerState(bool bilinear, uint32_t addressU, uint32_t addressV) {
-    return (bilinear ? kSamplerBilinear : 0U) | (addressU << 1) | (addressV << 3);
+inline constexpr uint32_t kSamplerBits = 10;  // bits used
+inline constexpr uint32_t kMaxMipLevels = 16;
+inline constexpr uint32_t samplerState(bool bilinear, uint32_t addressU, uint32_t addressV, uint32_t levels = 1,
+                                       bool mipLinear = false) {
+    return (bilinear ? kSamplerBilinear : 0U) | (addressU << 1) | (addressV << 3) | (mipLinear ? kSamplerMipLinear : 0U) |
+           ((levels - 1) & 15) << 6;
 }
 inline constexpr uint32_t samplerAddressU(uint32_t sampler) { return (sampler >> 1) & 3; }
 inline constexpr uint32_t samplerAddressV(uint32_t sampler) { return (sampler >> 3) & 3; }
+inline constexpr uint32_t samplerLevels(uint32_t sampler) { return ((sampler >> 6) & 15) + 1; }
 
-// Texture access of the executor: size of a slot (0 x 0 = no texture), texel and sampler (v0.15).
+// Mip chain of a texture (v0.16): its levels stacked in one surface, level l (max(1, W >> l) x max(1, H >> l)
+// texels, W x H = level 0) at x = 0, y = the sum of the heights of the levels before it; the surface is W wide and
+// exactly as high as the chain.
+inline constexpr uint32_t mipLevelSize(uint32_t size, uint32_t level) { return std::max<uint32_t>(1, size >> level); }
+inline constexpr uint64_t mipChainHeight(uint32_t height, uint32_t levels) {
+    uint64_t sum = 0;
+    for (uint32_t l = 0; l < levels; ++l) sum += mipLevelSize(height, l);
+    return sum;
+}
+inline constexpr uint32_t mipLevelY(uint32_t height, uint32_t level) { return static_cast<uint32_t>(mipChainHeight(height, level)); }
+// Height of level 0 of a chain of `levels` levels filling a surface `surfaceHeight` high (the chain's height grows
+// with that of level 0, so there is at most one); 0 when there is none.
+inline constexpr uint32_t mipBaseHeight(uint32_t surfaceHeight, uint32_t levels) {
+    uint32_t lo = 1, hi = surfaceHeight;
+    while (lo < hi) {
+        const uint32_t mid = lo + (hi - lo) / 2;
+        if (mipChainHeight(mid, levels) < surfaceHeight) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return surfaceHeight != 0 && mipChainHeight(lo, levels) == surfaceHeight ? lo : 0;
+}
+// Most levels of a W x H level 0 (Vulkan: floor(log2(max(W, H))) + 1).
+inline constexpr uint32_t mipMaxLevels(uint32_t width, uint32_t height) {
+    uint32_t n = 1;
+    for (uint32_t m = std::max(width, height); m > 1; m >>= 1) ++n;
+    return n;
+}
+
+// Texture access of the executor: size of a slot (0 x 0 = no texture; v0.16: of its level 0), texel (coordinates in
+// the surface: the levels are stacked) and sampler (v0.15).
 struct ShaderTextures {
     std::array<uint32_t, kTextureSlots> width{}, height{};
+    std::array<uint32_t, kTextureSlots> levels{1, 1, 1, 1};  // v0.16
     std::array<uint32_t, kTextureSlots> sampler{};
     std::function<uint32_t(unsigned slot, uint32_t x, uint32_t y)> texel;
 };

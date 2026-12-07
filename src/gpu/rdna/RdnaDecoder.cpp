@@ -434,7 +434,7 @@ std::string decode(std::span<const uint32_t> words, std::vector<Instruction>& ou
                 if (at + 1 >= words.size()) return fail("instruction MIMG tronquee");
                 const uint32_t w1 = words[at + 1];
                 const std::string what = info(in.op).name;
-                const bool sample = in.op != Op::IMAGE_LOAD;  // image_sample, _l, _lz (v0.15)
+                const bool sample = in.op != Op::IMAGE_LOAD;  // image_sample, _l, _lz (v0.15), _b (v0.16)
                 const unsigned nsa = (w >> 1) & 3, dim = (w >> 3) & 7;
                 // NSA (v0.15): the addresses after the first one in nsa more words, one byte each.
                 size = 2 + nsa;
@@ -453,8 +453,9 @@ std::string decode(std::span<const uint32_t> words, std::vector<Instruction>& ou
                 in.dst = Operand{static_cast<uint16_t>(((w1 >> 8) & 0xFF) + reg::Vgpr0),
                                  static_cast<uint8_t>(std::popcount(static_cast<unsigned>(in.dmask)))};
                 // Addresses, one VGPR each: x, y (image_load: integers), s, t (sampling: floats), then the LOD of
-                // image_sample_l; contiguous from VADDR, or (NSA) VADDR then the bytes of the next words.
-                const unsigned addresses = in.op == Op::IMAGE_SAMPLE_L ? 3 : 2;
+                // image_sample_l; image_sample_b: the LOD bias first, then s, t (v0.16); contiguous from VADDR, or
+                // (NSA) VADDR then the bytes of the next words.
+                const unsigned addresses = in.op == Op::IMAGE_SAMPLE_L || in.op == Op::IMAGE_SAMPLE_B ? 3 : 2;
                 in.nsa = nsa != 0;
                 if (in.nsa && addresses - 1 > 4 * nsa) return fail(what + " : adresses NSA manquantes");
                 for (unsigned k = 0; k < addresses; ++k) {

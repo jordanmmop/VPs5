@@ -28,14 +28,17 @@ public:
     void draw(unsigned id, std::span<const Vertex> vertices, Shading shading) override;
     void loadProgram(unsigned id, const ShaderProgram& program) override;
     void loadRdnaProgram(unsigned id, const RdnaProgram& program) override;
-    // Lanes per wave of the RDNA 2 programs (32 by default; 1..32, for the tests).
+    // Lanes per wave of the RDNA 2 programs (32 by default; 1..32, for the tests). v0.16: the pixel waves of
+    // drawRdnaPipeline hold whole 2 x 2 quads, so they take this number rounded down to a multiple of 4 (at least 4).
     void setRdnaWaveLanes(unsigned lanes) { rdnaLanes_ = std::clamp(lanes, 1U, 32U); }
+    [[nodiscard]] unsigned rdnaPixelLanes() const { return std::max(4U, rdnaLanes_ & ~3U); }
     // Tiled rendering of drawRdnaPipeline (v0.15): host threads (1..kMaxRdnaThreads; default: the host's hardware
-    // threads, at most 8) and side of the square screen tiles in pixels (8..1024, default 64). The images, the
-    // counters and the errors do not depend on either (docs/gpu-rdna.md section 13).
+    // threads, at most 8) and side of the square screen tiles in pixels (8..1024, default 64; v0.16: rounded down
+    // to an even number, so the quads never straddle two tiles). The images, the counters and the errors do not
+    // depend on either (docs/gpu-rdna.md section 13).
     static constexpr unsigned kMaxRdnaThreads = 64;
     void setRdnaThreads(unsigned threads) { rdnaThreads_ = std::clamp(threads, 1U, kMaxRdnaThreads); }
-    void setRdnaTileSize(unsigned pixels) { rdnaTile_ = std::clamp(pixels, 8U, 1024U); }
+    void setRdnaTileSize(unsigned pixels) { rdnaTile_ = std::clamp(pixels, 8U, 1024U) & ~1U; }
     [[nodiscard]] unsigned rdnaThreads() const { return rdnaThreads_; }
     [[nodiscard]] unsigned rdnaTileSize() const { return rdnaTile_; }
     // Waves of pixel shader run by drawRdnaPipeline since the creation (v0.15: the lanes are filled with the
@@ -54,6 +57,10 @@ public:
     // Pixel shader invocations of the RDNA 2 pipeline since the creation (v0.14, for the throughput measures):
     // the pixels covered that passed the early depth test.
     [[nodiscard]] uint64_t rdnaFragments() const { return fragments_; }
+    // Helper lanes of those waves since the creation (v0.16): the pixels of the 2 x 2 quads launched that are not
+    // shaded for themselves (not covered, outside the target, or failing the early depth test); they run the
+    // program only once it enters the whole quad mode (s_wqm), for the derivatives of their quad.
+    [[nodiscard]] uint64_t rdnaHelperLanes() const { return helpers_; }
 
     // A vertex of a clipped polygon: clip coordinates and weights of the triangle's three vertices.
     struct ClipVertex {
@@ -108,6 +115,16 @@ public:
     template <typename F>
     static void rasterizeBox(const Vertex& a, const Vertex& b, const Vertex& c, const Box& box, F&& covered,
                              unsigned subpixelBits = 4);
+    // Coverage by aligned 2 x 2 quads (v0.16, the pixel waves of the RDNA 2 pipeline): calls
+    // quad(x, y, mask, w, area) for every quad (x and y even: its top-left pixel) with at least one pixel covered
+    // in the box, in rows of quads, then columns. Bit k of mask (k = 0 top-left, 1 top-right, 2 bottom-left,
+    // 3 bottom-right: pixel (x + (k & 1), y + (k >> 1))) is set when that pixel is in the box and covered; w[k] are
+    // its weights of a, b, c, computed as in rasterizeBox (the same values for a covered pixel), extrapolated
+    // (some negative) for the others.
+    using QuadWeights = std::array<std::array<int64_t, 3>, 4>;
+    template <typename F>
+    static void rasterizeQuads(const Vertex& a, const Vertex& b, const Vertex& c, const Box& box, F&& quad,
+                               unsigned subpixelBits = 4);
 
 private:
     struct Surface {
@@ -144,6 +161,7 @@ private:
     std::vector<RdnaTileScratch> rdnaScratch_;
     ClipStats clip_;
     uint64_t fragments_ = 0;
+    uint64_t helpers_ = 0;
     uint64_t pixelWaves_ = 0;
     static unsigned defaultThreads();
     void drawRdna(const ProgramDraw& d, std::span<const Vertex> vertices);
@@ -199,6 +217,58 @@ void SoftwareGpu::rasterizeBox(const Vertex& a, const Vertex& b0, const Vertex& 
             } else {
                 covered(static_cast<uint32_t>(x), static_cast<uint32_t>(y), wa, wb, wc, area);
             }
+        }
+    }
+}
+
+template <typename F>
+void SoftwareGpu::rasterizeQuads(const Vertex& a, const Vertex& b0, const Vertex& c0, const Box& box, F&& quad,
+                                 unsigned subpixelBits) {
+    // The same edge functions, bias and pixel range as rasterizeBox.
+    auto edge = [](int64_t px, int64_t py, int64_t qx, int64_t qy, int64_t x, int64_t y) {
+        return (qx - px) * (y - py) - (qy - py) * (x - px);
+    };
+    const Vertex* b = &b0;
+    const Vertex* c = &c0;
+    int64_t area = edge(a.x, a.y, b->x, b->y, c->x, c->y);
+    if (area == 0) return;
+    bool swapped = false;
+    if (area < 0) {
+        std::swap(b, c);
+        area = -area;
+        swapped = true;
+    }
+    auto bias = [](int64_t px, int64_t py, int64_t qx, int64_t qy) {
+        const int64_t dx = qx - px, dy = qy - py;
+        return (dy < 0 || (dy == 0 && dx > 0)) ? 0 : 1;
+    };
+    const int64_t biasBC = bias(b->x, b->y, c->x, c->y), biasCA = bias(c->x, c->y, a.x, a.y),
+                  biasAB = bias(a.x, a.y, b->x, b->y);
+    const int64_t minX = std::min({int64_t{a.x}, int64_t{b->x}, int64_t{c->x}});
+    const int64_t maxX = std::max({int64_t{a.x}, int64_t{b->x}, int64_t{c->x}});
+    const int64_t minY = std::min({int64_t{a.y}, int64_t{b->y}, int64_t{c->y}});
+    const int64_t maxY = std::max({int64_t{a.y}, int64_t{b->y}, int64_t{c->y}});
+    const int64_t one = int64_t{1} << subpixelBits, half = one / 2;
+    auto firstPixel = [&](int64_t v) { return v - half >= 0 ? (v - half + one - 1) / one : -((half - v) / one); };
+    auto lastPixel = [&](int64_t v) { return v - half >= 0 ? (v - half) / one : -((half - v + one - 1) / one); };
+    const int64_t x0 = std::max<int64_t>(box.x0, firstPixel(minX)), x1 = std::min<int64_t>(int64_t{box.x1} - 1, lastPixel(maxX));
+    const int64_t y0 = std::max<int64_t>(box.y0, firstPixel(minY)), y1 = std::min<int64_t>(int64_t{box.y1} - 1, lastPixel(maxY));
+    if (x0 > x1 || y0 > y1) return;
+    QuadWeights w{};
+    for (int64_t qy = y0 & ~int64_t{1}; qy <= y1; qy += 2) {
+        for (int64_t qx = x0 & ~int64_t{1}; qx <= x1; qx += 2) {
+            unsigned mask = 0;
+            for (unsigned k = 0; k < 4; ++k) {
+                const int64_t x = qx + (k & 1), y = qy + (k >> 1);
+                const int64_t cx = one * x + half, cy = one * y + half;
+                const int64_t wa = edge(b->x, b->y, c->x, c->y, cx, cy);
+                const int64_t wb = edge(c->x, c->y, a.x, a.y, cx, cy);
+                const int64_t wc = edge(a.x, a.y, b->x, b->y, cx, cy);
+                const bool inBox = x >= int64_t{box.x0} && x < int64_t{box.x1} && y >= int64_t{box.y0} && y < int64_t{box.y1};
+                if (inBox && wa - biasBC >= 0 && wb - biasCA >= 0 && wc - biasAB >= 0) mask |= 1U << k;
+                w[k] = swapped ? std::array<int64_t, 3>{wa, wc, wb} : std::array<int64_t, 3>{wa, wb, wc};
+            }
+            if (mask) quad(static_cast<uint32_t>(qx), static_cast<uint32_t>(qy), mask, std::as_const(w), area);
         }
     }
 }

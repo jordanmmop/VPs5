@@ -165,12 +165,14 @@ struct VulkanGpu::Impl {
         };
         auto si = vk<VkSamplerCreateInfo>(VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO);
         si.magFilter = si.minFilter = (state & kSamplerBilinear) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
-        si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        // v0.16: between the levels, and up to the last level of the slot's texture (as the reference).
+        si.mipmapMode = (state & kSamplerMipLinear) ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
         si.addressModeU = mode(samplerAddressU(state));
         si.addressModeV = mode(samplerAddressV(state));
         si.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+        si.mipLodBias = 0.0F;
         si.minLod = 0.0F;
-        si.maxLod = 0.0F;
+        si.maxLod = static_cast<float>(samplerLevels(state) - 1);
         si.unnormalizedCoordinates = VK_FALSE;
         check(CreateSampler(device, &si, nullptr, &s), "vkCreateSampler");
         return s;
@@ -235,6 +237,79 @@ struct VulkanGpu::Impl {
         std::array<VkFramebuffer, kMaxSurfaces> withDepth{};
     };
     std::array<Surface, kMaxSurfaces> surfaces{};
+    // v0.16: the mipmapped textures, one image of `levels` levels per (surface, levels), refilled from the levels
+    // stacked in the surface at every draw that samples it (docs/gpu-rdna.md section 15).
+    struct MipImage {
+        VkImage image = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        VkImageView view = VK_NULL_HANDLE;
+    };
+    std::map<std::pair<unsigned, uint32_t>, MipImage> mipImages;
+    void dropMipImages(unsigned id) {
+        for (auto it = mipImages.begin(); it != mipImages.end();) {
+            if (it->first.first != id) {
+                ++it;
+                continue;
+            }
+            DestroyImageView(device, it->second.view, nullptr);
+            DestroyImage(device, it->second.image, nullptr);
+            FreeMemory(device, it->second.memory, nullptr);
+            it = mipImages.erase(it);
+        }
+    }
+    // The view of the levels of surface id (created at first use), copied from the surface now.
+    VkImageView mipView(unsigned id, uint32_t levels) {
+        const Surface& s = surfaces[id];
+        const uint32_t w0 = s.width, h0 = mipBaseHeight(s.height, levels);
+        MipImage& m = mipImages[{id, levels}];
+        const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 1};
+        if (!m.image) {
+            auto ii = vk<VkImageCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO);
+            ii.imageType = VK_IMAGE_TYPE_2D;
+            ii.format = kFormat;
+            ii.extent = {w0, h0, 1};
+            ii.mipLevels = levels;
+            ii.arrayLayers = 1;
+            ii.samples = VK_SAMPLE_COUNT_1_BIT;
+            ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+            ii.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+            check(CreateImage(device, &ii, nullptr, &m.image), "vkCreateImage (niveaux)");
+            VkMemoryRequirements req{};
+            GetImageMemoryRequirements(device, m.image, &req);
+            auto mai = vk<VkMemoryAllocateInfo>(VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
+            mai.allocationSize = req.size;
+            mai.memoryTypeIndex = memoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+            check(AllocateMemory(device, &mai, nullptr, &m.memory), "vkAllocateMemory (niveaux)");
+            check(BindImageMemory(device, m.image, m.memory, 0), "vkBindImageMemory (niveaux)");
+            auto vi = vk<VkImageViewCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO);
+            vi.image = m.image;
+            vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+            vi.format = kFormat;
+            vi.subresourceRange = range;
+            check(CreateImageView(device, &vi, nullptr, &m.view), "vkCreateImageView (niveaux)");
+            barrier();
+            auto ib = vk<VkImageMemoryBarrier>(VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER);
+            ib.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            ib.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            ib.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+            ib.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            ib.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            ib.image = m.image;
+            ib.subresourceRange = range;
+            CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &ib);
+        }
+        barrier();
+        std::vector<VkImageCopy> copies(levels);
+        for (uint32_t l = 0; l < levels; ++l) {
+            VkImageCopy& c = copies[l];
+            c.srcSubresource = layers();
+            c.srcOffset = {0, static_cast<int32_t>(mipLevelY(h0, l)), 0};
+            c.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1};
+            c.extent = {mipLevelSize(w0, l), mipLevelSize(h0, l), 1};
+        }
+        CmdCopyImage(cmd, s.image, VK_IMAGE_LAYOUT_GENERAL, m.image, VK_IMAGE_LAYOUT_GENERAL, levels, copies.data());
+        return m.view;
+    }
 
     // Host-visible buffer for vertices, uploads and downloads of one batch.
     VkBuffer arena = VK_NULL_HANDLE;
@@ -246,6 +321,7 @@ struct VulkanGpu::Impl {
         if (device) {
             DeviceWaitIdle(device);
             for (Surface& s : surfaces) destroySurface(s);
+            for (unsigned id = 0; id < kMaxSurfaces; ++id) dropMipImages(id);
             destroyArena();
             if (statsPool) DestroyQueryPool(device, statsPool, nullptr);
             if (depthPass) DestroyRenderPass(device, depthPass, nullptr);
@@ -943,6 +1019,7 @@ void VulkanGpu::createSurface(unsigned id, uint32_t width, uint32_t height) {
         t.withDepth[id] = VK_NULL_HANDLE;
     }
     v.dropFramebuffersOf(id);  // and as one of several targets (v0.14)
+    v.dropMipImages(id);       // its levels (v0.16)
     v.destroySurface(s);
     s.width = width;
     s.height = height;
@@ -1350,12 +1427,14 @@ void VulkanGpu::drawRdnaPipeline(const RdnaDraw& d) {
     for (unsigned k = 0; k < kTextureSlots; ++k) {
         const bool bound = d.textures[k] != kNoTexture;
         const Impl::Surface* t = bound ? &v.surfaces[d.textures[k]] : nullptr;
-        textures[k] = {VK_NULL_HANDLE, bound ? t->view : v.dummy.view, VK_IMAGE_LAYOUT_GENERAL};
+        // v0.16: several levels: an image with its levels (the size given is level 0's).
+        const uint32_t levels = bound ? samplerLevels(d.samplers[k]) : 1;
+        textures[k] = {VK_NULL_HANDLE, !bound ? v.dummy.view : levels > 1 ? v.mipView(d.textures[k], levels) : t->view, VK_IMAGE_LAYOUT_GENERAL};
         // The sampler of slot k whether or not a texture is bound there: a shader can read the sampler of
         // another slot than its texture's (s[8j+4:8j+7], docs/gpu-rdna.md section 13), as the reference does.
         samplers[k] = {v.sampler(d.samplers[k] & ((1U << kSamplerBits) - 1)), VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
         push[8 + 2 * k] = bound ? t->width : 0;
-        push[9 + 2 * k] = bound ? t->height : 0;
+        push[9 + 2 * k] = bound ? (levels > 1 ? mipBaseHeight(t->height, levels) : t->height) : 0;
     }
     for (unsigned k = 0; k < kRdnaBufferSlots; ++k) {
         const bool bound = d.buffers[k] != kNoBuffer;

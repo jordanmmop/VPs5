@@ -321,7 +321,8 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                 }
                 for (unsigned k = 0; k < 4; ++k) d.buffers[k] = q[k];
                 for (unsigned k = 0; k < 4; ++k) {
-                    // v0.15: bits 12..8 = sampler of the slot (bilinear, addressing of u and v), bits 31..13 zero.
+                    // v0.15: bits 12..8 = sampler of the slot (bilinear, addressing of u and v); v0.16: bit 13 linear
+                    // between levels, bits 17..14 = levels - 1 (stacked in the surface); bits 31..18 zero.
                     const uint32_t word = q[4 + k];
                     if (word == kNoTexture) {
                         d.textures[k] = kNoTexture;
@@ -330,7 +331,7 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                     d.textures[k] = word & 0xFF;
                     d.samplers[k] = (word >> 8) & ((1U << kSamplerBits) - 1);
                     if (word >> (8 + kSamplerBits)) {
-                        return fail(kErrInvalid, std::format("{} : texture {} : bits 31 a 13 non nuls (0x{:08X})", name, k, word));
+                        return fail(kErrInvalid, std::format("{} : texture {} : bits 31 a 18 non nuls (0x{:08X})", name, k, word));
                     }
                     for (const uint32_t mode : {samplerAddressU(d.samplers[k]), samplerAddressV(d.samplers[k])}) {
                         if (mode > kAddressMirroredRepeat) {
@@ -446,7 +447,22 @@ int64_t CommandProcessor::execute(const GuestAccess& guest, std::span<const uint
                         if (isTarget(d.textures[k]) || d.textures[k] == d.depth) {
                             return fail(kErrInvalid, std::format("{} : la surface {} serait lue (texture {}) et dessinee a la fois", name, d.textures[k], k));
                         }
-                        texturesInexact = texturesInexact || surfaces_[d.textures[k]].smooth || surfaces_[d.textures[k]].floats;
+                        // v0.16: the levels stacked in the surface (docs/gpu-rdna.md section 15).
+                        const uint32_t levels = samplerLevels(d.samplers[k]);
+                        const SurfaceState& t = surfaces_[d.textures[k]];
+                        if (levels > 1) {
+                            const uint32_t h0 = mipBaseHeight(t.height, levels);
+                            if (h0 == 0) {
+                                return fail(kErrInvalid, std::format("{} : texture {} : {} niveaux empiles ne remplissent pas exactement la surface {} "
+                                                                     "({} x {}) : aucune hauteur du niveau 0 ne convient",
+                                                                     name, k, levels, d.textures[k], t.width, t.height));
+                            }
+                            if (levels > mipMaxLevels(t.width, h0)) {
+                                return fail(kErrInvalid, std::format("{} : texture {} : {} niveaux pour un niveau 0 de {} x {} (au plus {})", name, k,
+                                                                     levels, t.width, h0, mipMaxLevels(t.width, h0)));
+                            }
+                        }
+                        texturesInexact = texturesInexact || t.smooth || t.floats;
                     }
                 }
                 onBackends([&](Backend& b) { b.drawRdnaPipeline(d); });

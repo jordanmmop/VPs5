@@ -392,8 +392,12 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
         // another slot than its texture's: s[8j+4:8j+7]).
         textures.sampler[k] = d.samplers[k] & ((1U << kSamplerBits) - 1);
         if (d.textures[k] == kNoTexture) continue;
+        // v0.16: the levels stacked in the surface (checked by the processor); the size given is level 0's.
+        const uint32_t levels = samplerLevels(textures.sampler[k]);
         textures.width[k] = surfaces_[d.textures[k]].width;
-        textures.height[k] = surfaces_[d.textures[k]].height;
+        textures.height[k] = levels == 1 ? surfaces_[d.textures[k]].height : mipBaseHeight(surfaces_[d.textures[k]].height, levels);
+        textures.levels[k] = textures.height[k] ? levels : 1;
+        if (!textures.height[k]) textures.width[k] = 0;  // no such chain (refused by the processor): no texture
     }
     textures.texel = [&](unsigned slot, uint32_t x, uint32_t y) {
         const Surface& t = surfaces_[d.textures[slot]];
@@ -502,9 +506,10 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
 
     // 3. The tiles, each on its own (in any order, on any thread).
     struct TileResult {
-        uint64_t fragments = 0, waves = 0;
+        uint64_t fragments = 0, helpers = 0, waves = 0;
         std::string error;
     };
+    const unsigned pixelLanes = rdnaPixelLanes();  // whole quads per wave
     std::vector<TileResult> results(bins.size());
     using Scratch = RdnaTileScratch;
     auto drawTile = [&](std::size_t index, Scratch& s) {
@@ -518,10 +523,9 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
         // Shades and writes the fragments gathered, in order. False: stopped by an error.
         auto flush = [&]() {
             if (s.fragments.empty()) return true;
-            r.fragments += s.fragments.size();
             s.out.assign(s.fragments.size(), RdnaExports{});
-            for (std::size_t p = 0; p < s.fragments.size(); p += rdnaLanes_) {
-                const std::size_t n = std::min<std::size_t>(rdnaLanes_, s.fragments.size() - p);
+            for (std::size_t p = 0; p < s.fragments.size(); p += pixelLanes) {
+                const std::size_t n = std::min<std::size_t>(pixelLanes, s.fragments.size() - p);
                 ++r.waves;
                 const std::string why = runRdnaPixelWave(ps, std::span(s.fragments).subspan(p, n), textures, d.constants,
                                                          std::span(s.out).subspan(p, n));
@@ -532,6 +536,7 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
             }
             for (std::size_t p = 0; p < s.fragments.size(); ++p) {
                 const RdnaFragment& frag = s.fragments[p];
+                if (!frag.live) continue;  // a helper lane: its exports are not written
                 s.pending[std::size_t{frag.y - box.y0} * boxW + (frag.x - box.x0)] = 0;
                 const RdnaExports& o = s.out[p];
                 if (!o.exported()) continue;  // nothing exported: the pixel stays (and its depth)
@@ -572,45 +577,71 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
         bool stopped = false;
         for (uint32_t si : bins[index]) {
             const SubTriangle& st = subs[si];
-            rasterizeBox(st.screen[0], st.screen[1], st.screen[2], box,
-                         [&](uint32_t x, uint32_t y, int64_t wa, int64_t wb, int64_t wc, int64_t area) {
-                             if (stopped) return;
-                             uint8_t& pending = s.pending[std::size_t{y - box.y0} * boxW + (x - box.x0)];
-                             if (pending && !flush()) {  // this pixel comes back: the earlier fragments first
-                                 stopped = true;
-                                 return;
-                             }
-                             const double a = static_cast<double>(area);
-                             const std::array<double, 3> l = {static_cast<double>(wa) / a, static_cast<double>(wb) / a,
-                                                              static_cast<double>(wc) / a};
-                             // Depth: z / w interpolated without perspective, clamped to [0, 1].
-                             float z = static_cast<float>(l[0] * st.zn[0] + l[1] * st.zn[1] + l[2] * st.zn[2]);
-                             z = std::clamp(z, 0.0F, 1.0F);
-                             if (depth && d.depthTest && !lateDepth) {
-                                 float stored = 0;
-                                 std::memcpy(&stored, depth->pixels.data() + (std::size_t{y} * depth->width + x) * 4, 4);
-                                 if (!depthPasses(d.depthCompare, z, stored)) return;
-                             }
-                             // Perspective-correct weights of the sub-triangle, then of the drawn triangle.
-                             const std::array<double, 3> q = {l[0] / st.w[0], l[1] / st.w[1], l[2] / st.w[2]};
-                             const double sum = q[0] + q[1] + q[2];
-                             const std::array<double, 3> beta = {q[0] / sum, q[1] / sum, q[2] / sum};
-                             auto compose = [&](const std::array<double, 3>& c, unsigned corner) {
-                                 return c[0] * st.weights[0][corner] + c[1] * st.weights[1][corner] + c[2] * st.weights[2][corner];
-                             };
-                             RdnaFragment frag;
-                             frag.i = static_cast<float>(compose(beta, 1));
-                             frag.j = static_cast<float>(compose(beta, 2));
-                             frag.li = static_cast<float>(compose(l, 1));
-                             frag.lj = static_cast<float>(compose(l, 2));
-                             frag.x = x;
-                             frag.y = y;
-                             frag.vertices = &tris[st.triangle];
-                             s.fragments.push_back(frag);
-                             s.depths.push_back(z);
-                             pending = 1;
-                         },
-                         8);
+            rasterizeQuads(
+                st.screen[0], st.screen[1], st.screen[2], box,
+                [&](uint32_t qx, uint32_t qy, unsigned mask, const QuadWeights& wq, int64_t area) {
+                    if (stopped) return;
+                    // A covered pixel of the quad comes back: the earlier fragments first.
+                    for (unsigned k = 0; k < 4; ++k) {
+                        if (!((mask >> k) & 1)) continue;
+                        if (s.pending[std::size_t{qy + (k >> 1) - box.y0} * boxW + (qx + (k & 1) - box.x0)]) {
+                            if (!flush()) {
+                                stopped = true;
+                                return;
+                            }
+                            break;
+                        }
+                    }
+                    const double a = static_cast<double>(area);
+                    std::array<RdnaFragment, 4> quad{};
+                    std::array<float, 4> zq{};
+                    unsigned live = 0;
+                    for (unsigned k = 0; k < 4; ++k) {
+                        const uint32_t x = qx + (k & 1), y = qy + (k >> 1);
+                        const std::array<double, 3> l = {static_cast<double>(wq[k][0]) / a, static_cast<double>(wq[k][1]) / a,
+                                                         static_cast<double>(wq[k][2]) / a};
+                        // Depth: z / w interpolated without perspective, clamped to [0, 1].
+                        float z = static_cast<float>(l[0] * st.zn[0] + l[1] * st.zn[1] + l[2] * st.zn[2]);
+                        z = std::clamp(z, 0.0F, 1.0F);
+                        bool shaded = (mask >> k) & 1;
+                        if (shaded && depth && d.depthTest && !lateDepth) {
+                            float stored = 0;
+                            std::memcpy(&stored, depth->pixels.data() + (std::size_t{y} * depth->width + x) * 4, 4);
+                            shaded = depthPasses(d.depthCompare, z, stored);
+                        }
+                        // Perspective-correct weights of the sub-triangle, then of the drawn triangle (extrapolated
+                        // for a helper lane).
+                        const std::array<double, 3> q = {l[0] / st.w[0], l[1] / st.w[1], l[2] / st.w[2]};
+                        const double sum = q[0] + q[1] + q[2];
+                        const std::array<double, 3> beta = {q[0] / sum, q[1] / sum, q[2] / sum};
+                        auto compose = [&](const std::array<double, 3>& c, unsigned corner) {
+                            return c[0] * st.weights[0][corner] + c[1] * st.weights[1][corner] + c[2] * st.weights[2][corner];
+                        };
+                        RdnaFragment& frag = quad[k];
+                        frag.i = static_cast<float>(compose(beta, 1));
+                        frag.j = static_cast<float>(compose(beta, 2));
+                        frag.li = static_cast<float>(compose(l, 1));
+                        frag.lj = static_cast<float>(compose(l, 2));
+                        frag.x = x;
+                        frag.y = y;
+                        frag.vertices = &tris[st.triangle];
+                        frag.live = shaded;
+                        zq[k] = z;
+                        live |= shaded ? 1U << k : 0U;
+                    }
+                    if (!live) return;  // no pixel to shade: the quad is not launched
+                    for (unsigned k = 0; k < 4; ++k) {
+                        s.fragments.push_back(quad[k]);
+                        s.depths.push_back(zq[k]);
+                        if ((live >> k) & 1) {
+                            s.pending[std::size_t{quad[k].y - box.y0} * boxW + (quad[k].x - box.x0)] = 1;
+                            ++r.fragments;
+                        } else {
+                            ++r.helpers;
+                        }
+                    }
+                },
+                8);
             if (stopped || (!gather_ && !flush())) return;
         }
         flush();
@@ -636,6 +667,7 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
     }
     for (const TileResult& r : results) {
         fragments_ += r.fragments;
+        helpers_ += r.helpers;
         pixelWaves_ += r.waves;
     }
     for (const TileResult& r : results) {

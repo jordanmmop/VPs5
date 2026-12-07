@@ -23,7 +23,7 @@ v_interp_p1_f32_e64 v2, v0, attr1.x
 v_interp_p1ll_f16 v1, v0, attr0.x
 image_sample_c v[0:3], v[4:6], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
 image_sample_d v[0:3], v[4:9], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
-image_sample_b v[0:3], v[4:6], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
+image_sample_b_cl v[0:3], v[4:7], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
 image_gather4 v[0:3], v[4:5], s[8:15], s[12:15] dmask:0x1 dim:SQ_RSRC_IMG_2D
 image_sample v[0:3], v[4:5], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D unorm
 image_sample v[0:3], v[4:6], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D_ARRAY

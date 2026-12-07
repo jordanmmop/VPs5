@@ -3770,1192 +3770,1228 @@
 0059c0  image_sample v[0:3], v[2:3], s[24:31], s[28:31] dmask:0xf dim:SQ_RSRC_IMG_2D dlc
 0059c8  image_sample_l v[0:3], [v4, v6, v8], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
 0059d4  image_sample v[0:3], [v9, v4], s[16:23], s[20:23] dmask:0xf dim:SQ_RSRC_IMG_2D
-0059e0  image_load v[4:7], [v8, v2], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm
-0059ec  s_wqm_b32 exec_lo, exec_lo
-0059f0  s_wqm_b32 s0, s1
-0059f4  s_wqm_b32 s5, 0x12345678
-0059fc  image_load v4, v[8:9], s[12:19] dmask:0x1 dim:SQ_RSRC_IMG_2D unorm
-005a04  image_load v[4:5], v[8:9], s[12:19] dmask:0x3 dim:SQ_RSRC_IMG_2D unorm
-005a0c  image_load v[4:5], v[8:9], s[12:19] dmask:0x5 dim:SQ_RSRC_IMG_2D unorm
-005a14  image_load v[4:6], v[8:9], s[12:19] dmask:0x7 dim:SQ_RSRC_IMG_2D unorm
-005a1c  image_load v[4:7], v[8:9], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm
-005a24  image_load v4, v[8:9], s[12:19] dmask:0x8 dim:SQ_RSRC_IMG_2D unorm
-005a2c  image_load v[0:2], v[8:9], s[12:19] dmask:0xe dim:SQ_RSRC_IMG_2D unorm
-005a34  image_load v[4:7], v[8:9], s[0:7] dmask:0xf dim:SQ_RSRC_IMG_2D
-005a3c  image_load v[4:7], v[8:9], s[24:31] dmask:0xf dim:SQ_RSRC_IMG_2D unorm glc
-005a44  image_load v[4:7], v[8:9], s[24:31] dmask:0xf dim:SQ_RSRC_IMG_2D unorm slc dlc
-005a4c  image_load v[4:7], v[254:255], s[96:103] dmask:0xf dim:SQ_RSRC_IMG_2D unorm glc slc dlc
-005a54  image_sample v4, v[8:9], s[8:15], s[12:15] dmask:0x1 dim:SQ_RSRC_IMG_2D
-005a5c  image_sample v[4:5], v[8:9], s[8:15], s[12:15] dmask:0x5 dim:SQ_RSRC_IMG_2D
-005a64  image_sample v[4:6], v[8:9], s[8:15], s[12:15] dmask:0xe dim:SQ_RSRC_IMG_2D
-005a6c  image_sample v[4:7], v[8:9], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
-005a74  image_sample_lz v[0:3], v[2:3], s[0:7], s[4:7] dmask:0xf dim:SQ_RSRC_IMG_2D
-005a7c  image_sample_lz v[4:7], v[254:255], s[96:103], s[100:103] dmask:0xf dim:SQ_RSRC_IMG_2D glc slc dlc
-005a84  image_sample_l v[0:3], v[2:4], s[16:23], s[20:23] dmask:0xf dim:SQ_RSRC_IMG_2D
-005a8c  image_sample_l v[10:11], v[5:7], s[24:31], s[4:7] dmask:0x9 dim:SQ_RSRC_IMG_2D glc
-005a94  image_sample v[0:3], v[2:3], s[24:31], s[28:31] dmask:0xf dim:SQ_RSRC_IMG_2D dlc
-005a9c  image_sample_l v[0:3], [v4, v6, v8], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
-005aa8  image_sample v[0:3], [v9, v4], s[16:23], s[20:23] dmask:0xf dim:SQ_RSRC_IMG_2D
-005ab4  image_load v[4:7], [v8, v2], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm
-005ac0  s_wqm_b32 exec_lo, exec_lo
-005ac4  s_wqm_b32 s0, s1
-005ac8  s_wqm_b32 s5, 0x12345678
-005ad0  image_load v4, v[8:9], s[12:19] dmask:0x1 dim:SQ_RSRC_IMG_2D unorm
-005ad8  image_load v[4:5], v[8:9], s[12:19] dmask:0x3 dim:SQ_RSRC_IMG_2D unorm
-005ae0  image_load v[4:5], v[8:9], s[12:19] dmask:0x5 dim:SQ_RSRC_IMG_2D unorm
-005ae8  image_load v[4:6], v[8:9], s[12:19] dmask:0x7 dim:SQ_RSRC_IMG_2D unorm
-005af0  image_load v[4:7], v[8:9], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm
-005af8  image_load v4, v[8:9], s[12:19] dmask:0x8 dim:SQ_RSRC_IMG_2D unorm
-005b00  image_load v[0:2], v[8:9], s[12:19] dmask:0xe dim:SQ_RSRC_IMG_2D unorm
-005b08  image_load v[4:7], v[8:9], s[0:7] dmask:0xf dim:SQ_RSRC_IMG_2D
-005b10  image_load v[4:7], v[8:9], s[24:31] dmask:0xf dim:SQ_RSRC_IMG_2D unorm glc
-005b18  image_load v[4:7], v[8:9], s[24:31] dmask:0xf dim:SQ_RSRC_IMG_2D unorm slc dlc
-005b20  image_load v[4:7], v[254:255], s[96:103] dmask:0xf dim:SQ_RSRC_IMG_2D unorm glc slc dlc
-005b28  image_sample v4, v[8:9], s[8:15], s[12:15] dmask:0x1 dim:SQ_RSRC_IMG_2D
-005b30  image_sample v[4:5], v[8:9], s[8:15], s[12:15] dmask:0x5 dim:SQ_RSRC_IMG_2D
-005b38  image_sample v[4:6], v[8:9], s[8:15], s[12:15] dmask:0xe dim:SQ_RSRC_IMG_2D
-005b40  image_sample v[4:7], v[8:9], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
-005b48  image_sample_lz v[0:3], v[2:3], s[0:7], s[4:7] dmask:0xf dim:SQ_RSRC_IMG_2D
-005b50  image_sample_lz v[4:7], v[254:255], s[96:103], s[100:103] dmask:0xf dim:SQ_RSRC_IMG_2D glc slc dlc
-005b58  image_sample_l v[0:3], v[2:4], s[16:23], s[20:23] dmask:0xf dim:SQ_RSRC_IMG_2D
-005b60  image_sample_l v[10:11], v[5:7], s[24:31], s[4:7] dmask:0x9 dim:SQ_RSRC_IMG_2D glc
-005b68  image_sample v[0:3], v[2:3], s[24:31], s[28:31] dmask:0xf dim:SQ_RSRC_IMG_2D dlc
-005b70  image_sample_l v[0:3], [v4, v6, v8], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
-005b7c  image_sample v[0:3], [v9, v4], s[16:23], s[20:23] dmask:0xf dim:SQ_RSRC_IMG_2D
-005b88  image_load v[4:7], [v8, v2], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm
-005b94  s_wqm_b32 exec_lo, exec_lo
-005b98  s_wqm_b32 s0, s1
-005b9c  s_wqm_b32 s5, 0x12345678
-005ba4  image_load v4, v[8:9], s[12:19] dmask:0x1 dim:SQ_RSRC_IMG_2D unorm
-005bac  image_load v[4:5], v[8:9], s[12:19] dmask:0x3 dim:SQ_RSRC_IMG_2D unorm
-005bb4  image_load v[4:5], v[8:9], s[12:19] dmask:0x5 dim:SQ_RSRC_IMG_2D unorm
-005bbc  image_load v[4:6], v[8:9], s[12:19] dmask:0x7 dim:SQ_RSRC_IMG_2D unorm
-005bc4  image_load v[4:7], v[8:9], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm
-005bcc  image_load v4, v[8:9], s[12:19] dmask:0x8 dim:SQ_RSRC_IMG_2D unorm
-005bd4  image_load v[0:2], v[8:9], s[12:19] dmask:0xe dim:SQ_RSRC_IMG_2D unorm
-005bdc  image_load v[4:7], v[8:9], s[0:7] dmask:0xf dim:SQ_RSRC_IMG_2D
-005be4  image_load v[4:7], v[8:9], s[24:31] dmask:0xf dim:SQ_RSRC_IMG_2D unorm glc
-005bec  image_load v[4:7], v[8:9], s[24:31] dmask:0xf dim:SQ_RSRC_IMG_2D unorm slc dlc
-005bf4  image_load v[4:7], v[254:255], s[96:103] dmask:0xf dim:SQ_RSRC_IMG_2D unorm glc slc dlc
-005bfc  image_sample v4, v[8:9], s[8:15], s[12:15] dmask:0x1 dim:SQ_RSRC_IMG_2D
-005c04  image_sample v[4:5], v[8:9], s[8:15], s[12:15] dmask:0x5 dim:SQ_RSRC_IMG_2D
-005c0c  image_sample v[4:6], v[8:9], s[8:15], s[12:15] dmask:0xe dim:SQ_RSRC_IMG_2D
-005c14  image_sample v[4:7], v[8:9], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
-005c1c  image_sample_lz v[0:3], v[2:3], s[0:7], s[4:7] dmask:0xf dim:SQ_RSRC_IMG_2D
-005c24  image_sample_lz v[4:7], v[254:255], s[96:103], s[100:103] dmask:0xf dim:SQ_RSRC_IMG_2D glc slc dlc
-005c2c  image_sample_l v[0:3], v[2:4], s[16:23], s[20:23] dmask:0xf dim:SQ_RSRC_IMG_2D
-005c34  image_sample_l v[10:11], v[5:7], s[24:31], s[4:7] dmask:0x9 dim:SQ_RSRC_IMG_2D glc
-005c3c  image_sample v[0:3], v[2:3], s[24:31], s[28:31] dmask:0xf dim:SQ_RSRC_IMG_2D dlc
-005c44  image_sample_l v[0:3], [v4, v6, v8], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
-005c50  image_sample v[0:3], [v9, v4], s[16:23], s[20:23] dmask:0xf dim:SQ_RSRC_IMG_2D
-005c5c  image_load v[4:7], [v8, v2], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm
-005c68  s_wqm_b32 exec_lo, exec_lo
-005c6c  s_wqm_b32 s0, s1
-005c70  s_wqm_b32 s5, 0x12345678
-005c78  s_buffer_load_dword s1, s[0:3], null
-005c80  s_buffer_load_dword s1, s[0:3], 0x4
-005c88  s_buffer_load_dword s1, s[0:3], 0xfffff
-005c90  s_buffer_load_dword s1, s[0:3], s5
-005c98  s_buffer_load_dword s1, s[0:3], s5 offset:0x20
-005ca0  s_buffer_load_dword s1, s[0:3], m0
-005ca8  s_buffer_load_dword s1, s[0:3], null
-005cb0  s_buffer_load_dword s1, s[8:11], null
-005cb8  s_buffer_load_dword s1, s[8:11], 0x4
-005cc0  s_buffer_load_dword s1, s[8:11], 0xfffff
-005cc8  s_buffer_load_dword s1, s[8:11], s5
-005cd0  s_buffer_load_dword s1, s[8:11], s5 offset:0x20
-005cd8  s_buffer_load_dword s1, s[8:11], m0
-005ce0  s_buffer_load_dword s1, s[8:11], null
-005ce8  s_buffer_load_dword s1, s[100:103], null
-005cf0  s_buffer_load_dword s1, s[100:103], 0x4
-005cf8  s_buffer_load_dword s1, s[100:103], 0xfffff
-005d00  s_buffer_load_dword s1, s[100:103], s5
-005d08  s_buffer_load_dword s1, s[100:103], s5 offset:0x20
-005d10  s_buffer_load_dword s1, s[100:103], m0
-005d18  s_buffer_load_dword s1, s[100:103], null
-005d20  s_buffer_load_dword s1, s[4:7], 0x10 glc
-005d28  s_buffer_load_dword s1, s[4:7], 0x10 dlc
-005d30  s_buffer_load_dword s1, s[4:7], s9 glc dlc
-005d38  s_buffer_load_dwordx2 s[2:3], s[0:3], null
-005d40  s_buffer_load_dwordx2 s[2:3], s[0:3], 0x4
-005d48  s_buffer_load_dwordx2 s[2:3], s[0:3], 0xfffff
-005d50  s_buffer_load_dwordx2 s[2:3], s[0:3], s5
-005d58  s_buffer_load_dwordx2 s[2:3], s[0:3], s5 offset:0x20
-005d60  s_buffer_load_dwordx2 s[2:3], s[0:3], m0
-005d68  s_buffer_load_dwordx2 s[2:3], s[0:3], null
-005d70  s_buffer_load_dwordx2 s[2:3], s[8:11], null
-005d78  s_buffer_load_dwordx2 s[2:3], s[8:11], 0x4
-005d80  s_buffer_load_dwordx2 s[2:3], s[8:11], 0xfffff
-005d88  s_buffer_load_dwordx2 s[2:3], s[8:11], s5
-005d90  s_buffer_load_dwordx2 s[2:3], s[8:11], s5 offset:0x20
-005d98  s_buffer_load_dwordx2 s[2:3], s[8:11], m0
-005da0  s_buffer_load_dwordx2 s[2:3], s[8:11], null
-005da8  s_buffer_load_dwordx2 s[2:3], s[100:103], null
-005db0  s_buffer_load_dwordx2 s[2:3], s[100:103], 0x4
-005db8  s_buffer_load_dwordx2 s[2:3], s[100:103], 0xfffff
-005dc0  s_buffer_load_dwordx2 s[2:3], s[100:103], s5
-005dc8  s_buffer_load_dwordx2 s[2:3], s[100:103], s5 offset:0x20
-005dd0  s_buffer_load_dwordx2 s[2:3], s[100:103], m0
-005dd8  s_buffer_load_dwordx2 s[2:3], s[100:103], null
-005de0  s_buffer_load_dwordx2 s[2:3], s[4:7], 0x10 glc
-005de8  s_buffer_load_dwordx2 s[2:3], s[4:7], 0x10 dlc
-005df0  s_buffer_load_dwordx2 s[2:3], s[4:7], s9 glc dlc
-005df8  s_buffer_load_dwordx4 s[4:7], s[0:3], null
-005e00  s_buffer_load_dwordx4 s[4:7], s[0:3], 0x4
-005e08  s_buffer_load_dwordx4 s[4:7], s[0:3], 0xfffff
-005e10  s_buffer_load_dwordx4 s[4:7], s[0:3], s5
-005e18  s_buffer_load_dwordx4 s[4:7], s[0:3], s5 offset:0x20
-005e20  s_buffer_load_dwordx4 s[4:7], s[0:3], m0
-005e28  s_buffer_load_dwordx4 s[4:7], s[0:3], null
-005e30  s_buffer_load_dwordx4 s[4:7], s[8:11], null
-005e38  s_buffer_load_dwordx4 s[4:7], s[8:11], 0x4
-005e40  s_buffer_load_dwordx4 s[4:7], s[8:11], 0xfffff
-005e48  s_buffer_load_dwordx4 s[4:7], s[8:11], s5
-005e50  s_buffer_load_dwordx4 s[4:7], s[8:11], s5 offset:0x20
-005e58  s_buffer_load_dwordx4 s[4:7], s[8:11], m0
-005e60  s_buffer_load_dwordx4 s[4:7], s[8:11], null
-005e68  s_buffer_load_dwordx4 s[4:7], s[100:103], null
-005e70  s_buffer_load_dwordx4 s[4:7], s[100:103], 0x4
-005e78  s_buffer_load_dwordx4 s[4:7], s[100:103], 0xfffff
-005e80  s_buffer_load_dwordx4 s[4:7], s[100:103], s5
-005e88  s_buffer_load_dwordx4 s[4:7], s[100:103], s5 offset:0x20
-005e90  s_buffer_load_dwordx4 s[4:7], s[100:103], m0
-005e98  s_buffer_load_dwordx4 s[4:7], s[100:103], null
-005ea0  s_buffer_load_dwordx4 s[4:7], s[4:7], 0x10 glc
-005ea8  s_buffer_load_dwordx4 s[4:7], s[4:7], 0x10 dlc
-005eb0  s_buffer_load_dwordx4 s[4:7], s[4:7], s9 glc dlc
-005eb8  s_buffer_load_dwordx8 s[8:15], s[0:3], null
-005ec0  s_buffer_load_dwordx8 s[8:15], s[0:3], 0x4
-005ec8  s_buffer_load_dwordx8 s[8:15], s[0:3], 0xfffff
-005ed0  s_buffer_load_dwordx8 s[8:15], s[0:3], s5
-005ed8  s_buffer_load_dwordx8 s[8:15], s[0:3], s5 offset:0x20
-005ee0  s_buffer_load_dwordx8 s[8:15], s[0:3], m0
-005ee8  s_buffer_load_dwordx8 s[8:15], s[0:3], null
-005ef0  s_buffer_load_dwordx8 s[8:15], s[8:11], null
-005ef8  s_buffer_load_dwordx8 s[8:15], s[8:11], 0x4
-005f00  s_buffer_load_dwordx8 s[8:15], s[8:11], 0xfffff
-005f08  s_buffer_load_dwordx8 s[8:15], s[8:11], s5
-005f10  s_buffer_load_dwordx8 s[8:15], s[8:11], s5 offset:0x20
-005f18  s_buffer_load_dwordx8 s[8:15], s[8:11], m0
-005f20  s_buffer_load_dwordx8 s[8:15], s[8:11], null
-005f28  s_buffer_load_dwordx8 s[8:15], s[100:103], null
-005f30  s_buffer_load_dwordx8 s[8:15], s[100:103], 0x4
-005f38  s_buffer_load_dwordx8 s[8:15], s[100:103], 0xfffff
-005f40  s_buffer_load_dwordx8 s[8:15], s[100:103], s5
-005f48  s_buffer_load_dwordx8 s[8:15], s[100:103], s5 offset:0x20
-005f50  s_buffer_load_dwordx8 s[8:15], s[100:103], m0
-005f58  s_buffer_load_dwordx8 s[8:15], s[100:103], null
-005f60  s_buffer_load_dwordx8 s[8:15], s[4:7], 0x10 glc
-005f68  s_buffer_load_dwordx8 s[8:15], s[4:7], 0x10 dlc
-005f70  s_buffer_load_dwordx8 s[8:15], s[4:7], s9 glc dlc
-005f78  s_buffer_load_dwordx16 s[16:31], s[0:3], null
-005f80  s_buffer_load_dwordx16 s[16:31], s[0:3], 0x4
-005f88  s_buffer_load_dwordx16 s[16:31], s[0:3], 0xfffff
-005f90  s_buffer_load_dwordx16 s[16:31], s[0:3], s5
-005f98  s_buffer_load_dwordx16 s[16:31], s[0:3], s5 offset:0x20
-005fa0  s_buffer_load_dwordx16 s[16:31], s[0:3], m0
-005fa8  s_buffer_load_dwordx16 s[16:31], s[0:3], null
-005fb0  s_buffer_load_dwordx16 s[16:31], s[8:11], null
-005fb8  s_buffer_load_dwordx16 s[16:31], s[8:11], 0x4
-005fc0  s_buffer_load_dwordx16 s[16:31], s[8:11], 0xfffff
-005fc8  s_buffer_load_dwordx16 s[16:31], s[8:11], s5
-005fd0  s_buffer_load_dwordx16 s[16:31], s[8:11], s5 offset:0x20
-005fd8  s_buffer_load_dwordx16 s[16:31], s[8:11], m0
-005fe0  s_buffer_load_dwordx16 s[16:31], s[8:11], null
-005fe8  s_buffer_load_dwordx16 s[16:31], s[100:103], null
-005ff0  s_buffer_load_dwordx16 s[16:31], s[100:103], 0x4
-005ff8  s_buffer_load_dwordx16 s[16:31], s[100:103], 0xfffff
-006000  s_buffer_load_dwordx16 s[16:31], s[100:103], s5
-006008  s_buffer_load_dwordx16 s[16:31], s[100:103], s5 offset:0x20
-006010  s_buffer_load_dwordx16 s[16:31], s[100:103], m0
-006018  s_buffer_load_dwordx16 s[16:31], s[100:103], null
-006020  s_buffer_load_dwordx16 s[16:31], s[4:7], 0x10 glc
-006028  s_buffer_load_dwordx16 s[16:31], s[4:7], 0x10 dlc
-006030  s_buffer_load_dwordx16 s[16:31], s[4:7], s9 glc dlc
-006038  buffer_load_dword v1, v0, s[0:3], 0 offen
-006040  buffer_load_dword v1, off, s[4:7], 0
-006048  buffer_load_dword v1, v7, s[8:11], s9 offen
-006050  buffer_load_dword v1, v255, s[96:99], m0 offen
-006058  buffer_load_dword v1, off, s[0:3], -1
-006060  buffer_load_dword v1, v2, s[0:3], 64 offen
-006068  buffer_load_dword v1, off, s[12:15], 1.0
-006070  buffer_load_dword v1, v0, s[0:3], 0 offen offset:4
-006078  buffer_load_dword v1, v0, s[0:3], 0 offen offset:4095
-006080  buffer_load_dword v1, v0, s[0:3], 0 offen glc
-006088  buffer_load_dword v1, v0, s[0:3], 0 offen slc
-006090  buffer_load_dword v1, v0, s[0:3], 0 offen dlc
-006098  buffer_load_dword v1, v0, s[0:3], 0 offen glc slc dlc
-0060a0  buffer_load_dword v1, v0, s[0:3], 0 offen offset:16 glc slc
-0060a8  buffer_load_dwordx2 v[1:2], v0, s[0:3], 0 offen
-0060b0  buffer_load_dwordx2 v[1:2], off, s[4:7], 0
-0060b8  buffer_load_dwordx2 v[1:2], v7, s[8:11], s9 offen
-0060c0  buffer_load_dwordx2 v[1:2], v255, s[96:99], m0 offen
-0060c8  buffer_load_dwordx2 v[1:2], off, s[0:3], -1
-0060d0  buffer_load_dwordx2 v[1:2], v2, s[0:3], 64 offen
-0060d8  buffer_load_dwordx2 v[1:2], off, s[12:15], 1.0
-0060e0  buffer_load_dwordx2 v[1:2], v0, s[0:3], 0 offen offset:4
-0060e8  buffer_load_dwordx2 v[1:2], v0, s[0:3], 0 offen offset:4095
-0060f0  buffer_load_dwordx2 v[1:2], v0, s[0:3], 0 offen glc
-0060f8  buffer_load_dwordx2 v[1:2], v0, s[0:3], 0 offen slc
-006100  buffer_load_dwordx2 v[1:2], v0, s[0:3], 0 offen dlc
-006108  buffer_load_dwordx2 v[1:2], v0, s[0:3], 0 offen glc slc dlc
-006110  buffer_load_dwordx2 v[1:2], v0, s[0:3], 0 offen offset:16 glc slc
-006118  buffer_load_dwordx3 v[1:3], v0, s[0:3], 0 offen
-006120  buffer_load_dwordx3 v[1:3], off, s[4:7], 0
-006128  buffer_load_dwordx3 v[1:3], v7, s[8:11], s9 offen
-006130  buffer_load_dwordx3 v[1:3], v255, s[96:99], m0 offen
-006138  buffer_load_dwordx3 v[1:3], off, s[0:3], -1
-006140  buffer_load_dwordx3 v[1:3], v2, s[0:3], 64 offen
-006148  buffer_load_dwordx3 v[1:3], off, s[12:15], 1.0
-006150  buffer_load_dwordx3 v[1:3], v0, s[0:3], 0 offen offset:4
-006158  buffer_load_dwordx3 v[1:3], v0, s[0:3], 0 offen offset:4095
-006160  buffer_load_dwordx3 v[1:3], v0, s[0:3], 0 offen glc
-006168  buffer_load_dwordx3 v[1:3], v0, s[0:3], 0 offen slc
-006170  buffer_load_dwordx3 v[1:3], v0, s[0:3], 0 offen dlc
-006178  buffer_load_dwordx3 v[1:3], v0, s[0:3], 0 offen glc slc dlc
-006180  buffer_load_dwordx3 v[1:3], v0, s[0:3], 0 offen offset:16 glc slc
-006188  buffer_load_dwordx4 v[1:4], v0, s[0:3], 0 offen
-006190  buffer_load_dwordx4 v[1:4], off, s[4:7], 0
-006198  buffer_load_dwordx4 v[1:4], v7, s[8:11], s9 offen
-0061a0  buffer_load_dwordx4 v[1:4], v255, s[96:99], m0 offen
-0061a8  buffer_load_dwordx4 v[1:4], off, s[0:3], -1
-0061b0  buffer_load_dwordx4 v[1:4], v2, s[0:3], 64 offen
-0061b8  buffer_load_dwordx4 v[1:4], off, s[12:15], 1.0
-0061c0  buffer_load_dwordx4 v[1:4], v0, s[0:3], 0 offen offset:4
-0061c8  buffer_load_dwordx4 v[1:4], v0, s[0:3], 0 offen offset:4095
-0061d0  buffer_load_dwordx4 v[1:4], v0, s[0:3], 0 offen glc
-0061d8  buffer_load_dwordx4 v[1:4], v0, s[0:3], 0 offen slc
-0061e0  buffer_load_dwordx4 v[1:4], v0, s[0:3], 0 offen dlc
-0061e8  buffer_load_dwordx4 v[1:4], v0, s[0:3], 0 offen glc slc dlc
-0061f0  buffer_load_dwordx4 v[1:4], v0, s[0:3], 0 offen offset:16 glc slc
-0061f8  buffer_store_dword v1, v0, s[0:3], 0 offen
-006200  buffer_store_dword v1, off, s[4:7], 0
-006208  buffer_store_dword v1, v7, s[8:11], s9 offen
-006210  buffer_store_dword v1, v255, s[96:99], m0 offen
-006218  buffer_store_dword v1, off, s[0:3], -1
-006220  buffer_store_dword v1, v2, s[0:3], 64 offen
-006228  buffer_store_dword v1, off, s[12:15], 1.0
-006230  buffer_store_dword v1, v0, s[0:3], 0 offen offset:4
-006238  buffer_store_dword v1, v0, s[0:3], 0 offen offset:4095
-006240  buffer_store_dword v1, v0, s[0:3], 0 offen glc
-006248  buffer_store_dword v1, v0, s[0:3], 0 offen slc
-006250  buffer_store_dword v1, v0, s[0:3], 0 offen dlc
-006258  buffer_store_dword v1, v0, s[0:3], 0 offen glc slc dlc
-006260  buffer_store_dword v1, v0, s[0:3], 0 offen offset:16 glc slc
-006268  buffer_store_dwordx2 v[1:2], v0, s[0:3], 0 offen
-006270  buffer_store_dwordx2 v[1:2], off, s[4:7], 0
-006278  buffer_store_dwordx2 v[1:2], v7, s[8:11], s9 offen
-006280  buffer_store_dwordx2 v[1:2], v255, s[96:99], m0 offen
-006288  buffer_store_dwordx2 v[1:2], off, s[0:3], -1
-006290  buffer_store_dwordx2 v[1:2], v2, s[0:3], 64 offen
-006298  buffer_store_dwordx2 v[1:2], off, s[12:15], 1.0
-0062a0  buffer_store_dwordx2 v[1:2], v0, s[0:3], 0 offen offset:4
-0062a8  buffer_store_dwordx2 v[1:2], v0, s[0:3], 0 offen offset:4095
-0062b0  buffer_store_dwordx2 v[1:2], v0, s[0:3], 0 offen glc
-0062b8  buffer_store_dwordx2 v[1:2], v0, s[0:3], 0 offen slc
-0062c0  buffer_store_dwordx2 v[1:2], v0, s[0:3], 0 offen dlc
-0062c8  buffer_store_dwordx2 v[1:2], v0, s[0:3], 0 offen glc slc dlc
-0062d0  buffer_store_dwordx2 v[1:2], v0, s[0:3], 0 offen offset:16 glc slc
-0062d8  buffer_store_dwordx3 v[1:3], v0, s[0:3], 0 offen
-0062e0  buffer_store_dwordx3 v[1:3], off, s[4:7], 0
-0062e8  buffer_store_dwordx3 v[1:3], v7, s[8:11], s9 offen
-0062f0  buffer_store_dwordx3 v[1:3], v255, s[96:99], m0 offen
-0062f8  buffer_store_dwordx3 v[1:3], off, s[0:3], -1
-006300  buffer_store_dwordx3 v[1:3], v2, s[0:3], 64 offen
-006308  buffer_store_dwordx3 v[1:3], off, s[12:15], 1.0
-006310  buffer_store_dwordx3 v[1:3], v0, s[0:3], 0 offen offset:4
-006318  buffer_store_dwordx3 v[1:3], v0, s[0:3], 0 offen offset:4095
-006320  buffer_store_dwordx3 v[1:3], v0, s[0:3], 0 offen glc
-006328  buffer_store_dwordx3 v[1:3], v0, s[0:3], 0 offen slc
-006330  buffer_store_dwordx3 v[1:3], v0, s[0:3], 0 offen dlc
-006338  buffer_store_dwordx3 v[1:3], v0, s[0:3], 0 offen glc slc dlc
-006340  buffer_store_dwordx3 v[1:3], v0, s[0:3], 0 offen offset:16 glc slc
-006348  buffer_store_dwordx4 v[1:4], v0, s[0:3], 0 offen
-006350  buffer_store_dwordx4 v[1:4], off, s[4:7], 0
-006358  buffer_store_dwordx4 v[1:4], v7, s[8:11], s9 offen
-006360  buffer_store_dwordx4 v[1:4], v255, s[96:99], m0 offen
-006368  buffer_store_dwordx4 v[1:4], off, s[0:3], -1
-006370  buffer_store_dwordx4 v[1:4], v2, s[0:3], 64 offen
-006378  buffer_store_dwordx4 v[1:4], off, s[12:15], 1.0
-006380  buffer_store_dwordx4 v[1:4], v0, s[0:3], 0 offen offset:4
-006388  buffer_store_dwordx4 v[1:4], v0, s[0:3], 0 offen offset:4095
-006390  buffer_store_dwordx4 v[1:4], v0, s[0:3], 0 offen glc
-006398  buffer_store_dwordx4 v[1:4], v0, s[0:3], 0 offen slc
-0063a0  buffer_store_dwordx4 v[1:4], v0, s[0:3], 0 offen dlc
-0063a8  buffer_store_dwordx4 v[1:4], v0, s[0:3], 0 offen glc slc dlc
-0063b0  buffer_store_dwordx4 v[1:4], v0, s[0:3], 0 offen offset:16 glc slc
-0063b8  buffer_gl0_inv
-0063c0  buffer_gl1_inv
-0063c8  buffer_atomic_add v1, v0, s[0:3], 0 offen
-0063d0  buffer_atomic_add v1, off, s[4:7], 0
-0063d8  buffer_atomic_add v1, v7, s[8:11], s9 offen
-0063e0  buffer_atomic_add v1, v255, s[96:99], m0 offen
-0063e8  buffer_atomic_add v1, off, s[0:3], -1
-0063f0  buffer_atomic_add v1, v2, s[0:3], 64 offen
-0063f8  buffer_atomic_add v1, off, s[12:15], 1.0
-006400  buffer_atomic_add v1, v0, s[0:3], 0 offen offset:4
-006408  buffer_atomic_add v1, v0, s[0:3], 0 offen offset:4095
-006410  buffer_atomic_add v1, v0, s[0:3], 0 offen glc
-006418  buffer_atomic_add v1, v0, s[0:3], 0 offen slc
-006420  buffer_atomic_add v1, v0, s[0:3], 0 offen
-006428  buffer_atomic_add v1, v0, s[0:3], 0 offen glc slc
-006430  buffer_atomic_add v1, v0, s[0:3], 0 offen offset:16 glc slc
-006438  buffer_atomic_sub v1, v0, s[0:3], 0 offen
-006440  buffer_atomic_sub v1, off, s[4:7], 0
-006448  buffer_atomic_sub v1, v7, s[8:11], s9 offen
-006450  buffer_atomic_sub v1, v255, s[96:99], m0 offen
-006458  buffer_atomic_sub v1, off, s[0:3], -1
-006460  buffer_atomic_sub v1, v2, s[0:3], 64 offen
-006468  buffer_atomic_sub v1, off, s[12:15], 1.0
-006470  buffer_atomic_sub v1, v0, s[0:3], 0 offen offset:4
-006478  buffer_atomic_sub v1, v0, s[0:3], 0 offen offset:4095
-006480  buffer_atomic_sub v1, v0, s[0:3], 0 offen glc
-006488  buffer_atomic_sub v1, v0, s[0:3], 0 offen slc
-006490  buffer_atomic_sub v1, v0, s[0:3], 0 offen
-006498  buffer_atomic_sub v1, v0, s[0:3], 0 offen glc slc
-0064a0  buffer_atomic_sub v1, v0, s[0:3], 0 offen offset:16 glc slc
-0064a8  buffer_atomic_smin v1, v0, s[0:3], 0 offen
-0064b0  buffer_atomic_smin v1, off, s[4:7], 0
-0064b8  buffer_atomic_smin v1, v7, s[8:11], s9 offen
-0064c0  buffer_atomic_smin v1, v255, s[96:99], m0 offen
-0064c8  buffer_atomic_smin v1, off, s[0:3], -1
-0064d0  buffer_atomic_smin v1, v2, s[0:3], 64 offen
-0064d8  buffer_atomic_smin v1, off, s[12:15], 1.0
-0064e0  buffer_atomic_smin v1, v0, s[0:3], 0 offen offset:4
-0064e8  buffer_atomic_smin v1, v0, s[0:3], 0 offen offset:4095
-0064f0  buffer_atomic_smin v1, v0, s[0:3], 0 offen glc
-0064f8  buffer_atomic_smin v1, v0, s[0:3], 0 offen slc
-006500  buffer_atomic_smin v1, v0, s[0:3], 0 offen
-006508  buffer_atomic_smin v1, v0, s[0:3], 0 offen glc slc
-006510  buffer_atomic_smin v1, v0, s[0:3], 0 offen offset:16 glc slc
-006518  buffer_atomic_umin v1, v0, s[0:3], 0 offen
-006520  buffer_atomic_umin v1, off, s[4:7], 0
-006528  buffer_atomic_umin v1, v7, s[8:11], s9 offen
-006530  buffer_atomic_umin v1, v255, s[96:99], m0 offen
-006538  buffer_atomic_umin v1, off, s[0:3], -1
-006540  buffer_atomic_umin v1, v2, s[0:3], 64 offen
-006548  buffer_atomic_umin v1, off, s[12:15], 1.0
-006550  buffer_atomic_umin v1, v0, s[0:3], 0 offen offset:4
-006558  buffer_atomic_umin v1, v0, s[0:3], 0 offen offset:4095
-006560  buffer_atomic_umin v1, v0, s[0:3], 0 offen glc
-006568  buffer_atomic_umin v1, v0, s[0:3], 0 offen slc
-006570  buffer_atomic_umin v1, v0, s[0:3], 0 offen
-006578  buffer_atomic_umin v1, v0, s[0:3], 0 offen glc slc
-006580  buffer_atomic_umin v1, v0, s[0:3], 0 offen offset:16 glc slc
-006588  buffer_atomic_smax v1, v0, s[0:3], 0 offen
-006590  buffer_atomic_smax v1, off, s[4:7], 0
-006598  buffer_atomic_smax v1, v7, s[8:11], s9 offen
-0065a0  buffer_atomic_smax v1, v255, s[96:99], m0 offen
-0065a8  buffer_atomic_smax v1, off, s[0:3], -1
-0065b0  buffer_atomic_smax v1, v2, s[0:3], 64 offen
-0065b8  buffer_atomic_smax v1, off, s[12:15], 1.0
-0065c0  buffer_atomic_smax v1, v0, s[0:3], 0 offen offset:4
-0065c8  buffer_atomic_smax v1, v0, s[0:3], 0 offen offset:4095
-0065d0  buffer_atomic_smax v1, v0, s[0:3], 0 offen glc
-0065d8  buffer_atomic_smax v1, v0, s[0:3], 0 offen slc
-0065e0  buffer_atomic_smax v1, v0, s[0:3], 0 offen
-0065e8  buffer_atomic_smax v1, v0, s[0:3], 0 offen glc slc
-0065f0  buffer_atomic_smax v1, v0, s[0:3], 0 offen offset:16 glc slc
-0065f8  buffer_atomic_umax v1, v0, s[0:3], 0 offen
-006600  buffer_atomic_umax v1, off, s[4:7], 0
-006608  buffer_atomic_umax v1, v7, s[8:11], s9 offen
-006610  buffer_atomic_umax v1, v255, s[96:99], m0 offen
-006618  buffer_atomic_umax v1, off, s[0:3], -1
-006620  buffer_atomic_umax v1, v2, s[0:3], 64 offen
-006628  buffer_atomic_umax v1, off, s[12:15], 1.0
-006630  buffer_atomic_umax v1, v0, s[0:3], 0 offen offset:4
-006638  buffer_atomic_umax v1, v0, s[0:3], 0 offen offset:4095
-006640  buffer_atomic_umax v1, v0, s[0:3], 0 offen glc
-006648  buffer_atomic_umax v1, v0, s[0:3], 0 offen slc
-006650  buffer_atomic_umax v1, v0, s[0:3], 0 offen
-006658  buffer_atomic_umax v1, v0, s[0:3], 0 offen glc slc
-006660  buffer_atomic_umax v1, v0, s[0:3], 0 offen offset:16 glc slc
-006668  buffer_atomic_and v1, v0, s[0:3], 0 offen
-006670  buffer_atomic_and v1, off, s[4:7], 0
-006678  buffer_atomic_and v1, v7, s[8:11], s9 offen
-006680  buffer_atomic_and v1, v255, s[96:99], m0 offen
-006688  buffer_atomic_and v1, off, s[0:3], -1
-006690  buffer_atomic_and v1, v2, s[0:3], 64 offen
-006698  buffer_atomic_and v1, off, s[12:15], 1.0
-0066a0  buffer_atomic_and v1, v0, s[0:3], 0 offen offset:4
-0066a8  buffer_atomic_and v1, v0, s[0:3], 0 offen offset:4095
-0066b0  buffer_atomic_and v1, v0, s[0:3], 0 offen glc
-0066b8  buffer_atomic_and v1, v0, s[0:3], 0 offen slc
-0066c0  buffer_atomic_and v1, v0, s[0:3], 0 offen
-0066c8  buffer_atomic_and v1, v0, s[0:3], 0 offen glc slc
-0066d0  buffer_atomic_and v1, v0, s[0:3], 0 offen offset:16 glc slc
-0066d8  buffer_atomic_or v1, v0, s[0:3], 0 offen
-0066e0  buffer_atomic_or v1, off, s[4:7], 0
-0066e8  buffer_atomic_or v1, v7, s[8:11], s9 offen
-0066f0  buffer_atomic_or v1, v255, s[96:99], m0 offen
-0066f8  buffer_atomic_or v1, off, s[0:3], -1
-006700  buffer_atomic_or v1, v2, s[0:3], 64 offen
-006708  buffer_atomic_or v1, off, s[12:15], 1.0
-006710  buffer_atomic_or v1, v0, s[0:3], 0 offen offset:4
-006718  buffer_atomic_or v1, v0, s[0:3], 0 offen offset:4095
-006720  buffer_atomic_or v1, v0, s[0:3], 0 offen glc
-006728  buffer_atomic_or v1, v0, s[0:3], 0 offen slc
-006730  buffer_atomic_or v1, v0, s[0:3], 0 offen
-006738  buffer_atomic_or v1, v0, s[0:3], 0 offen glc slc
-006740  buffer_atomic_or v1, v0, s[0:3], 0 offen offset:16 glc slc
-006748  buffer_atomic_xor v1, v0, s[0:3], 0 offen
-006750  buffer_atomic_xor v1, off, s[4:7], 0
-006758  buffer_atomic_xor v1, v7, s[8:11], s9 offen
-006760  buffer_atomic_xor v1, v255, s[96:99], m0 offen
-006768  buffer_atomic_xor v1, off, s[0:3], -1
-006770  buffer_atomic_xor v1, v2, s[0:3], 64 offen
-006778  buffer_atomic_xor v1, off, s[12:15], 1.0
-006780  buffer_atomic_xor v1, v0, s[0:3], 0 offen offset:4
-006788  buffer_atomic_xor v1, v0, s[0:3], 0 offen offset:4095
-006790  buffer_atomic_xor v1, v0, s[0:3], 0 offen glc
-006798  buffer_atomic_xor v1, v0, s[0:3], 0 offen slc
-0067a0  buffer_atomic_xor v1, v0, s[0:3], 0 offen
-0067a8  buffer_atomic_xor v1, v0, s[0:3], 0 offen glc slc
-0067b0  buffer_atomic_xor v1, v0, s[0:3], 0 offen offset:16 glc slc
-0067b8  ds_write_b32 v1, v2
-0067c0  ds_write_b32 v1, v2 offset:4
-0067c8  ds_write_b32 v1, v2 offset:65535
-0067d0  ds_write_b32 v1, v2 offset:12
-0067d8  ds_write_b32 v255, v2
-0067e0  ds_write_b64 v1, v[2:3]
-0067e8  ds_write_b64 v1, v[2:3] offset:4
-0067f0  ds_write_b64 v1, v[2:3] offset:65535
-0067f8  ds_write_b64 v1, v[2:3] offset:12
-006800  ds_write_b64 v255, v[2:3]
-006808  ds_write2_b32 v1, v2, v3
-006810  ds_write2_b32 v1, v2, v3 offset0:1
-006818  ds_write2_b32 v1, v2, v3 offset1:2
-006820  ds_write2_b32 v1, v2, v3 offset0:1 offset1:2
-006828  ds_write2_b32 v1, v2, v3 offset0:255 offset1:255
-006830  ds_write2_b32 v255, v2, v3
-006838  ds_read_b32 v1, v2
-006840  ds_read_b32 v1, v2 offset:4
-006848  ds_read_b32 v1, v2 offset:65535
-006850  ds_read_b32 v1, v2 offset:12
-006858  ds_read_b32 v255, v2
-006860  ds_read_b64 v[1:2], v2
-006868  ds_read_b64 v[1:2], v2 offset:4
-006870  ds_read_b64 v[1:2], v2 offset:65535
-006878  ds_read_b64 v[1:2], v2 offset:12
-006880  ds_read_b64 v[1:2], v2
-006888  ds_read2_b32 v[1:2], v3
-006890  ds_read2_b32 v[1:2], v3 offset0:1
-006898  ds_read2_b32 v[1:2], v3 offset1:2
-0068a0  ds_read2_b32 v[1:2], v3 offset0:1 offset1:2
-0068a8  ds_read2_b32 v[1:2], v3 offset0:255 offset1:255
-0068b0  ds_read2_b32 v[1:2], v3
-0068b8  ds_bpermute_b32 v1, v2, v3
-0068c0  ds_bpermute_b32 v1, v2, v3 offset:4
-0068c8  ds_bpermute_b32 v1, v2, v3 offset:65535
-0068d0  ds_bpermute_b32 v1, v2, v3 offset:12
-0068d8  ds_bpermute_b32 v255, v2, v3
-0068e0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"ppppp")
-0068e8  ds_swizzle_b32 v1, v2 offset:swizzle(SWAP,16)
-0068f0  ds_swizzle_b32 v1, v2 offset:swizzle(SWAP,1)
-0068f8  ds_swizzle_b32 v1, v2 offset:swizzle(REVERSE,8)
-006900  ds_swizzle_b32 v1, v2 offset:swizzle(REVERSE,32)
-006908  ds_swizzle_b32 v1, v2 offset:swizzle(BROADCAST,8,3)
-006910  ds_swizzle_b32 v1, v2 offset:swizzle(BROADCAST,32,31)
-006918  ds_swizzle_b32 v1, v2 offset:swizzle(BROADCAST,2,1)
-006920  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,1,0,3,2)
-006928  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,0,0,0)
-006930  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01pip")
-006938  ds_swizzle_b32 v1, v2 offset:swizzle(REVERSE,32)
-006940  ds_swizzle_b32 v1, v2 offset:swizzle(BROADCAST,32,16)
-006948  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0ii1")
-006950  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00pp0")
-006958  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0p01")
-006960  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"111i0")
-006968  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11i11")
-006970  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00000")
-006978  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0100i")
-006980  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0p011")
-006988  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00i01")
-006990  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i00p0")
-006998  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01101")
-0069a0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"110i1")
-0069a8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"100i0")
-0069b0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01ii0")
-0069b8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11111")
-0069c0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"ii00p")
-0069c8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i01ip")
-0069d0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11101")
-0069d8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10000")
-0069e0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00ip1")
-0069e8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00010")
-0069f0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01110")
-0069f8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10pi0")
-006a00  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1110")
-006a08  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01100")
-006a10  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00111")
-006a18  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01100")
-006a20  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"pi011")
-006a28  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1011")
-006a30  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"101p1")
-006a38  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10p01")
-006a40  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0ppp0")
-006a48  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i0i1")
-006a50  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0010p")
-006a58  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11111")
-006a60  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"010p1")
-006a68  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"010i0")
-006a70  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01000")
-006a78  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i110")
-006a80  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10000")
-006a88  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"pp000")
-006a90  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11101")
-006a98  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1011")
-006aa0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0i111")
-006aa8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00100")
-006ab0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0p011")
-006ab8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01pi1")
-006ac0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10011")
-006ac8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01011")
-006ad0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p0011")
-006ad8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10101")
-006ae0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1p11")
-006ae8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p010p")
-006af0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1110")
-006af8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00100")
-006b00  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10p1i")
-006b08  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i11i")
-006b10  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0ipp1")
-006b18  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i100")
-006b20  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"010i0")
-006b28  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0100i")
-006b30  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10ii0")
-006b38  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00000")
-006b40  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0i10")
-006b48  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01001")
-006b50  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0p11i")
-006b58  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1100")
-006b60  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00100")
-006b68  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01001")
-006b70  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"111i1")
-006b78  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i001i")
-006b80  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"100p1")
-006b88  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p011")
-006b90  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0piii")
-006b98  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1001i")
-006ba0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0110i")
-006ba8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1010p")
-006bb0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0ipi0")
-006bb8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1010i")
-006bc0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p11ii")
-006bc8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10000")
-006bd0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p0001")
-006bd8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p101p")
-006be0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0100i")
-006be8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i00i1")
-006bf0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10011")
-006bf8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11011")
-006c00  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0i111")
-006c08  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11101")
-006c10  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1pp11")
-006c18  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"000i0")
-006c20  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0pp10")
-006c28  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00pp0")
-006c30  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0p011")
-006c38  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i0pi")
-006c40  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11i10")
-006c48  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01p00")
-006c50  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11p0p")
-006c58  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1011")
-006c60  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0i111")
-006c68  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1ii11")
-006c70  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0101")
-006c78  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0i0p1")
-006c80  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p1p1")
-006c88  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0i1p1")
-006c90  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00p11")
-006c98  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11i11")
-006ca0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i0p1")
-006ca8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i00i")
-006cb0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"011p1")
-006cb8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p011")
-006cc0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1010")
-006cc8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p11i0")
-006cd0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01p00")
-006cd8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1000p")
-006ce0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00ip0")
-006ce8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p10p0")
-006cf0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01000")
-006cf8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01p1p")
-006d00  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1ii11")
-006d08  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"ii100")
-006d10  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i100")
-006d18  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10011")
-006d20  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01111")
-006d28  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i10p0")
-006d30  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p0pi1")
-006d38  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0p00i")
-006d40  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p1ii")
-006d48  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"000pp")
-006d50  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0ppi0")
-006d58  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10i1p")
-006d60  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p1i1")
-006d68  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i101")
-006d70  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10111")
-006d78  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1011")
-006d80  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"ii001")
-006d88  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10i10")
-006d90  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i0i1")
-006d98  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"010i0")
-006da0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"010i1")
-006da8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1000")
-006db0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01001")
-006db8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00011")
-006dc0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1i0i")
-006dc8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p0001")
-006dd0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"111p0")
-006dd8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00101")
-006de0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"ip1i1")
-006de8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11010")
-006df0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11001")
-006df8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1i1i")
-006e00  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01010")
-006e08  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11i11")
-006e10  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p0001")
-006e18  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11111")
-006e20  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1100p")
-006e28  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p0i00")
-006e30  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p0011")
-006e38  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1i0i")
-006e40  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00011")
-006e48  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11001")
-006e50  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0p01i")
-006e58  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"001i1")
-006e60  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"011pp")
-006e68  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0110")
-006e70  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"ii0i1")
-006e78  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01110")
-006e80  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0111p")
-006e88  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p01i1")
-006e90  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01010")
-006e98  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"110p0")
-006ea0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01i11")
-006ea8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"011ip")
-006eb0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p10p")
-006eb8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1010")
-006ec0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01001")
-006ec8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0pp01")
-006ed0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00010")
-006ed8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0ip0")
-006ee0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p010")
-006ee8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1pi1i")
-006ef0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p0001")
-006ef8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01111")
-006f00  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0100p")
-006f08  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01110")
-006f10  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00p11")
-006f18  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01001")
-006f20  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01101")
-006f28  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01i01")
-006f30  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0p0i")
-006f38  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10i10")
-006f40  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i10p")
-006f48  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00i10")
-006f50  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i001p")
-006f58  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"101p1")
-006f60  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11p00")
-006f68  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1010")
-006f70  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"011i0")
-006f78  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p011p")
-006f80  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"pi001")
-006f88  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p1pi")
-006f90  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10ipi")
-006f98  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01pp0")
-006fa0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p0101")
-006fa8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1iipp")
-006fb0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"pi001")
-006fb8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p1p1")
-006fc0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11001")
-006fc8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1110")
-006fd0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10000")
-006fd8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01000")
-006fe0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1011")
-006fe8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10101")
-006ff0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1100")
-006ff8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00p10")
-007000  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1010")
-007008  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0p1i1")
-007010  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01100")
-007018  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i001")
-007020  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1100p")
-007028  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11100")
-007030  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"ii010")
-007038  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01000")
-007040  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0p111")
-007048  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1pi11")
-007050  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11i11")
-007058  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"110i1")
-007060  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1011p")
-007068  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11100")
-007070  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p10i0")
-007078  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"110i0")
-007080  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11000")
-007088  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00100")
-007090  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01010")
-007098  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"100pp")
-0070a0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1ii0i")
-0070a8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10101")
-0070b0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0110i")
-0070b8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11101")
-0070c0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"pp100")
-0070c8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11011")
-0070d0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10011")
-0070d8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1p11")
-0070e0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0i011")
-0070e8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"001i1")
-0070f0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11100")
-0070f8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11p10")
-007100  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i000i")
-007108  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"111p1")
-007110  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00000")
-007118  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i001p")
-007120  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01p00")
-007128  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01100")
-007130  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0110i")
-007138  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"001p0")
-007140  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00101")
-007148  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0101i")
-007150  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10ii0")
-007158  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"ppi00")
-007160  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0111")
-007168  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i11p0")
-007170  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10001")
-007178  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11001")
-007180  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10p11")
-007188  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00001")
-007190  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"111p1")
-007198  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"011ii")
-0071a0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p10i1")
-0071a8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0p010")
-0071b0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0i1i")
-0071b8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p0i01")
-0071c0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01101")
-0071c8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01000")
-0071d0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p111p")
-0071d8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p1pi")
-0071e0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00pp1")
-0071e8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01ppp")
-0071f0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"100p1")
-0071f8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1010i")
-007200  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"101i0")
-007208  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0pp01")
-007210  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0pp00")
-007218  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p010")
-007220  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00101")
-007228  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p011p")
-007230  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0011i")
-007238  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1111")
-007240  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1i01")
-007248  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0ii1")
-007250  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0100")
-007258  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"011ii")
-007260  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1110")
-007268  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10101")
-007270  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"pi001")
-007278  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i001")
-007280  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1100p")
-007288  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"100i0")
-007290  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i100")
-007298  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"ip101")
-0072a0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11iip")
-0072a8  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,0,0,0)
-0072b0  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,3,1,0,0)
-0072b8  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,2,3,0,0)
-0072c0  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,1,1,1,0)
-0072c8  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,3,1,0)
-0072d0  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,3,0,2,0)
-0072d8  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,2,2,2,0)
-0072e0  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,1,0,3,0)
-0072e8  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,2,3,0)
-0072f0  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,3,3,3,0)
-0072f8  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,2,1,0,1)
-007300  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,1,3,0,1)
-007308  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,1,1,1)
-007310  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,3,2,1,1)
-007318  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,2,0,2,1)
-007320  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,1,2,2,1)
-007328  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,0,3,1)
-007330  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,3,1,3,1)
-007338  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,2,3,3,1)
-007340  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,1,1,0,2)
-007348  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,3,0,2)
-007350  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,3,0,1,2)
-007358  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,2,2,1,2)
-007360  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,1,0,2,2)
-007368  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,2,2,2)
-007370  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,3,3,2,2)
-007378  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,2,1,3,2)
-007380  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,1,3,3,2)
-007388  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,1,0,3)
-007390  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,3,2,0,3)
-007398  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,2,0,1,3)
-0073a0  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,1,2,1,3)
-0073a8  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,0,2,3)
-0073b0  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,3,1,2,3)
-0073b8  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,2,3,2,3)
-0073c0  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,1,1,3,3)
-0073c8  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,3,3,3)
-0073d0  ds_swizzle_b32 v1, v2
-0073d8  ds_swizzle_b32 v255, v0 offset:swizzle(SWAP,1)
-0073e0  ds_add_u32 v1, v2
-0073e8  ds_add_u32 v1, v2 offset:4
-0073f0  ds_add_u32 v1, v2 offset:65535
-0073f8  ds_add_u32 v1, v2 offset:12
-007400  ds_add_u32 v255, v2
-007408  ds_add_rtn_u32 v1, v2, v3
-007410  ds_add_rtn_u32 v1, v2, v3 offset:4
-007418  ds_add_rtn_u32 v1, v2, v3 offset:65535
-007420  ds_add_rtn_u32 v1, v2, v3 offset:12
-007428  ds_add_rtn_u32 v255, v2, v3
-007430  ds_sub_u32 v1, v2
-007438  ds_sub_u32 v1, v2 offset:4
-007440  ds_sub_u32 v1, v2 offset:65535
-007448  ds_sub_u32 v1, v2 offset:12
-007450  ds_sub_u32 v255, v2
-007458  ds_sub_rtn_u32 v1, v2, v3
-007460  ds_sub_rtn_u32 v1, v2, v3 offset:4
-007468  ds_sub_rtn_u32 v1, v2, v3 offset:65535
-007470  ds_sub_rtn_u32 v1, v2, v3 offset:12
-007478  ds_sub_rtn_u32 v255, v2, v3
-007480  ds_min_i32 v1, v2
-007488  ds_min_i32 v1, v2 offset:4
-007490  ds_min_i32 v1, v2 offset:65535
-007498  ds_min_i32 v1, v2 offset:12
-0074a0  ds_min_i32 v255, v2
-0074a8  ds_min_rtn_i32 v1, v2, v3
-0074b0  ds_min_rtn_i32 v1, v2, v3 offset:4
-0074b8  ds_min_rtn_i32 v1, v2, v3 offset:65535
-0074c0  ds_min_rtn_i32 v1, v2, v3 offset:12
-0074c8  ds_min_rtn_i32 v255, v2, v3
-0074d0  ds_max_i32 v1, v2
-0074d8  ds_max_i32 v1, v2 offset:4
-0074e0  ds_max_i32 v1, v2 offset:65535
-0074e8  ds_max_i32 v1, v2 offset:12
-0074f0  ds_max_i32 v255, v2
-0074f8  ds_max_rtn_i32 v1, v2, v3
-007500  ds_max_rtn_i32 v1, v2, v3 offset:4
-007508  ds_max_rtn_i32 v1, v2, v3 offset:65535
-007510  ds_max_rtn_i32 v1, v2, v3 offset:12
-007518  ds_max_rtn_i32 v255, v2, v3
-007520  ds_min_u32 v1, v2
-007528  ds_min_u32 v1, v2 offset:4
-007530  ds_min_u32 v1, v2 offset:65535
-007538  ds_min_u32 v1, v2 offset:12
-007540  ds_min_u32 v255, v2
-007548  ds_min_rtn_u32 v1, v2, v3
-007550  ds_min_rtn_u32 v1, v2, v3 offset:4
-007558  ds_min_rtn_u32 v1, v2, v3 offset:65535
-007560  ds_min_rtn_u32 v1, v2, v3 offset:12
-007568  ds_min_rtn_u32 v255, v2, v3
-007570  ds_max_u32 v1, v2
-007578  ds_max_u32 v1, v2 offset:4
-007580  ds_max_u32 v1, v2 offset:65535
-007588  ds_max_u32 v1, v2 offset:12
-007590  ds_max_u32 v255, v2
-007598  ds_max_rtn_u32 v1, v2, v3
-0075a0  ds_max_rtn_u32 v1, v2, v3 offset:4
-0075a8  ds_max_rtn_u32 v1, v2, v3 offset:65535
-0075b0  ds_max_rtn_u32 v1, v2, v3 offset:12
-0075b8  ds_max_rtn_u32 v255, v2, v3
-0075c0  ds_and_b32 v1, v2
-0075c8  ds_and_b32 v1, v2 offset:4
-0075d0  ds_and_b32 v1, v2 offset:65535
-0075d8  ds_and_b32 v1, v2 offset:12
-0075e0  ds_and_b32 v255, v2
-0075e8  ds_and_rtn_b32 v1, v2, v3
-0075f0  ds_and_rtn_b32 v1, v2, v3 offset:4
-0075f8  ds_and_rtn_b32 v1, v2, v3 offset:65535
-007600  ds_and_rtn_b32 v1, v2, v3 offset:12
-007608  ds_and_rtn_b32 v255, v2, v3
-007610  ds_or_b32 v1, v2
-007618  ds_or_b32 v1, v2 offset:4
-007620  ds_or_b32 v1, v2 offset:65535
-007628  ds_or_b32 v1, v2 offset:12
-007630  ds_or_b32 v255, v2
-007638  ds_or_rtn_b32 v1, v2, v3
-007640  ds_or_rtn_b32 v1, v2, v3 offset:4
-007648  ds_or_rtn_b32 v1, v2, v3 offset:65535
-007650  ds_or_rtn_b32 v1, v2, v3 offset:12
-007658  ds_or_rtn_b32 v255, v2, v3
-007660  ds_xor_b32 v1, v2
-007668  ds_xor_b32 v1, v2 offset:4
-007670  ds_xor_b32 v1, v2 offset:65535
-007678  ds_xor_b32 v1, v2 offset:12
-007680  ds_xor_b32 v255, v2
-007688  ds_xor_rtn_b32 v1, v2, v3
-007690  ds_xor_rtn_b32 v1, v2, v3 offset:4
-007698  ds_xor_rtn_b32 v1, v2, v3 offset:65535
-0076a0  ds_xor_rtn_b32 v1, v2, v3 offset:12
-0076a8  ds_xor_rtn_b32 v255, v2, v3
-0076b0  v_interp_p1_f32_e32 v1, v0, attr0.x
-0076b4  v_interp_p1_f32_e32 v38, v11, attr5.y
-0076b8  v_interp_p1_f32_e32 v75, v22, attr10.z
-0076bc  v_interp_p1_f32_e32 v112, v33, attr15.w
-0076c0  v_interp_p1_f32_e32 v149, v44, attr20.x
-0076c4  v_interp_p1_f32_e32 v186, v55, attr25.y
-0076c8  v_interp_p1_f32_e32 v223, v66, attr30.z
-0076cc  v_interp_p1_f32_e32 v5, v77, attr2.w
-0076d0  v_interp_p1_f32_e32 v42, v88, attr7.x
-0076d4  v_interp_p1_f32_e32 v79, v99, attr12.y
-0076d8  v_interp_p1_f32_e32 v116, v110, attr17.z
-0076dc  v_interp_p1_f32_e32 v153, v121, attr22.w
-0076e0  v_interp_p1_f32_e32 v190, v132, attr27.x
-0076e4  v_interp_p1_f32_e32 v227, v143, attr32.y
-0076e8  v_interp_p1_f32_e32 v9, v154, attr4.z
-0076ec  v_interp_p1_f32_e32 v46, v165, attr9.w
-0076f0  v_interp_p1_f32_e32 v83, v176, attr14.x
-0076f4  v_interp_p1_f32_e32 v120, v187, attr19.y
-0076f8  v_interp_p1_f32_e32 v157, v198, attr24.z
-0076fc  v_interp_p1_f32_e32 v194, v209, attr29.w
-007700  v_interp_p1_f32_e32 v231, v220, attr1.x
-007704  v_interp_p1_f32_e32 v13, v231, attr6.y
-007708  v_interp_p1_f32_e32 v50, v242, attr11.z
-00770c  v_interp_p1_f32_e32 v87, v253, attr16.w
-007710  v_interp_p2_f32_e32 v1, v0, attr0.x
-007714  v_interp_p2_f32_e32 v38, v11, attr5.y
-007718  v_interp_p2_f32_e32 v75, v22, attr10.z
-00771c  v_interp_p2_f32_e32 v112, v33, attr15.w
-007720  v_interp_p2_f32_e32 v149, v44, attr20.x
-007724  v_interp_p2_f32_e32 v186, v55, attr25.y
-007728  v_interp_p2_f32_e32 v223, v66, attr30.z
-00772c  v_interp_p2_f32_e32 v5, v77, attr2.w
-007730  v_interp_p2_f32_e32 v42, v88, attr7.x
-007734  v_interp_p2_f32_e32 v79, v99, attr12.y
-007738  v_interp_p2_f32_e32 v116, v110, attr17.z
-00773c  v_interp_p2_f32_e32 v153, v121, attr22.w
-007740  v_interp_p2_f32_e32 v190, v132, attr27.x
-007744  v_interp_p2_f32_e32 v227, v143, attr32.y
-007748  v_interp_p2_f32_e32 v9, v154, attr4.z
-00774c  v_interp_p2_f32_e32 v46, v165, attr9.w
-007750  v_interp_p2_f32_e32 v83, v176, attr14.x
-007754  v_interp_p2_f32_e32 v120, v187, attr19.y
-007758  v_interp_p2_f32_e32 v157, v198, attr24.z
-00775c  v_interp_p2_f32_e32 v194, v209, attr29.w
-007760  v_interp_p2_f32_e32 v231, v220, attr1.x
-007764  v_interp_p2_f32_e32 v13, v231, attr6.y
-007768  v_interp_p2_f32_e32 v50, v242, attr11.z
-00776c  v_interp_p2_f32_e32 v87, v253, attr16.w
-007770  v_interp_mov_f32_e32 v1, p0, attr0.x
-007774  v_interp_mov_f32_e32 v38, p10, attr5.y
-007778  v_interp_mov_f32_e32 v75, p20, attr10.z
-00777c  v_interp_mov_f32_e32 v112, p0, attr15.w
-007780  v_interp_mov_f32_e32 v149, p10, attr20.x
-007784  v_interp_mov_f32_e32 v186, p20, attr25.y
-007788  v_interp_mov_f32_e32 v223, p0, attr30.z
-00778c  v_interp_mov_f32_e32 v5, p10, attr2.w
-007790  v_interp_mov_f32_e32 v42, p20, attr7.x
-007794  v_interp_mov_f32_e32 v79, p0, attr12.y
-007798  v_interp_mov_f32_e32 v116, p10, attr17.z
-00779c  v_interp_mov_f32_e32 v153, p20, attr22.w
-0077a0  v_interp_mov_f32_e32 v190, p0, attr27.x
-0077a4  v_interp_mov_f32_e32 v227, p10, attr32.y
-0077a8  v_interp_mov_f32_e32 v9, p20, attr4.z
-0077ac  v_interp_mov_f32_e32 v46, p0, attr9.w
-0077b0  v_interp_mov_f32_e32 v83, p10, attr14.x
-0077b4  v_interp_mov_f32_e32 v120, p20, attr19.y
-0077b8  v_interp_mov_f32_e32 v157, p0, attr24.z
-0077bc  v_interp_mov_f32_e32 v194, p10, attr29.w
-0077c0  v_interp_mov_f32_e32 v231, p20, attr1.x
-0077c4  v_interp_mov_f32_e32 v13, p0, attr6.y
-0077c8  v_interp_mov_f32_e32 v50, p10, attr11.z
-0077cc  v_interp_mov_f32_e32 v87, p20, attr16.w
-0077d0  exp mrt0 v0, v1, v2, v3
-0077d8  exp mrt0 v0, v1, v2, v3 done
-0077e0  exp mrt0 v0, v1, v2, v3 vm
-0077e8  exp mrt0 v0, v1, v2, v3 done vm
-0077f0  exp mrt0 v4, off, v6, off
-0077f8  exp mrt0 v4, off, v6, off done
-007800  exp mrt0 v4, off, v6, off vm
-007808  exp mrt0 v4, off, v6, off done vm
-007810  exp mrt0 off, off, off, off
-007818  exp mrt0 off, off, off, off done
-007820  exp mrt0 off, off, off, off vm
-007828  exp mrt0 off, off, off, off done vm
-007830  exp mrt0 v255, v254, v253, v252
-007838  exp mrt0 v255, v254, v253, v252 done
-007840  exp mrt0 v255, v254, v253, v252 vm
-007848  exp mrt0 v255, v254, v253, v252 done vm
-007850  exp mrt0 off, v1, off, off
-007858  exp mrt0 off, v1, off, off done
-007860  exp mrt0 off, v1, off, off vm
-007868  exp mrt0 off, v1, off, off done vm
-007870  exp mrt1 v0, v1, v2, v3
-007878  exp mrt1 v0, v1, v2, v3 done
-007880  exp mrt1 v0, v1, v2, v3 vm
-007888  exp mrt1 v0, v1, v2, v3 done vm
-007890  exp mrt1 v4, off, v6, off
-007898  exp mrt1 v4, off, v6, off done
-0078a0  exp mrt1 v4, off, v6, off vm
-0078a8  exp mrt1 v4, off, v6, off done vm
-0078b0  exp mrt1 off, off, off, off
-0078b8  exp mrt1 off, off, off, off done
-0078c0  exp mrt1 off, off, off, off vm
-0078c8  exp mrt1 off, off, off, off done vm
-0078d0  exp mrt1 v255, v254, v253, v252
-0078d8  exp mrt1 v255, v254, v253, v252 done
-0078e0  exp mrt1 v255, v254, v253, v252 vm
-0078e8  exp mrt1 v255, v254, v253, v252 done vm
-0078f0  exp mrt1 off, v1, off, off
-0078f8  exp mrt1 off, v1, off, off done
-007900  exp mrt1 off, v1, off, off vm
-007908  exp mrt1 off, v1, off, off done vm
-007910  exp mrt4 v0, v1, v2, v3
-007918  exp mrt4 v0, v1, v2, v3 done
-007920  exp mrt4 v0, v1, v2, v3 vm
-007928  exp mrt4 v0, v1, v2, v3 done vm
-007930  exp mrt4 v4, off, v6, off
-007938  exp mrt4 v4, off, v6, off done
-007940  exp mrt4 v4, off, v6, off vm
-007948  exp mrt4 v4, off, v6, off done vm
-007950  exp mrt4 off, off, off, off
-007958  exp mrt4 off, off, off, off done
-007960  exp mrt4 off, off, off, off vm
-007968  exp mrt4 off, off, off, off done vm
-007970  exp mrt4 v255, v254, v253, v252
-007978  exp mrt4 v255, v254, v253, v252 done
-007980  exp mrt4 v255, v254, v253, v252 vm
-007988  exp mrt4 v255, v254, v253, v252 done vm
-007990  exp mrt4 off, v1, off, off
-007998  exp mrt4 off, v1, off, off done
-0079a0  exp mrt4 off, v1, off, off vm
-0079a8  exp mrt4 off, v1, off, off done vm
-0079b0  exp mrt7 v0, v1, v2, v3
-0079b8  exp mrt7 v0, v1, v2, v3 done
-0079c0  exp mrt7 v0, v1, v2, v3 vm
-0079c8  exp mrt7 v0, v1, v2, v3 done vm
-0079d0  exp mrt7 v4, off, v6, off
-0079d8  exp mrt7 v4, off, v6, off done
-0079e0  exp mrt7 v4, off, v6, off vm
-0079e8  exp mrt7 v4, off, v6, off done vm
-0079f0  exp mrt7 off, off, off, off
-0079f8  exp mrt7 off, off, off, off done
-007a00  exp mrt7 off, off, off, off vm
-007a08  exp mrt7 off, off, off, off done vm
-007a10  exp mrt7 v255, v254, v253, v252
-007a18  exp mrt7 v255, v254, v253, v252 done
-007a20  exp mrt7 v255, v254, v253, v252 vm
-007a28  exp mrt7 v255, v254, v253, v252 done vm
-007a30  exp mrt7 off, v1, off, off
-007a38  exp mrt7 off, v1, off, off done
-007a40  exp mrt7 off, v1, off, off vm
-007a48  exp mrt7 off, v1, off, off done vm
-007a50  exp null v0, v1, v2, v3
-007a58  exp null v0, v1, v2, v3 done
-007a60  exp null v0, v1, v2, v3 vm
-007a68  exp null v0, v1, v2, v3 done vm
-007a70  exp null v4, off, v6, off
-007a78  exp null v4, off, v6, off done
-007a80  exp null v4, off, v6, off vm
-007a88  exp null v4, off, v6, off done vm
-007a90  exp null off, off, off, off
-007a98  exp null off, off, off, off done
-007aa0  exp null off, off, off, off vm
-007aa8  exp null off, off, off, off done vm
-007ab0  exp null v255, v254, v253, v252
-007ab8  exp null v255, v254, v253, v252 done
-007ac0  exp null v255, v254, v253, v252 vm
-007ac8  exp null v255, v254, v253, v252 done vm
-007ad0  exp null off, v1, off, off
-007ad8  exp null off, v1, off, off done
-007ae0  exp null off, v1, off, off vm
-007ae8  exp null off, v1, off, off done vm
-007af0  exp pos0 v0, v1, v2, v3
-007af8  exp pos0 v0, v1, v2, v3 done
-007b00  exp pos0 v0, v1, v2, v3 vm
-007b08  exp pos0 v0, v1, v2, v3 done vm
-007b10  exp pos0 v4, off, v6, off
-007b18  exp pos0 v4, off, v6, off done
-007b20  exp pos0 v4, off, v6, off vm
-007b28  exp pos0 v4, off, v6, off done vm
-007b30  exp pos0 off, off, off, off
-007b38  exp pos0 off, off, off, off done
-007b40  exp pos0 off, off, off, off vm
-007b48  exp pos0 off, off, off, off done vm
-007b50  exp pos0 v255, v254, v253, v252
-007b58  exp pos0 v255, v254, v253, v252 done
-007b60  exp pos0 v255, v254, v253, v252 vm
-007b68  exp pos0 v255, v254, v253, v252 done vm
-007b70  exp pos0 off, v1, off, off
-007b78  exp pos0 off, v1, off, off done
-007b80  exp pos0 off, v1, off, off vm
-007b88  exp pos0 off, v1, off, off done vm
-007b90  exp param0 v0, v1, v2, v3
-007b98  exp param0 v0, v1, v2, v3 done
-007ba0  exp param0 v0, v1, v2, v3 vm
-007ba8  exp param0 v0, v1, v2, v3 done vm
-007bb0  exp param0 v4, off, v6, off
-007bb8  exp param0 v4, off, v6, off done
-007bc0  exp param0 v4, off, v6, off vm
-007bc8  exp param0 v4, off, v6, off done vm
-007bd0  exp param0 off, off, off, off
-007bd8  exp param0 off, off, off, off done
-007be0  exp param0 off, off, off, off vm
-007be8  exp param0 off, off, off, off done vm
-007bf0  exp param0 v255, v254, v253, v252
-007bf8  exp param0 v255, v254, v253, v252 done
-007c00  exp param0 v255, v254, v253, v252 vm
-007c08  exp param0 v255, v254, v253, v252 done vm
-007c10  exp param0 off, v1, off, off
-007c18  exp param0 off, v1, off, off done
-007c20  exp param0 off, v1, off, off vm
-007c28  exp param0 off, v1, off, off done vm
-007c30  exp param7 v0, v1, v2, v3
-007c38  exp param7 v0, v1, v2, v3 done
-007c40  exp param7 v0, v1, v2, v3 vm
-007c48  exp param7 v0, v1, v2, v3 done vm
-007c50  exp param7 v4, off, v6, off
-007c58  exp param7 v4, off, v6, off done
-007c60  exp param7 v4, off, v6, off vm
-007c68  exp param7 v4, off, v6, off done vm
-007c70  exp param7 off, off, off, off
-007c78  exp param7 off, off, off, off done
-007c80  exp param7 off, off, off, off vm
-007c88  exp param7 off, off, off, off done vm
-007c90  exp param7 v255, v254, v253, v252
-007c98  exp param7 v255, v254, v253, v252 done
-007ca0  exp param7 v255, v254, v253, v252 vm
-007ca8  exp param7 v255, v254, v253, v252 done vm
-007cb0  exp param7 off, v1, off, off
-007cb8  exp param7 off, v1, off, off done
-007cc0  exp param7 off, v1, off, off vm
-007cc8  exp param7 off, v1, off, off done vm
-007cd0  exp param31 v0, v1, v2, v3
-007cd8  exp param31 v0, v1, v2, v3 done
-007ce0  exp param31 v0, v1, v2, v3 vm
-007ce8  exp param31 v0, v1, v2, v3 done vm
-007cf0  exp param31 v4, off, v6, off
-007cf8  exp param31 v4, off, v6, off done
-007d00  exp param31 v4, off, v6, off vm
-007d08  exp param31 v4, off, v6, off done vm
-007d10  exp param31 off, off, off, off
-007d18  exp param31 off, off, off, off done
-007d20  exp param31 off, off, off, off vm
-007d28  exp param31 off, off, off, off done vm
-007d30  exp param31 v255, v254, v253, v252
-007d38  exp param31 v255, v254, v253, v252 done
-007d40  exp param31 v255, v254, v253, v252 vm
-007d48  exp param31 v255, v254, v253, v252 done vm
-007d50  exp param31 off, v1, off, off
-007d58  exp param31 off, v1, off, off done
-007d60  exp param31 off, v1, off, off vm
-007d68  exp param31 off, v1, off, off done vm
-007d70  exp mrt2 v8, v9, v10, v11 vm
-007d78  exp mrt3 v8, v9, v10, v11 vm
-007d80  exp mrt5 v8, v9, v10, v11 vm
-007d88  exp mrt6 v8, v9, v10, v11 vm
-007d90  exp mrtz v0, off, off, off
-007d98  exp mrtz v0, off, off, off done
-007da0  exp mrtz v0, off, off, off vm
-007da8  exp mrtz v0, off, off, off done vm
-007db0  exp mrtz v7, off, off, off
-007db8  exp mrtz v7, off, off, off done
-007dc0  exp mrtz v7, off, off, off vm
-007dc8  exp mrtz v7, off, off, off done vm
-007dd0  exp mrtz v255, off, off, off
-007dd8  exp mrtz v255, off, off, off done
-007de0  exp mrtz v255, off, off, off vm
-007de8  exp mrtz v255, off, off, off done vm
+0059e0  image_sample_b v[0:3], v[4:6], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
+0059e8  image_sample_b v[2:3], [v7, v1, v0], s[0:7], s[4:7] dmask:0x6 dim:SQ_RSRC_IMG_2D glc
+0059f4  image_load v[4:7], [v8, v2], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm
+005a00  s_wqm_b32 exec_lo, exec_lo
+005a04  s_wqm_b32 s0, s1
+005a08  s_wqm_b32 s5, 0x12345678
+005a10  image_load v4, v[8:9], s[12:19] dmask:0x1 dim:SQ_RSRC_IMG_2D unorm
+005a18  image_load v[4:5], v[8:9], s[12:19] dmask:0x3 dim:SQ_RSRC_IMG_2D unorm
+005a20  image_load v[4:5], v[8:9], s[12:19] dmask:0x5 dim:SQ_RSRC_IMG_2D unorm
+005a28  image_load v[4:6], v[8:9], s[12:19] dmask:0x7 dim:SQ_RSRC_IMG_2D unorm
+005a30  image_load v[4:7], v[8:9], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm
+005a38  image_load v4, v[8:9], s[12:19] dmask:0x8 dim:SQ_RSRC_IMG_2D unorm
+005a40  image_load v[0:2], v[8:9], s[12:19] dmask:0xe dim:SQ_RSRC_IMG_2D unorm
+005a48  image_load v[4:7], v[8:9], s[0:7] dmask:0xf dim:SQ_RSRC_IMG_2D
+005a50  image_load v[4:7], v[8:9], s[24:31] dmask:0xf dim:SQ_RSRC_IMG_2D unorm glc
+005a58  image_load v[4:7], v[8:9], s[24:31] dmask:0xf dim:SQ_RSRC_IMG_2D unorm slc dlc
+005a60  image_load v[4:7], v[254:255], s[96:103] dmask:0xf dim:SQ_RSRC_IMG_2D unorm glc slc dlc
+005a68  image_sample v4, v[8:9], s[8:15], s[12:15] dmask:0x1 dim:SQ_RSRC_IMG_2D
+005a70  image_sample v[4:5], v[8:9], s[8:15], s[12:15] dmask:0x5 dim:SQ_RSRC_IMG_2D
+005a78  image_sample v[4:6], v[8:9], s[8:15], s[12:15] dmask:0xe dim:SQ_RSRC_IMG_2D
+005a80  image_sample v[4:7], v[8:9], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
+005a88  image_sample_lz v[0:3], v[2:3], s[0:7], s[4:7] dmask:0xf dim:SQ_RSRC_IMG_2D
+005a90  image_sample_lz v[4:7], v[254:255], s[96:103], s[100:103] dmask:0xf dim:SQ_RSRC_IMG_2D glc slc dlc
+005a98  image_sample_l v[0:3], v[2:4], s[16:23], s[20:23] dmask:0xf dim:SQ_RSRC_IMG_2D
+005aa0  image_sample_l v[10:11], v[5:7], s[24:31], s[4:7] dmask:0x9 dim:SQ_RSRC_IMG_2D glc
+005aa8  image_sample v[0:3], v[2:3], s[24:31], s[28:31] dmask:0xf dim:SQ_RSRC_IMG_2D dlc
+005ab0  image_sample_l v[0:3], [v4, v6, v8], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
+005abc  image_sample v[0:3], [v9, v4], s[16:23], s[20:23] dmask:0xf dim:SQ_RSRC_IMG_2D
+005ac8  image_sample_b v[0:3], v[4:6], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
+005ad0  image_sample_b v[2:3], [v7, v1, v0], s[0:7], s[4:7] dmask:0x6 dim:SQ_RSRC_IMG_2D glc
+005adc  image_load v[4:7], [v8, v2], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm
+005ae8  s_wqm_b32 exec_lo, exec_lo
+005aec  s_wqm_b32 s0, s1
+005af0  s_wqm_b32 s5, 0x12345678
+005af8  image_load v4, v[8:9], s[12:19] dmask:0x1 dim:SQ_RSRC_IMG_2D unorm
+005b00  image_load v[4:5], v[8:9], s[12:19] dmask:0x3 dim:SQ_RSRC_IMG_2D unorm
+005b08  image_load v[4:5], v[8:9], s[12:19] dmask:0x5 dim:SQ_RSRC_IMG_2D unorm
+005b10  image_load v[4:6], v[8:9], s[12:19] dmask:0x7 dim:SQ_RSRC_IMG_2D unorm
+005b18  image_load v[4:7], v[8:9], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm
+005b20  image_load v4, v[8:9], s[12:19] dmask:0x8 dim:SQ_RSRC_IMG_2D unorm
+005b28  image_load v[0:2], v[8:9], s[12:19] dmask:0xe dim:SQ_RSRC_IMG_2D unorm
+005b30  image_load v[4:7], v[8:9], s[0:7] dmask:0xf dim:SQ_RSRC_IMG_2D
+005b38  image_load v[4:7], v[8:9], s[24:31] dmask:0xf dim:SQ_RSRC_IMG_2D unorm glc
+005b40  image_load v[4:7], v[8:9], s[24:31] dmask:0xf dim:SQ_RSRC_IMG_2D unorm slc dlc
+005b48  image_load v[4:7], v[254:255], s[96:103] dmask:0xf dim:SQ_RSRC_IMG_2D unorm glc slc dlc
+005b50  image_sample v4, v[8:9], s[8:15], s[12:15] dmask:0x1 dim:SQ_RSRC_IMG_2D
+005b58  image_sample v[4:5], v[8:9], s[8:15], s[12:15] dmask:0x5 dim:SQ_RSRC_IMG_2D
+005b60  image_sample v[4:6], v[8:9], s[8:15], s[12:15] dmask:0xe dim:SQ_RSRC_IMG_2D
+005b68  image_sample v[4:7], v[8:9], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
+005b70  image_sample_lz v[0:3], v[2:3], s[0:7], s[4:7] dmask:0xf dim:SQ_RSRC_IMG_2D
+005b78  image_sample_lz v[4:7], v[254:255], s[96:103], s[100:103] dmask:0xf dim:SQ_RSRC_IMG_2D glc slc dlc
+005b80  image_sample_l v[0:3], v[2:4], s[16:23], s[20:23] dmask:0xf dim:SQ_RSRC_IMG_2D
+005b88  image_sample_l v[10:11], v[5:7], s[24:31], s[4:7] dmask:0x9 dim:SQ_RSRC_IMG_2D glc
+005b90  image_sample v[0:3], v[2:3], s[24:31], s[28:31] dmask:0xf dim:SQ_RSRC_IMG_2D dlc
+005b98  image_sample_l v[0:3], [v4, v6, v8], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
+005ba4  image_sample v[0:3], [v9, v4], s[16:23], s[20:23] dmask:0xf dim:SQ_RSRC_IMG_2D
+005bb0  image_sample_b v[0:3], v[4:6], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
+005bb8  image_sample_b v[2:3], [v7, v1, v0], s[0:7], s[4:7] dmask:0x6 dim:SQ_RSRC_IMG_2D glc
+005bc4  image_load v[4:7], [v8, v2], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm
+005bd0  s_wqm_b32 exec_lo, exec_lo
+005bd4  s_wqm_b32 s0, s1
+005bd8  s_wqm_b32 s5, 0x12345678
+005be0  image_load v4, v[8:9], s[12:19] dmask:0x1 dim:SQ_RSRC_IMG_2D unorm
+005be8  image_load v[4:5], v[8:9], s[12:19] dmask:0x3 dim:SQ_RSRC_IMG_2D unorm
+005bf0  image_load v[4:5], v[8:9], s[12:19] dmask:0x5 dim:SQ_RSRC_IMG_2D unorm
+005bf8  image_load v[4:6], v[8:9], s[12:19] dmask:0x7 dim:SQ_RSRC_IMG_2D unorm
+005c00  image_load v[4:7], v[8:9], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm
+005c08  image_load v4, v[8:9], s[12:19] dmask:0x8 dim:SQ_RSRC_IMG_2D unorm
+005c10  image_load v[0:2], v[8:9], s[12:19] dmask:0xe dim:SQ_RSRC_IMG_2D unorm
+005c18  image_load v[4:7], v[8:9], s[0:7] dmask:0xf dim:SQ_RSRC_IMG_2D
+005c20  image_load v[4:7], v[8:9], s[24:31] dmask:0xf dim:SQ_RSRC_IMG_2D unorm glc
+005c28  image_load v[4:7], v[8:9], s[24:31] dmask:0xf dim:SQ_RSRC_IMG_2D unorm slc dlc
+005c30  image_load v[4:7], v[254:255], s[96:103] dmask:0xf dim:SQ_RSRC_IMG_2D unorm glc slc dlc
+005c38  image_sample v4, v[8:9], s[8:15], s[12:15] dmask:0x1 dim:SQ_RSRC_IMG_2D
+005c40  image_sample v[4:5], v[8:9], s[8:15], s[12:15] dmask:0x5 dim:SQ_RSRC_IMG_2D
+005c48  image_sample v[4:6], v[8:9], s[8:15], s[12:15] dmask:0xe dim:SQ_RSRC_IMG_2D
+005c50  image_sample v[4:7], v[8:9], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
+005c58  image_sample_lz v[0:3], v[2:3], s[0:7], s[4:7] dmask:0xf dim:SQ_RSRC_IMG_2D
+005c60  image_sample_lz v[4:7], v[254:255], s[96:103], s[100:103] dmask:0xf dim:SQ_RSRC_IMG_2D glc slc dlc
+005c68  image_sample_l v[0:3], v[2:4], s[16:23], s[20:23] dmask:0xf dim:SQ_RSRC_IMG_2D
+005c70  image_sample_l v[10:11], v[5:7], s[24:31], s[4:7] dmask:0x9 dim:SQ_RSRC_IMG_2D glc
+005c78  image_sample v[0:3], v[2:3], s[24:31], s[28:31] dmask:0xf dim:SQ_RSRC_IMG_2D dlc
+005c80  image_sample_l v[0:3], [v4, v6, v8], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
+005c8c  image_sample v[0:3], [v9, v4], s[16:23], s[20:23] dmask:0xf dim:SQ_RSRC_IMG_2D
+005c98  image_sample_b v[0:3], v[4:6], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
+005ca0  image_sample_b v[2:3], [v7, v1, v0], s[0:7], s[4:7] dmask:0x6 dim:SQ_RSRC_IMG_2D glc
+005cac  image_load v[4:7], [v8, v2], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm
+005cb8  s_wqm_b32 exec_lo, exec_lo
+005cbc  s_wqm_b32 s0, s1
+005cc0  s_wqm_b32 s5, 0x12345678
+005cc8  image_load v4, v[8:9], s[12:19] dmask:0x1 dim:SQ_RSRC_IMG_2D unorm
+005cd0  image_load v[4:5], v[8:9], s[12:19] dmask:0x3 dim:SQ_RSRC_IMG_2D unorm
+005cd8  image_load v[4:5], v[8:9], s[12:19] dmask:0x5 dim:SQ_RSRC_IMG_2D unorm
+005ce0  image_load v[4:6], v[8:9], s[12:19] dmask:0x7 dim:SQ_RSRC_IMG_2D unorm
+005ce8  image_load v[4:7], v[8:9], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm
+005cf0  image_load v4, v[8:9], s[12:19] dmask:0x8 dim:SQ_RSRC_IMG_2D unorm
+005cf8  image_load v[0:2], v[8:9], s[12:19] dmask:0xe dim:SQ_RSRC_IMG_2D unorm
+005d00  image_load v[4:7], v[8:9], s[0:7] dmask:0xf dim:SQ_RSRC_IMG_2D
+005d08  image_load v[4:7], v[8:9], s[24:31] dmask:0xf dim:SQ_RSRC_IMG_2D unorm glc
+005d10  image_load v[4:7], v[8:9], s[24:31] dmask:0xf dim:SQ_RSRC_IMG_2D unorm slc dlc
+005d18  image_load v[4:7], v[254:255], s[96:103] dmask:0xf dim:SQ_RSRC_IMG_2D unorm glc slc dlc
+005d20  image_sample v4, v[8:9], s[8:15], s[12:15] dmask:0x1 dim:SQ_RSRC_IMG_2D
+005d28  image_sample v[4:5], v[8:9], s[8:15], s[12:15] dmask:0x5 dim:SQ_RSRC_IMG_2D
+005d30  image_sample v[4:6], v[8:9], s[8:15], s[12:15] dmask:0xe dim:SQ_RSRC_IMG_2D
+005d38  image_sample v[4:7], v[8:9], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
+005d40  image_sample_lz v[0:3], v[2:3], s[0:7], s[4:7] dmask:0xf dim:SQ_RSRC_IMG_2D
+005d48  image_sample_lz v[4:7], v[254:255], s[96:103], s[100:103] dmask:0xf dim:SQ_RSRC_IMG_2D glc slc dlc
+005d50  image_sample_l v[0:3], v[2:4], s[16:23], s[20:23] dmask:0xf dim:SQ_RSRC_IMG_2D
+005d58  image_sample_l v[10:11], v[5:7], s[24:31], s[4:7] dmask:0x9 dim:SQ_RSRC_IMG_2D glc
+005d60  image_sample v[0:3], v[2:3], s[24:31], s[28:31] dmask:0xf dim:SQ_RSRC_IMG_2D dlc
+005d68  image_sample_l v[0:3], [v4, v6, v8], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
+005d74  image_sample v[0:3], [v9, v4], s[16:23], s[20:23] dmask:0xf dim:SQ_RSRC_IMG_2D
+005d80  image_sample_b v[0:3], v[4:6], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
+005d88  image_sample_b v[2:3], [v7, v1, v0], s[0:7], s[4:7] dmask:0x6 dim:SQ_RSRC_IMG_2D glc
+005d94  image_load v[4:7], [v8, v2], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm
+005da0  s_wqm_b32 exec_lo, exec_lo
+005da4  s_wqm_b32 s0, s1
+005da8  s_wqm_b32 s5, 0x12345678
+005db0  s_buffer_load_dword s1, s[0:3], null
+005db8  s_buffer_load_dword s1, s[0:3], 0x4
+005dc0  s_buffer_load_dword s1, s[0:3], 0xfffff
+005dc8  s_buffer_load_dword s1, s[0:3], s5
+005dd0  s_buffer_load_dword s1, s[0:3], s5 offset:0x20
+005dd8  s_buffer_load_dword s1, s[0:3], m0
+005de0  s_buffer_load_dword s1, s[0:3], null
+005de8  s_buffer_load_dword s1, s[8:11], null
+005df0  s_buffer_load_dword s1, s[8:11], 0x4
+005df8  s_buffer_load_dword s1, s[8:11], 0xfffff
+005e00  s_buffer_load_dword s1, s[8:11], s5
+005e08  s_buffer_load_dword s1, s[8:11], s5 offset:0x20
+005e10  s_buffer_load_dword s1, s[8:11], m0
+005e18  s_buffer_load_dword s1, s[8:11], null
+005e20  s_buffer_load_dword s1, s[100:103], null
+005e28  s_buffer_load_dword s1, s[100:103], 0x4
+005e30  s_buffer_load_dword s1, s[100:103], 0xfffff
+005e38  s_buffer_load_dword s1, s[100:103], s5
+005e40  s_buffer_load_dword s1, s[100:103], s5 offset:0x20
+005e48  s_buffer_load_dword s1, s[100:103], m0
+005e50  s_buffer_load_dword s1, s[100:103], null
+005e58  s_buffer_load_dword s1, s[4:7], 0x10 glc
+005e60  s_buffer_load_dword s1, s[4:7], 0x10 dlc
+005e68  s_buffer_load_dword s1, s[4:7], s9 glc dlc
+005e70  s_buffer_load_dwordx2 s[2:3], s[0:3], null
+005e78  s_buffer_load_dwordx2 s[2:3], s[0:3], 0x4
+005e80  s_buffer_load_dwordx2 s[2:3], s[0:3], 0xfffff
+005e88  s_buffer_load_dwordx2 s[2:3], s[0:3], s5
+005e90  s_buffer_load_dwordx2 s[2:3], s[0:3], s5 offset:0x20
+005e98  s_buffer_load_dwordx2 s[2:3], s[0:3], m0
+005ea0  s_buffer_load_dwordx2 s[2:3], s[0:3], null
+005ea8  s_buffer_load_dwordx2 s[2:3], s[8:11], null
+005eb0  s_buffer_load_dwordx2 s[2:3], s[8:11], 0x4
+005eb8  s_buffer_load_dwordx2 s[2:3], s[8:11], 0xfffff
+005ec0  s_buffer_load_dwordx2 s[2:3], s[8:11], s5
+005ec8  s_buffer_load_dwordx2 s[2:3], s[8:11], s5 offset:0x20
+005ed0  s_buffer_load_dwordx2 s[2:3], s[8:11], m0
+005ed8  s_buffer_load_dwordx2 s[2:3], s[8:11], null
+005ee0  s_buffer_load_dwordx2 s[2:3], s[100:103], null
+005ee8  s_buffer_load_dwordx2 s[2:3], s[100:103], 0x4
+005ef0  s_buffer_load_dwordx2 s[2:3], s[100:103], 0xfffff
+005ef8  s_buffer_load_dwordx2 s[2:3], s[100:103], s5
+005f00  s_buffer_load_dwordx2 s[2:3], s[100:103], s5 offset:0x20
+005f08  s_buffer_load_dwordx2 s[2:3], s[100:103], m0
+005f10  s_buffer_load_dwordx2 s[2:3], s[100:103], null
+005f18  s_buffer_load_dwordx2 s[2:3], s[4:7], 0x10 glc
+005f20  s_buffer_load_dwordx2 s[2:3], s[4:7], 0x10 dlc
+005f28  s_buffer_load_dwordx2 s[2:3], s[4:7], s9 glc dlc
+005f30  s_buffer_load_dwordx4 s[4:7], s[0:3], null
+005f38  s_buffer_load_dwordx4 s[4:7], s[0:3], 0x4
+005f40  s_buffer_load_dwordx4 s[4:7], s[0:3], 0xfffff
+005f48  s_buffer_load_dwordx4 s[4:7], s[0:3], s5
+005f50  s_buffer_load_dwordx4 s[4:7], s[0:3], s5 offset:0x20
+005f58  s_buffer_load_dwordx4 s[4:7], s[0:3], m0
+005f60  s_buffer_load_dwordx4 s[4:7], s[0:3], null
+005f68  s_buffer_load_dwordx4 s[4:7], s[8:11], null
+005f70  s_buffer_load_dwordx4 s[4:7], s[8:11], 0x4
+005f78  s_buffer_load_dwordx4 s[4:7], s[8:11], 0xfffff
+005f80  s_buffer_load_dwordx4 s[4:7], s[8:11], s5
+005f88  s_buffer_load_dwordx4 s[4:7], s[8:11], s5 offset:0x20
+005f90  s_buffer_load_dwordx4 s[4:7], s[8:11], m0
+005f98  s_buffer_load_dwordx4 s[4:7], s[8:11], null
+005fa0  s_buffer_load_dwordx4 s[4:7], s[100:103], null
+005fa8  s_buffer_load_dwordx4 s[4:7], s[100:103], 0x4
+005fb0  s_buffer_load_dwordx4 s[4:7], s[100:103], 0xfffff
+005fb8  s_buffer_load_dwordx4 s[4:7], s[100:103], s5
+005fc0  s_buffer_load_dwordx4 s[4:7], s[100:103], s5 offset:0x20
+005fc8  s_buffer_load_dwordx4 s[4:7], s[100:103], m0
+005fd0  s_buffer_load_dwordx4 s[4:7], s[100:103], null
+005fd8  s_buffer_load_dwordx4 s[4:7], s[4:7], 0x10 glc
+005fe0  s_buffer_load_dwordx4 s[4:7], s[4:7], 0x10 dlc
+005fe8  s_buffer_load_dwordx4 s[4:7], s[4:7], s9 glc dlc
+005ff0  s_buffer_load_dwordx8 s[8:15], s[0:3], null
+005ff8  s_buffer_load_dwordx8 s[8:15], s[0:3], 0x4
+006000  s_buffer_load_dwordx8 s[8:15], s[0:3], 0xfffff
+006008  s_buffer_load_dwordx8 s[8:15], s[0:3], s5
+006010  s_buffer_load_dwordx8 s[8:15], s[0:3], s5 offset:0x20
+006018  s_buffer_load_dwordx8 s[8:15], s[0:3], m0
+006020  s_buffer_load_dwordx8 s[8:15], s[0:3], null
+006028  s_buffer_load_dwordx8 s[8:15], s[8:11], null
+006030  s_buffer_load_dwordx8 s[8:15], s[8:11], 0x4
+006038  s_buffer_load_dwordx8 s[8:15], s[8:11], 0xfffff
+006040  s_buffer_load_dwordx8 s[8:15], s[8:11], s5
+006048  s_buffer_load_dwordx8 s[8:15], s[8:11], s5 offset:0x20
+006050  s_buffer_load_dwordx8 s[8:15], s[8:11], m0
+006058  s_buffer_load_dwordx8 s[8:15], s[8:11], null
+006060  s_buffer_load_dwordx8 s[8:15], s[100:103], null
+006068  s_buffer_load_dwordx8 s[8:15], s[100:103], 0x4
+006070  s_buffer_load_dwordx8 s[8:15], s[100:103], 0xfffff
+006078  s_buffer_load_dwordx8 s[8:15], s[100:103], s5
+006080  s_buffer_load_dwordx8 s[8:15], s[100:103], s5 offset:0x20
+006088  s_buffer_load_dwordx8 s[8:15], s[100:103], m0
+006090  s_buffer_load_dwordx8 s[8:15], s[100:103], null
+006098  s_buffer_load_dwordx8 s[8:15], s[4:7], 0x10 glc
+0060a0  s_buffer_load_dwordx8 s[8:15], s[4:7], 0x10 dlc
+0060a8  s_buffer_load_dwordx8 s[8:15], s[4:7], s9 glc dlc
+0060b0  s_buffer_load_dwordx16 s[16:31], s[0:3], null
+0060b8  s_buffer_load_dwordx16 s[16:31], s[0:3], 0x4
+0060c0  s_buffer_load_dwordx16 s[16:31], s[0:3], 0xfffff
+0060c8  s_buffer_load_dwordx16 s[16:31], s[0:3], s5
+0060d0  s_buffer_load_dwordx16 s[16:31], s[0:3], s5 offset:0x20
+0060d8  s_buffer_load_dwordx16 s[16:31], s[0:3], m0
+0060e0  s_buffer_load_dwordx16 s[16:31], s[0:3], null
+0060e8  s_buffer_load_dwordx16 s[16:31], s[8:11], null
+0060f0  s_buffer_load_dwordx16 s[16:31], s[8:11], 0x4
+0060f8  s_buffer_load_dwordx16 s[16:31], s[8:11], 0xfffff
+006100  s_buffer_load_dwordx16 s[16:31], s[8:11], s5
+006108  s_buffer_load_dwordx16 s[16:31], s[8:11], s5 offset:0x20
+006110  s_buffer_load_dwordx16 s[16:31], s[8:11], m0
+006118  s_buffer_load_dwordx16 s[16:31], s[8:11], null
+006120  s_buffer_load_dwordx16 s[16:31], s[100:103], null
+006128  s_buffer_load_dwordx16 s[16:31], s[100:103], 0x4
+006130  s_buffer_load_dwordx16 s[16:31], s[100:103], 0xfffff
+006138  s_buffer_load_dwordx16 s[16:31], s[100:103], s5
+006140  s_buffer_load_dwordx16 s[16:31], s[100:103], s5 offset:0x20
+006148  s_buffer_load_dwordx16 s[16:31], s[100:103], m0
+006150  s_buffer_load_dwordx16 s[16:31], s[100:103], null
+006158  s_buffer_load_dwordx16 s[16:31], s[4:7], 0x10 glc
+006160  s_buffer_load_dwordx16 s[16:31], s[4:7], 0x10 dlc
+006168  s_buffer_load_dwordx16 s[16:31], s[4:7], s9 glc dlc
+006170  buffer_load_dword v1, v0, s[0:3], 0 offen
+006178  buffer_load_dword v1, off, s[4:7], 0
+006180  buffer_load_dword v1, v7, s[8:11], s9 offen
+006188  buffer_load_dword v1, v255, s[96:99], m0 offen
+006190  buffer_load_dword v1, off, s[0:3], -1
+006198  buffer_load_dword v1, v2, s[0:3], 64 offen
+0061a0  buffer_load_dword v1, off, s[12:15], 1.0
+0061a8  buffer_load_dword v1, v0, s[0:3], 0 offen offset:4
+0061b0  buffer_load_dword v1, v0, s[0:3], 0 offen offset:4095
+0061b8  buffer_load_dword v1, v0, s[0:3], 0 offen glc
+0061c0  buffer_load_dword v1, v0, s[0:3], 0 offen slc
+0061c8  buffer_load_dword v1, v0, s[0:3], 0 offen dlc
+0061d0  buffer_load_dword v1, v0, s[0:3], 0 offen glc slc dlc
+0061d8  buffer_load_dword v1, v0, s[0:3], 0 offen offset:16 glc slc
+0061e0  buffer_load_dwordx2 v[1:2], v0, s[0:3], 0 offen
+0061e8  buffer_load_dwordx2 v[1:2], off, s[4:7], 0
+0061f0  buffer_load_dwordx2 v[1:2], v7, s[8:11], s9 offen
+0061f8  buffer_load_dwordx2 v[1:2], v255, s[96:99], m0 offen
+006200  buffer_load_dwordx2 v[1:2], off, s[0:3], -1
+006208  buffer_load_dwordx2 v[1:2], v2, s[0:3], 64 offen
+006210  buffer_load_dwordx2 v[1:2], off, s[12:15], 1.0
+006218  buffer_load_dwordx2 v[1:2], v0, s[0:3], 0 offen offset:4
+006220  buffer_load_dwordx2 v[1:2], v0, s[0:3], 0 offen offset:4095
+006228  buffer_load_dwordx2 v[1:2], v0, s[0:3], 0 offen glc
+006230  buffer_load_dwordx2 v[1:2], v0, s[0:3], 0 offen slc
+006238  buffer_load_dwordx2 v[1:2], v0, s[0:3], 0 offen dlc
+006240  buffer_load_dwordx2 v[1:2], v0, s[0:3], 0 offen glc slc dlc
+006248  buffer_load_dwordx2 v[1:2], v0, s[0:3], 0 offen offset:16 glc slc
+006250  buffer_load_dwordx3 v[1:3], v0, s[0:3], 0 offen
+006258  buffer_load_dwordx3 v[1:3], off, s[4:7], 0
+006260  buffer_load_dwordx3 v[1:3], v7, s[8:11], s9 offen
+006268  buffer_load_dwordx3 v[1:3], v255, s[96:99], m0 offen
+006270  buffer_load_dwordx3 v[1:3], off, s[0:3], -1
+006278  buffer_load_dwordx3 v[1:3], v2, s[0:3], 64 offen
+006280  buffer_load_dwordx3 v[1:3], off, s[12:15], 1.0
+006288  buffer_load_dwordx3 v[1:3], v0, s[0:3], 0 offen offset:4
+006290  buffer_load_dwordx3 v[1:3], v0, s[0:3], 0 offen offset:4095
+006298  buffer_load_dwordx3 v[1:3], v0, s[0:3], 0 offen glc
+0062a0  buffer_load_dwordx3 v[1:3], v0, s[0:3], 0 offen slc
+0062a8  buffer_load_dwordx3 v[1:3], v0, s[0:3], 0 offen dlc
+0062b0  buffer_load_dwordx3 v[1:3], v0, s[0:3], 0 offen glc slc dlc
+0062b8  buffer_load_dwordx3 v[1:3], v0, s[0:3], 0 offen offset:16 glc slc
+0062c0  buffer_load_dwordx4 v[1:4], v0, s[0:3], 0 offen
+0062c8  buffer_load_dwordx4 v[1:4], off, s[4:7], 0
+0062d0  buffer_load_dwordx4 v[1:4], v7, s[8:11], s9 offen
+0062d8  buffer_load_dwordx4 v[1:4], v255, s[96:99], m0 offen
+0062e0  buffer_load_dwordx4 v[1:4], off, s[0:3], -1
+0062e8  buffer_load_dwordx4 v[1:4], v2, s[0:3], 64 offen
+0062f0  buffer_load_dwordx4 v[1:4], off, s[12:15], 1.0
+0062f8  buffer_load_dwordx4 v[1:4], v0, s[0:3], 0 offen offset:4
+006300  buffer_load_dwordx4 v[1:4], v0, s[0:3], 0 offen offset:4095
+006308  buffer_load_dwordx4 v[1:4], v0, s[0:3], 0 offen glc
+006310  buffer_load_dwordx4 v[1:4], v0, s[0:3], 0 offen slc
+006318  buffer_load_dwordx4 v[1:4], v0, s[0:3], 0 offen dlc
+006320  buffer_load_dwordx4 v[1:4], v0, s[0:3], 0 offen glc slc dlc
+006328  buffer_load_dwordx4 v[1:4], v0, s[0:3], 0 offen offset:16 glc slc
+006330  buffer_store_dword v1, v0, s[0:3], 0 offen
+006338  buffer_store_dword v1, off, s[4:7], 0
+006340  buffer_store_dword v1, v7, s[8:11], s9 offen
+006348  buffer_store_dword v1, v255, s[96:99], m0 offen
+006350  buffer_store_dword v1, off, s[0:3], -1
+006358  buffer_store_dword v1, v2, s[0:3], 64 offen
+006360  buffer_store_dword v1, off, s[12:15], 1.0
+006368  buffer_store_dword v1, v0, s[0:3], 0 offen offset:4
+006370  buffer_store_dword v1, v0, s[0:3], 0 offen offset:4095
+006378  buffer_store_dword v1, v0, s[0:3], 0 offen glc
+006380  buffer_store_dword v1, v0, s[0:3], 0 offen slc
+006388  buffer_store_dword v1, v0, s[0:3], 0 offen dlc
+006390  buffer_store_dword v1, v0, s[0:3], 0 offen glc slc dlc
+006398  buffer_store_dword v1, v0, s[0:3], 0 offen offset:16 glc slc
+0063a0  buffer_store_dwordx2 v[1:2], v0, s[0:3], 0 offen
+0063a8  buffer_store_dwordx2 v[1:2], off, s[4:7], 0
+0063b0  buffer_store_dwordx2 v[1:2], v7, s[8:11], s9 offen
+0063b8  buffer_store_dwordx2 v[1:2], v255, s[96:99], m0 offen
+0063c0  buffer_store_dwordx2 v[1:2], off, s[0:3], -1
+0063c8  buffer_store_dwordx2 v[1:2], v2, s[0:3], 64 offen
+0063d0  buffer_store_dwordx2 v[1:2], off, s[12:15], 1.0
+0063d8  buffer_store_dwordx2 v[1:2], v0, s[0:3], 0 offen offset:4
+0063e0  buffer_store_dwordx2 v[1:2], v0, s[0:3], 0 offen offset:4095
+0063e8  buffer_store_dwordx2 v[1:2], v0, s[0:3], 0 offen glc
+0063f0  buffer_store_dwordx2 v[1:2], v0, s[0:3], 0 offen slc
+0063f8  buffer_store_dwordx2 v[1:2], v0, s[0:3], 0 offen dlc
+006400  buffer_store_dwordx2 v[1:2], v0, s[0:3], 0 offen glc slc dlc
+006408  buffer_store_dwordx2 v[1:2], v0, s[0:3], 0 offen offset:16 glc slc
+006410  buffer_store_dwordx3 v[1:3], v0, s[0:3], 0 offen
+006418  buffer_store_dwordx3 v[1:3], off, s[4:7], 0
+006420  buffer_store_dwordx3 v[1:3], v7, s[8:11], s9 offen
+006428  buffer_store_dwordx3 v[1:3], v255, s[96:99], m0 offen
+006430  buffer_store_dwordx3 v[1:3], off, s[0:3], -1
+006438  buffer_store_dwordx3 v[1:3], v2, s[0:3], 64 offen
+006440  buffer_store_dwordx3 v[1:3], off, s[12:15], 1.0
+006448  buffer_store_dwordx3 v[1:3], v0, s[0:3], 0 offen offset:4
+006450  buffer_store_dwordx3 v[1:3], v0, s[0:3], 0 offen offset:4095
+006458  buffer_store_dwordx3 v[1:3], v0, s[0:3], 0 offen glc
+006460  buffer_store_dwordx3 v[1:3], v0, s[0:3], 0 offen slc
+006468  buffer_store_dwordx3 v[1:3], v0, s[0:3], 0 offen dlc
+006470  buffer_store_dwordx3 v[1:3], v0, s[0:3], 0 offen glc slc dlc
+006478  buffer_store_dwordx3 v[1:3], v0, s[0:3], 0 offen offset:16 glc slc
+006480  buffer_store_dwordx4 v[1:4], v0, s[0:3], 0 offen
+006488  buffer_store_dwordx4 v[1:4], off, s[4:7], 0
+006490  buffer_store_dwordx4 v[1:4], v7, s[8:11], s9 offen
+006498  buffer_store_dwordx4 v[1:4], v255, s[96:99], m0 offen
+0064a0  buffer_store_dwordx4 v[1:4], off, s[0:3], -1
+0064a8  buffer_store_dwordx4 v[1:4], v2, s[0:3], 64 offen
+0064b0  buffer_store_dwordx4 v[1:4], off, s[12:15], 1.0
+0064b8  buffer_store_dwordx4 v[1:4], v0, s[0:3], 0 offen offset:4
+0064c0  buffer_store_dwordx4 v[1:4], v0, s[0:3], 0 offen offset:4095
+0064c8  buffer_store_dwordx4 v[1:4], v0, s[0:3], 0 offen glc
+0064d0  buffer_store_dwordx4 v[1:4], v0, s[0:3], 0 offen slc
+0064d8  buffer_store_dwordx4 v[1:4], v0, s[0:3], 0 offen dlc
+0064e0  buffer_store_dwordx4 v[1:4], v0, s[0:3], 0 offen glc slc dlc
+0064e8  buffer_store_dwordx4 v[1:4], v0, s[0:3], 0 offen offset:16 glc slc
+0064f0  buffer_gl0_inv
+0064f8  buffer_gl1_inv
+006500  buffer_atomic_add v1, v0, s[0:3], 0 offen
+006508  buffer_atomic_add v1, off, s[4:7], 0
+006510  buffer_atomic_add v1, v7, s[8:11], s9 offen
+006518  buffer_atomic_add v1, v255, s[96:99], m0 offen
+006520  buffer_atomic_add v1, off, s[0:3], -1
+006528  buffer_atomic_add v1, v2, s[0:3], 64 offen
+006530  buffer_atomic_add v1, off, s[12:15], 1.0
+006538  buffer_atomic_add v1, v0, s[0:3], 0 offen offset:4
+006540  buffer_atomic_add v1, v0, s[0:3], 0 offen offset:4095
+006548  buffer_atomic_add v1, v0, s[0:3], 0 offen glc
+006550  buffer_atomic_add v1, v0, s[0:3], 0 offen slc
+006558  buffer_atomic_add v1, v0, s[0:3], 0 offen
+006560  buffer_atomic_add v1, v0, s[0:3], 0 offen glc slc
+006568  buffer_atomic_add v1, v0, s[0:3], 0 offen offset:16 glc slc
+006570  buffer_atomic_sub v1, v0, s[0:3], 0 offen
+006578  buffer_atomic_sub v1, off, s[4:7], 0
+006580  buffer_atomic_sub v1, v7, s[8:11], s9 offen
+006588  buffer_atomic_sub v1, v255, s[96:99], m0 offen
+006590  buffer_atomic_sub v1, off, s[0:3], -1
+006598  buffer_atomic_sub v1, v2, s[0:3], 64 offen
+0065a0  buffer_atomic_sub v1, off, s[12:15], 1.0
+0065a8  buffer_atomic_sub v1, v0, s[0:3], 0 offen offset:4
+0065b0  buffer_atomic_sub v1, v0, s[0:3], 0 offen offset:4095
+0065b8  buffer_atomic_sub v1, v0, s[0:3], 0 offen glc
+0065c0  buffer_atomic_sub v1, v0, s[0:3], 0 offen slc
+0065c8  buffer_atomic_sub v1, v0, s[0:3], 0 offen
+0065d0  buffer_atomic_sub v1, v0, s[0:3], 0 offen glc slc
+0065d8  buffer_atomic_sub v1, v0, s[0:3], 0 offen offset:16 glc slc
+0065e0  buffer_atomic_smin v1, v0, s[0:3], 0 offen
+0065e8  buffer_atomic_smin v1, off, s[4:7], 0
+0065f0  buffer_atomic_smin v1, v7, s[8:11], s9 offen
+0065f8  buffer_atomic_smin v1, v255, s[96:99], m0 offen
+006600  buffer_atomic_smin v1, off, s[0:3], -1
+006608  buffer_atomic_smin v1, v2, s[0:3], 64 offen
+006610  buffer_atomic_smin v1, off, s[12:15], 1.0
+006618  buffer_atomic_smin v1, v0, s[0:3], 0 offen offset:4
+006620  buffer_atomic_smin v1, v0, s[0:3], 0 offen offset:4095
+006628  buffer_atomic_smin v1, v0, s[0:3], 0 offen glc
+006630  buffer_atomic_smin v1, v0, s[0:3], 0 offen slc
+006638  buffer_atomic_smin v1, v0, s[0:3], 0 offen
+006640  buffer_atomic_smin v1, v0, s[0:3], 0 offen glc slc
+006648  buffer_atomic_smin v1, v0, s[0:3], 0 offen offset:16 glc slc
+006650  buffer_atomic_umin v1, v0, s[0:3], 0 offen
+006658  buffer_atomic_umin v1, off, s[4:7], 0
+006660  buffer_atomic_umin v1, v7, s[8:11], s9 offen
+006668  buffer_atomic_umin v1, v255, s[96:99], m0 offen
+006670  buffer_atomic_umin v1, off, s[0:3], -1
+006678  buffer_atomic_umin v1, v2, s[0:3], 64 offen
+006680  buffer_atomic_umin v1, off, s[12:15], 1.0
+006688  buffer_atomic_umin v1, v0, s[0:3], 0 offen offset:4
+006690  buffer_atomic_umin v1, v0, s[0:3], 0 offen offset:4095
+006698  buffer_atomic_umin v1, v0, s[0:3], 0 offen glc
+0066a0  buffer_atomic_umin v1, v0, s[0:3], 0 offen slc
+0066a8  buffer_atomic_umin v1, v0, s[0:3], 0 offen
+0066b0  buffer_atomic_umin v1, v0, s[0:3], 0 offen glc slc
+0066b8  buffer_atomic_umin v1, v0, s[0:3], 0 offen offset:16 glc slc
+0066c0  buffer_atomic_smax v1, v0, s[0:3], 0 offen
+0066c8  buffer_atomic_smax v1, off, s[4:7], 0
+0066d0  buffer_atomic_smax v1, v7, s[8:11], s9 offen
+0066d8  buffer_atomic_smax v1, v255, s[96:99], m0 offen
+0066e0  buffer_atomic_smax v1, off, s[0:3], -1
+0066e8  buffer_atomic_smax v1, v2, s[0:3], 64 offen
+0066f0  buffer_atomic_smax v1, off, s[12:15], 1.0
+0066f8  buffer_atomic_smax v1, v0, s[0:3], 0 offen offset:4
+006700  buffer_atomic_smax v1, v0, s[0:3], 0 offen offset:4095
+006708  buffer_atomic_smax v1, v0, s[0:3], 0 offen glc
+006710  buffer_atomic_smax v1, v0, s[0:3], 0 offen slc
+006718  buffer_atomic_smax v1, v0, s[0:3], 0 offen
+006720  buffer_atomic_smax v1, v0, s[0:3], 0 offen glc slc
+006728  buffer_atomic_smax v1, v0, s[0:3], 0 offen offset:16 glc slc
+006730  buffer_atomic_umax v1, v0, s[0:3], 0 offen
+006738  buffer_atomic_umax v1, off, s[4:7], 0
+006740  buffer_atomic_umax v1, v7, s[8:11], s9 offen
+006748  buffer_atomic_umax v1, v255, s[96:99], m0 offen
+006750  buffer_atomic_umax v1, off, s[0:3], -1
+006758  buffer_atomic_umax v1, v2, s[0:3], 64 offen
+006760  buffer_atomic_umax v1, off, s[12:15], 1.0
+006768  buffer_atomic_umax v1, v0, s[0:3], 0 offen offset:4
+006770  buffer_atomic_umax v1, v0, s[0:3], 0 offen offset:4095
+006778  buffer_atomic_umax v1, v0, s[0:3], 0 offen glc
+006780  buffer_atomic_umax v1, v0, s[0:3], 0 offen slc
+006788  buffer_atomic_umax v1, v0, s[0:3], 0 offen
+006790  buffer_atomic_umax v1, v0, s[0:3], 0 offen glc slc
+006798  buffer_atomic_umax v1, v0, s[0:3], 0 offen offset:16 glc slc
+0067a0  buffer_atomic_and v1, v0, s[0:3], 0 offen
+0067a8  buffer_atomic_and v1, off, s[4:7], 0
+0067b0  buffer_atomic_and v1, v7, s[8:11], s9 offen
+0067b8  buffer_atomic_and v1, v255, s[96:99], m0 offen
+0067c0  buffer_atomic_and v1, off, s[0:3], -1
+0067c8  buffer_atomic_and v1, v2, s[0:3], 64 offen
+0067d0  buffer_atomic_and v1, off, s[12:15], 1.0
+0067d8  buffer_atomic_and v1, v0, s[0:3], 0 offen offset:4
+0067e0  buffer_atomic_and v1, v0, s[0:3], 0 offen offset:4095
+0067e8  buffer_atomic_and v1, v0, s[0:3], 0 offen glc
+0067f0  buffer_atomic_and v1, v0, s[0:3], 0 offen slc
+0067f8  buffer_atomic_and v1, v0, s[0:3], 0 offen
+006800  buffer_atomic_and v1, v0, s[0:3], 0 offen glc slc
+006808  buffer_atomic_and v1, v0, s[0:3], 0 offen offset:16 glc slc
+006810  buffer_atomic_or v1, v0, s[0:3], 0 offen
+006818  buffer_atomic_or v1, off, s[4:7], 0
+006820  buffer_atomic_or v1, v7, s[8:11], s9 offen
+006828  buffer_atomic_or v1, v255, s[96:99], m0 offen
+006830  buffer_atomic_or v1, off, s[0:3], -1
+006838  buffer_atomic_or v1, v2, s[0:3], 64 offen
+006840  buffer_atomic_or v1, off, s[12:15], 1.0
+006848  buffer_atomic_or v1, v0, s[0:3], 0 offen offset:4
+006850  buffer_atomic_or v1, v0, s[0:3], 0 offen offset:4095
+006858  buffer_atomic_or v1, v0, s[0:3], 0 offen glc
+006860  buffer_atomic_or v1, v0, s[0:3], 0 offen slc
+006868  buffer_atomic_or v1, v0, s[0:3], 0 offen
+006870  buffer_atomic_or v1, v0, s[0:3], 0 offen glc slc
+006878  buffer_atomic_or v1, v0, s[0:3], 0 offen offset:16 glc slc
+006880  buffer_atomic_xor v1, v0, s[0:3], 0 offen
+006888  buffer_atomic_xor v1, off, s[4:7], 0
+006890  buffer_atomic_xor v1, v7, s[8:11], s9 offen
+006898  buffer_atomic_xor v1, v255, s[96:99], m0 offen
+0068a0  buffer_atomic_xor v1, off, s[0:3], -1
+0068a8  buffer_atomic_xor v1, v2, s[0:3], 64 offen
+0068b0  buffer_atomic_xor v1, off, s[12:15], 1.0
+0068b8  buffer_atomic_xor v1, v0, s[0:3], 0 offen offset:4
+0068c0  buffer_atomic_xor v1, v0, s[0:3], 0 offen offset:4095
+0068c8  buffer_atomic_xor v1, v0, s[0:3], 0 offen glc
+0068d0  buffer_atomic_xor v1, v0, s[0:3], 0 offen slc
+0068d8  buffer_atomic_xor v1, v0, s[0:3], 0 offen
+0068e0  buffer_atomic_xor v1, v0, s[0:3], 0 offen glc slc
+0068e8  buffer_atomic_xor v1, v0, s[0:3], 0 offen offset:16 glc slc
+0068f0  ds_write_b32 v1, v2
+0068f8  ds_write_b32 v1, v2 offset:4
+006900  ds_write_b32 v1, v2 offset:65535
+006908  ds_write_b32 v1, v2 offset:12
+006910  ds_write_b32 v255, v2
+006918  ds_write_b64 v1, v[2:3]
+006920  ds_write_b64 v1, v[2:3] offset:4
+006928  ds_write_b64 v1, v[2:3] offset:65535
+006930  ds_write_b64 v1, v[2:3] offset:12
+006938  ds_write_b64 v255, v[2:3]
+006940  ds_write2_b32 v1, v2, v3
+006948  ds_write2_b32 v1, v2, v3 offset0:1
+006950  ds_write2_b32 v1, v2, v3 offset1:2
+006958  ds_write2_b32 v1, v2, v3 offset0:1 offset1:2
+006960  ds_write2_b32 v1, v2, v3 offset0:255 offset1:255
+006968  ds_write2_b32 v255, v2, v3
+006970  ds_read_b32 v1, v2
+006978  ds_read_b32 v1, v2 offset:4
+006980  ds_read_b32 v1, v2 offset:65535
+006988  ds_read_b32 v1, v2 offset:12
+006990  ds_read_b32 v255, v2
+006998  ds_read_b64 v[1:2], v2
+0069a0  ds_read_b64 v[1:2], v2 offset:4
+0069a8  ds_read_b64 v[1:2], v2 offset:65535
+0069b0  ds_read_b64 v[1:2], v2 offset:12
+0069b8  ds_read_b64 v[1:2], v2
+0069c0  ds_read2_b32 v[1:2], v3
+0069c8  ds_read2_b32 v[1:2], v3 offset0:1
+0069d0  ds_read2_b32 v[1:2], v3 offset1:2
+0069d8  ds_read2_b32 v[1:2], v3 offset0:1 offset1:2
+0069e0  ds_read2_b32 v[1:2], v3 offset0:255 offset1:255
+0069e8  ds_read2_b32 v[1:2], v3
+0069f0  ds_bpermute_b32 v1, v2, v3
+0069f8  ds_bpermute_b32 v1, v2, v3 offset:4
+006a00  ds_bpermute_b32 v1, v2, v3 offset:65535
+006a08  ds_bpermute_b32 v1, v2, v3 offset:12
+006a10  ds_bpermute_b32 v255, v2, v3
+006a18  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"ppppp")
+006a20  ds_swizzle_b32 v1, v2 offset:swizzle(SWAP,16)
+006a28  ds_swizzle_b32 v1, v2 offset:swizzle(SWAP,1)
+006a30  ds_swizzle_b32 v1, v2 offset:swizzle(REVERSE,8)
+006a38  ds_swizzle_b32 v1, v2 offset:swizzle(REVERSE,32)
+006a40  ds_swizzle_b32 v1, v2 offset:swizzle(BROADCAST,8,3)
+006a48  ds_swizzle_b32 v1, v2 offset:swizzle(BROADCAST,32,31)
+006a50  ds_swizzle_b32 v1, v2 offset:swizzle(BROADCAST,2,1)
+006a58  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,1,0,3,2)
+006a60  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,0,0,0)
+006a68  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01pip")
+006a70  ds_swizzle_b32 v1, v2 offset:swizzle(REVERSE,32)
+006a78  ds_swizzle_b32 v1, v2 offset:swizzle(BROADCAST,32,16)
+006a80  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0ii1")
+006a88  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00pp0")
+006a90  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0p01")
+006a98  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"111i0")
+006aa0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11i11")
+006aa8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00000")
+006ab0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0100i")
+006ab8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0p011")
+006ac0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00i01")
+006ac8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i00p0")
+006ad0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01101")
+006ad8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"110i1")
+006ae0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"100i0")
+006ae8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01ii0")
+006af0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11111")
+006af8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"ii00p")
+006b00  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i01ip")
+006b08  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11101")
+006b10  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10000")
+006b18  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00ip1")
+006b20  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00010")
+006b28  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01110")
+006b30  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10pi0")
+006b38  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1110")
+006b40  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01100")
+006b48  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00111")
+006b50  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01100")
+006b58  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"pi011")
+006b60  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1011")
+006b68  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"101p1")
+006b70  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10p01")
+006b78  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0ppp0")
+006b80  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i0i1")
+006b88  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0010p")
+006b90  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11111")
+006b98  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"010p1")
+006ba0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"010i0")
+006ba8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01000")
+006bb0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i110")
+006bb8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10000")
+006bc0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"pp000")
+006bc8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11101")
+006bd0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1011")
+006bd8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0i111")
+006be0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00100")
+006be8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0p011")
+006bf0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01pi1")
+006bf8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10011")
+006c00  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01011")
+006c08  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p0011")
+006c10  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10101")
+006c18  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1p11")
+006c20  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p010p")
+006c28  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1110")
+006c30  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00100")
+006c38  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10p1i")
+006c40  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i11i")
+006c48  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0ipp1")
+006c50  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i100")
+006c58  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"010i0")
+006c60  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0100i")
+006c68  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10ii0")
+006c70  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00000")
+006c78  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0i10")
+006c80  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01001")
+006c88  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0p11i")
+006c90  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1100")
+006c98  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00100")
+006ca0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01001")
+006ca8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"111i1")
+006cb0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i001i")
+006cb8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"100p1")
+006cc0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p011")
+006cc8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0piii")
+006cd0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1001i")
+006cd8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0110i")
+006ce0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1010p")
+006ce8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0ipi0")
+006cf0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1010i")
+006cf8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p11ii")
+006d00  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10000")
+006d08  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p0001")
+006d10  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p101p")
+006d18  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0100i")
+006d20  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i00i1")
+006d28  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10011")
+006d30  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11011")
+006d38  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0i111")
+006d40  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11101")
+006d48  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1pp11")
+006d50  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"000i0")
+006d58  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0pp10")
+006d60  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00pp0")
+006d68  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0p011")
+006d70  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i0pi")
+006d78  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11i10")
+006d80  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01p00")
+006d88  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11p0p")
+006d90  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1011")
+006d98  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0i111")
+006da0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1ii11")
+006da8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0101")
+006db0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0i0p1")
+006db8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p1p1")
+006dc0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0i1p1")
+006dc8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00p11")
+006dd0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11i11")
+006dd8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i0p1")
+006de0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i00i")
+006de8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"011p1")
+006df0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p011")
+006df8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1010")
+006e00  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p11i0")
+006e08  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01p00")
+006e10  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1000p")
+006e18  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00ip0")
+006e20  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p10p0")
+006e28  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01000")
+006e30  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01p1p")
+006e38  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1ii11")
+006e40  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"ii100")
+006e48  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i100")
+006e50  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10011")
+006e58  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01111")
+006e60  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i10p0")
+006e68  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p0pi1")
+006e70  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0p00i")
+006e78  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p1ii")
+006e80  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"000pp")
+006e88  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0ppi0")
+006e90  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10i1p")
+006e98  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p1i1")
+006ea0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i101")
+006ea8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10111")
+006eb0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1011")
+006eb8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"ii001")
+006ec0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10i10")
+006ec8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i0i1")
+006ed0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"010i0")
+006ed8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"010i1")
+006ee0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1000")
+006ee8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01001")
+006ef0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00011")
+006ef8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1i0i")
+006f00  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p0001")
+006f08  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"111p0")
+006f10  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00101")
+006f18  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"ip1i1")
+006f20  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11010")
+006f28  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11001")
+006f30  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1i1i")
+006f38  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01010")
+006f40  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11i11")
+006f48  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p0001")
+006f50  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11111")
+006f58  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1100p")
+006f60  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p0i00")
+006f68  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p0011")
+006f70  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1i0i")
+006f78  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00011")
+006f80  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11001")
+006f88  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0p01i")
+006f90  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"001i1")
+006f98  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"011pp")
+006fa0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0110")
+006fa8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"ii0i1")
+006fb0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01110")
+006fb8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0111p")
+006fc0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p01i1")
+006fc8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01010")
+006fd0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"110p0")
+006fd8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01i11")
+006fe0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"011ip")
+006fe8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p10p")
+006ff0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1010")
+006ff8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01001")
+007000  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0pp01")
+007008  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00010")
+007010  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0ip0")
+007018  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p010")
+007020  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1pi1i")
+007028  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p0001")
+007030  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01111")
+007038  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0100p")
+007040  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01110")
+007048  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00p11")
+007050  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01001")
+007058  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01101")
+007060  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01i01")
+007068  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0p0i")
+007070  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10i10")
+007078  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i10p")
+007080  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00i10")
+007088  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i001p")
+007090  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"101p1")
+007098  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11p00")
+0070a0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1010")
+0070a8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"011i0")
+0070b0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p011p")
+0070b8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"pi001")
+0070c0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p1pi")
+0070c8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10ipi")
+0070d0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01pp0")
+0070d8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p0101")
+0070e0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1iipp")
+0070e8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"pi001")
+0070f0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p1p1")
+0070f8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11001")
+007100  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1110")
+007108  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10000")
+007110  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01000")
+007118  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1011")
+007120  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10101")
+007128  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1100")
+007130  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00p10")
+007138  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1010")
+007140  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0p1i1")
+007148  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01100")
+007150  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i001")
+007158  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1100p")
+007160  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11100")
+007168  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"ii010")
+007170  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01000")
+007178  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0p111")
+007180  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1pi11")
+007188  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11i11")
+007190  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"110i1")
+007198  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1011p")
+0071a0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11100")
+0071a8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p10i0")
+0071b0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"110i0")
+0071b8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11000")
+0071c0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00100")
+0071c8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01010")
+0071d0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"100pp")
+0071d8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1ii0i")
+0071e0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10101")
+0071e8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0110i")
+0071f0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11101")
+0071f8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"pp100")
+007200  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11011")
+007208  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10011")
+007210  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1p11")
+007218  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0i011")
+007220  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"001i1")
+007228  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11100")
+007230  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11p10")
+007238  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i000i")
+007240  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"111p1")
+007248  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00000")
+007250  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i001p")
+007258  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01p00")
+007260  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01100")
+007268  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0110i")
+007270  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"001p0")
+007278  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00101")
+007280  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0101i")
+007288  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10ii0")
+007290  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"ppi00")
+007298  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0111")
+0072a0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i11p0")
+0072a8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10001")
+0072b0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11001")
+0072b8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10p11")
+0072c0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00001")
+0072c8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"111p1")
+0072d0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"011ii")
+0072d8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p10i1")
+0072e0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0p010")
+0072e8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0i1i")
+0072f0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p0i01")
+0072f8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01101")
+007300  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01000")
+007308  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p111p")
+007310  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p1pi")
+007318  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00pp1")
+007320  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"01ppp")
+007328  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"100p1")
+007330  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1010i")
+007338  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"101i0")
+007340  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0pp01")
+007348  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0pp00")
+007350  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1p010")
+007358  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"00101")
+007360  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p011p")
+007368  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"0011i")
+007370  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1111")
+007378  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"p1i01")
+007380  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0ii1")
+007388  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i0100")
+007390  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"011ii")
+007398  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"i1110")
+0073a0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"10101")
+0073a8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"pi001")
+0073b0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i001")
+0073b8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1100p")
+0073c0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"100i0")
+0073c8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"1i100")
+0073d0  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"ip101")
+0073d8  ds_swizzle_b32 v1, v2 offset:swizzle(BITMASK_PERM,"11iip")
+0073e0  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,0,0,0)
+0073e8  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,3,1,0,0)
+0073f0  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,2,3,0,0)
+0073f8  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,1,1,1,0)
+007400  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,3,1,0)
+007408  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,3,0,2,0)
+007410  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,2,2,2,0)
+007418  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,1,0,3,0)
+007420  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,2,3,0)
+007428  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,3,3,3,0)
+007430  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,2,1,0,1)
+007438  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,1,3,0,1)
+007440  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,1,1,1)
+007448  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,3,2,1,1)
+007450  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,2,0,2,1)
+007458  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,1,2,2,1)
+007460  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,0,3,1)
+007468  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,3,1,3,1)
+007470  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,2,3,3,1)
+007478  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,1,1,0,2)
+007480  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,3,0,2)
+007488  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,3,0,1,2)
+007490  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,2,2,1,2)
+007498  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,1,0,2,2)
+0074a0  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,2,2,2)
+0074a8  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,3,3,2,2)
+0074b0  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,2,1,3,2)
+0074b8  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,1,3,3,2)
+0074c0  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,1,0,3)
+0074c8  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,3,2,0,3)
+0074d0  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,2,0,1,3)
+0074d8  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,1,2,1,3)
+0074e0  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,0,2,3)
+0074e8  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,3,1,2,3)
+0074f0  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,2,3,2,3)
+0074f8  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,1,1,3,3)
+007500  ds_swizzle_b32 v1, v2 offset:swizzle(QUAD_PERM,0,3,3,3)
+007508  ds_swizzle_b32 v1, v2
+007510  ds_swizzle_b32 v255, v0 offset:swizzle(SWAP,1)
+007518  ds_add_u32 v1, v2
+007520  ds_add_u32 v1, v2 offset:4
+007528  ds_add_u32 v1, v2 offset:65535
+007530  ds_add_u32 v1, v2 offset:12
+007538  ds_add_u32 v255, v2
+007540  ds_add_rtn_u32 v1, v2, v3
+007548  ds_add_rtn_u32 v1, v2, v3 offset:4
+007550  ds_add_rtn_u32 v1, v2, v3 offset:65535
+007558  ds_add_rtn_u32 v1, v2, v3 offset:12
+007560  ds_add_rtn_u32 v255, v2, v3
+007568  ds_sub_u32 v1, v2
+007570  ds_sub_u32 v1, v2 offset:4
+007578  ds_sub_u32 v1, v2 offset:65535
+007580  ds_sub_u32 v1, v2 offset:12
+007588  ds_sub_u32 v255, v2
+007590  ds_sub_rtn_u32 v1, v2, v3
+007598  ds_sub_rtn_u32 v1, v2, v3 offset:4
+0075a0  ds_sub_rtn_u32 v1, v2, v3 offset:65535
+0075a8  ds_sub_rtn_u32 v1, v2, v3 offset:12
+0075b0  ds_sub_rtn_u32 v255, v2, v3
+0075b8  ds_min_i32 v1, v2
+0075c0  ds_min_i32 v1, v2 offset:4
+0075c8  ds_min_i32 v1, v2 offset:65535
+0075d0  ds_min_i32 v1, v2 offset:12
+0075d8  ds_min_i32 v255, v2
+0075e0  ds_min_rtn_i32 v1, v2, v3
+0075e8  ds_min_rtn_i32 v1, v2, v3 offset:4
+0075f0  ds_min_rtn_i32 v1, v2, v3 offset:65535
+0075f8  ds_min_rtn_i32 v1, v2, v3 offset:12
+007600  ds_min_rtn_i32 v255, v2, v3
+007608  ds_max_i32 v1, v2
+007610  ds_max_i32 v1, v2 offset:4
+007618  ds_max_i32 v1, v2 offset:65535
+007620  ds_max_i32 v1, v2 offset:12
+007628  ds_max_i32 v255, v2
+007630  ds_max_rtn_i32 v1, v2, v3
+007638  ds_max_rtn_i32 v1, v2, v3 offset:4
+007640  ds_max_rtn_i32 v1, v2, v3 offset:65535
+007648  ds_max_rtn_i32 v1, v2, v3 offset:12
+007650  ds_max_rtn_i32 v255, v2, v3
+007658  ds_min_u32 v1, v2
+007660  ds_min_u32 v1, v2 offset:4
+007668  ds_min_u32 v1, v2 offset:65535
+007670  ds_min_u32 v1, v2 offset:12
+007678  ds_min_u32 v255, v2
+007680  ds_min_rtn_u32 v1, v2, v3
+007688  ds_min_rtn_u32 v1, v2, v3 offset:4
+007690  ds_min_rtn_u32 v1, v2, v3 offset:65535
+007698  ds_min_rtn_u32 v1, v2, v3 offset:12
+0076a0  ds_min_rtn_u32 v255, v2, v3
+0076a8  ds_max_u32 v1, v2
+0076b0  ds_max_u32 v1, v2 offset:4
+0076b8  ds_max_u32 v1, v2 offset:65535
+0076c0  ds_max_u32 v1, v2 offset:12
+0076c8  ds_max_u32 v255, v2
+0076d0  ds_max_rtn_u32 v1, v2, v3
+0076d8  ds_max_rtn_u32 v1, v2, v3 offset:4
+0076e0  ds_max_rtn_u32 v1, v2, v3 offset:65535
+0076e8  ds_max_rtn_u32 v1, v2, v3 offset:12
+0076f0  ds_max_rtn_u32 v255, v2, v3
+0076f8  ds_and_b32 v1, v2
+007700  ds_and_b32 v1, v2 offset:4
+007708  ds_and_b32 v1, v2 offset:65535
+007710  ds_and_b32 v1, v2 offset:12
+007718  ds_and_b32 v255, v2
+007720  ds_and_rtn_b32 v1, v2, v3
+007728  ds_and_rtn_b32 v1, v2, v3 offset:4
+007730  ds_and_rtn_b32 v1, v2, v3 offset:65535
+007738  ds_and_rtn_b32 v1, v2, v3 offset:12
+007740  ds_and_rtn_b32 v255, v2, v3
+007748  ds_or_b32 v1, v2
+007750  ds_or_b32 v1, v2 offset:4
+007758  ds_or_b32 v1, v2 offset:65535
+007760  ds_or_b32 v1, v2 offset:12
+007768  ds_or_b32 v255, v2
+007770  ds_or_rtn_b32 v1, v2, v3
+007778  ds_or_rtn_b32 v1, v2, v3 offset:4
+007780  ds_or_rtn_b32 v1, v2, v3 offset:65535
+007788  ds_or_rtn_b32 v1, v2, v3 offset:12
+007790  ds_or_rtn_b32 v255, v2, v3
+007798  ds_xor_b32 v1, v2
+0077a0  ds_xor_b32 v1, v2 offset:4
+0077a8  ds_xor_b32 v1, v2 offset:65535
+0077b0  ds_xor_b32 v1, v2 offset:12
+0077b8  ds_xor_b32 v255, v2
+0077c0  ds_xor_rtn_b32 v1, v2, v3
+0077c8  ds_xor_rtn_b32 v1, v2, v3 offset:4
+0077d0  ds_xor_rtn_b32 v1, v2, v3 offset:65535
+0077d8  ds_xor_rtn_b32 v1, v2, v3 offset:12
+0077e0  ds_xor_rtn_b32 v255, v2, v3
+0077e8  v_interp_p1_f32_e32 v1, v0, attr0.x
+0077ec  v_interp_p1_f32_e32 v38, v11, attr5.y
+0077f0  v_interp_p1_f32_e32 v75, v22, attr10.z
+0077f4  v_interp_p1_f32_e32 v112, v33, attr15.w
+0077f8  v_interp_p1_f32_e32 v149, v44, attr20.x
+0077fc  v_interp_p1_f32_e32 v186, v55, attr25.y
+007800  v_interp_p1_f32_e32 v223, v66, attr30.z
+007804  v_interp_p1_f32_e32 v5, v77, attr2.w
+007808  v_interp_p1_f32_e32 v42, v88, attr7.x
+00780c  v_interp_p1_f32_e32 v79, v99, attr12.y
+007810  v_interp_p1_f32_e32 v116, v110, attr17.z
+007814  v_interp_p1_f32_e32 v153, v121, attr22.w
+007818  v_interp_p1_f32_e32 v190, v132, attr27.x
+00781c  v_interp_p1_f32_e32 v227, v143, attr32.y
+007820  v_interp_p1_f32_e32 v9, v154, attr4.z
+007824  v_interp_p1_f32_e32 v46, v165, attr9.w
+007828  v_interp_p1_f32_e32 v83, v176, attr14.x
+00782c  v_interp_p1_f32_e32 v120, v187, attr19.y
+007830  v_interp_p1_f32_e32 v157, v198, attr24.z
+007834  v_interp_p1_f32_e32 v194, v209, attr29.w
+007838  v_interp_p1_f32_e32 v231, v220, attr1.x
+00783c  v_interp_p1_f32_e32 v13, v231, attr6.y
+007840  v_interp_p1_f32_e32 v50, v242, attr11.z
+007844  v_interp_p1_f32_e32 v87, v253, attr16.w
+007848  v_interp_p2_f32_e32 v1, v0, attr0.x
+00784c  v_interp_p2_f32_e32 v38, v11, attr5.y
+007850  v_interp_p2_f32_e32 v75, v22, attr10.z
+007854  v_interp_p2_f32_e32 v112, v33, attr15.w
+007858  v_interp_p2_f32_e32 v149, v44, attr20.x
+00785c  v_interp_p2_f32_e32 v186, v55, attr25.y
+007860  v_interp_p2_f32_e32 v223, v66, attr30.z
+007864  v_interp_p2_f32_e32 v5, v77, attr2.w
+007868  v_interp_p2_f32_e32 v42, v88, attr7.x
+00786c  v_interp_p2_f32_e32 v79, v99, attr12.y
+007870  v_interp_p2_f32_e32 v116, v110, attr17.z
+007874  v_interp_p2_f32_e32 v153, v121, attr22.w
+007878  v_interp_p2_f32_e32 v190, v132, attr27.x
+00787c  v_interp_p2_f32_e32 v227, v143, attr32.y
+007880  v_interp_p2_f32_e32 v9, v154, attr4.z
+007884  v_interp_p2_f32_e32 v46, v165, attr9.w
+007888  v_interp_p2_f32_e32 v83, v176, attr14.x
+00788c  v_interp_p2_f32_e32 v120, v187, attr19.y
+007890  v_interp_p2_f32_e32 v157, v198, attr24.z
+007894  v_interp_p2_f32_e32 v194, v209, attr29.w
+007898  v_interp_p2_f32_e32 v231, v220, attr1.x
+00789c  v_interp_p2_f32_e32 v13, v231, attr6.y
+0078a0  v_interp_p2_f32_e32 v50, v242, attr11.z
+0078a4  v_interp_p2_f32_e32 v87, v253, attr16.w
+0078a8  v_interp_mov_f32_e32 v1, p0, attr0.x
+0078ac  v_interp_mov_f32_e32 v38, p10, attr5.y
+0078b0  v_interp_mov_f32_e32 v75, p20, attr10.z
+0078b4  v_interp_mov_f32_e32 v112, p0, attr15.w
+0078b8  v_interp_mov_f32_e32 v149, p10, attr20.x
+0078bc  v_interp_mov_f32_e32 v186, p20, attr25.y
+0078c0  v_interp_mov_f32_e32 v223, p0, attr30.z
+0078c4  v_interp_mov_f32_e32 v5, p10, attr2.w
+0078c8  v_interp_mov_f32_e32 v42, p20, attr7.x
+0078cc  v_interp_mov_f32_e32 v79, p0, attr12.y
+0078d0  v_interp_mov_f32_e32 v116, p10, attr17.z
+0078d4  v_interp_mov_f32_e32 v153, p20, attr22.w
+0078d8  v_interp_mov_f32_e32 v190, p0, attr27.x
+0078dc  v_interp_mov_f32_e32 v227, p10, attr32.y
+0078e0  v_interp_mov_f32_e32 v9, p20, attr4.z
+0078e4  v_interp_mov_f32_e32 v46, p0, attr9.w
+0078e8  v_interp_mov_f32_e32 v83, p10, attr14.x
+0078ec  v_interp_mov_f32_e32 v120, p20, attr19.y
+0078f0  v_interp_mov_f32_e32 v157, p0, attr24.z
+0078f4  v_interp_mov_f32_e32 v194, p10, attr29.w
+0078f8  v_interp_mov_f32_e32 v231, p20, attr1.x
+0078fc  v_interp_mov_f32_e32 v13, p0, attr6.y
+007900  v_interp_mov_f32_e32 v50, p10, attr11.z
+007904  v_interp_mov_f32_e32 v87, p20, attr16.w
+007908  exp mrt0 v0, v1, v2, v3
+007910  exp mrt0 v0, v1, v2, v3 done
+007918  exp mrt0 v0, v1, v2, v3 vm
+007920  exp mrt0 v0, v1, v2, v3 done vm
+007928  exp mrt0 v4, off, v6, off
+007930  exp mrt0 v4, off, v6, off done
+007938  exp mrt0 v4, off, v6, off vm
+007940  exp mrt0 v4, off, v6, off done vm
+007948  exp mrt0 off, off, off, off
+007950  exp mrt0 off, off, off, off done
+007958  exp mrt0 off, off, off, off vm
+007960  exp mrt0 off, off, off, off done vm
+007968  exp mrt0 v255, v254, v253, v252
+007970  exp mrt0 v255, v254, v253, v252 done
+007978  exp mrt0 v255, v254, v253, v252 vm
+007980  exp mrt0 v255, v254, v253, v252 done vm
+007988  exp mrt0 off, v1, off, off
+007990  exp mrt0 off, v1, off, off done
+007998  exp mrt0 off, v1, off, off vm
+0079a0  exp mrt0 off, v1, off, off done vm
+0079a8  exp mrt1 v0, v1, v2, v3
+0079b0  exp mrt1 v0, v1, v2, v3 done
+0079b8  exp mrt1 v0, v1, v2, v3 vm
+0079c0  exp mrt1 v0, v1, v2, v3 done vm
+0079c8  exp mrt1 v4, off, v6, off
+0079d0  exp mrt1 v4, off, v6, off done
+0079d8  exp mrt1 v4, off, v6, off vm
+0079e0  exp mrt1 v4, off, v6, off done vm
+0079e8  exp mrt1 off, off, off, off
+0079f0  exp mrt1 off, off, off, off done
+0079f8  exp mrt1 off, off, off, off vm
+007a00  exp mrt1 off, off, off, off done vm
+007a08  exp mrt1 v255, v254, v253, v252
+007a10  exp mrt1 v255, v254, v253, v252 done
+007a18  exp mrt1 v255, v254, v253, v252 vm
+007a20  exp mrt1 v255, v254, v253, v252 done vm
+007a28  exp mrt1 off, v1, off, off
+007a30  exp mrt1 off, v1, off, off done
+007a38  exp mrt1 off, v1, off, off vm
+007a40  exp mrt1 off, v1, off, off done vm
+007a48  exp mrt4 v0, v1, v2, v3
+007a50  exp mrt4 v0, v1, v2, v3 done
+007a58  exp mrt4 v0, v1, v2, v3 vm
+007a60  exp mrt4 v0, v1, v2, v3 done vm
+007a68  exp mrt4 v4, off, v6, off
+007a70  exp mrt4 v4, off, v6, off done
+007a78  exp mrt4 v4, off, v6, off vm
+007a80  exp mrt4 v4, off, v6, off done vm
+007a88  exp mrt4 off, off, off, off
+007a90  exp mrt4 off, off, off, off done
+007a98  exp mrt4 off, off, off, off vm
+007aa0  exp mrt4 off, off, off, off done vm
+007aa8  exp mrt4 v255, v254, v253, v252
+007ab0  exp mrt4 v255, v254, v253, v252 done
+007ab8  exp mrt4 v255, v254, v253, v252 vm
+007ac0  exp mrt4 v255, v254, v253, v252 done vm
+007ac8  exp mrt4 off, v1, off, off
+007ad0  exp mrt4 off, v1, off, off done
+007ad8  exp mrt4 off, v1, off, off vm
+007ae0  exp mrt4 off, v1, off, off done vm
+007ae8  exp mrt7 v0, v1, v2, v3
+007af0  exp mrt7 v0, v1, v2, v3 done
+007af8  exp mrt7 v0, v1, v2, v3 vm
+007b00  exp mrt7 v0, v1, v2, v3 done vm
+007b08  exp mrt7 v4, off, v6, off
+007b10  exp mrt7 v4, off, v6, off done
+007b18  exp mrt7 v4, off, v6, off vm
+007b20  exp mrt7 v4, off, v6, off done vm
+007b28  exp mrt7 off, off, off, off
+007b30  exp mrt7 off, off, off, off done
+007b38  exp mrt7 off, off, off, off vm
+007b40  exp mrt7 off, off, off, off done vm
+007b48  exp mrt7 v255, v254, v253, v252
+007b50  exp mrt7 v255, v254, v253, v252 done
+007b58  exp mrt7 v255, v254, v253, v252 vm
+007b60  exp mrt7 v255, v254, v253, v252 done vm
+007b68  exp mrt7 off, v1, off, off
+007b70  exp mrt7 off, v1, off, off done
+007b78  exp mrt7 off, v1, off, off vm
+007b80  exp mrt7 off, v1, off, off done vm
+007b88  exp null v0, v1, v2, v3
+007b90  exp null v0, v1, v2, v3 done
+007b98  exp null v0, v1, v2, v3 vm
+007ba0  exp null v0, v1, v2, v3 done vm
+007ba8  exp null v4, off, v6, off
+007bb0  exp null v4, off, v6, off done
+007bb8  exp null v4, off, v6, off vm
+007bc0  exp null v4, off, v6, off done vm
+007bc8  exp null off, off, off, off
+007bd0  exp null off, off, off, off done
+007bd8  exp null off, off, off, off vm
+007be0  exp null off, off, off, off done vm
+007be8  exp null v255, v254, v253, v252
+007bf0  exp null v255, v254, v253, v252 done
+007bf8  exp null v255, v254, v253, v252 vm
+007c00  exp null v255, v254, v253, v252 done vm
+007c08  exp null off, v1, off, off
+007c10  exp null off, v1, off, off done
+007c18  exp null off, v1, off, off vm
+007c20  exp null off, v1, off, off done vm
+007c28  exp pos0 v0, v1, v2, v3
+007c30  exp pos0 v0, v1, v2, v3 done
+007c38  exp pos0 v0, v1, v2, v3 vm
+007c40  exp pos0 v0, v1, v2, v3 done vm
+007c48  exp pos0 v4, off, v6, off
+007c50  exp pos0 v4, off, v6, off done
+007c58  exp pos0 v4, off, v6, off vm
+007c60  exp pos0 v4, off, v6, off done vm
+007c68  exp pos0 off, off, off, off
+007c70  exp pos0 off, off, off, off done
+007c78  exp pos0 off, off, off, off vm
+007c80  exp pos0 off, off, off, off done vm
+007c88  exp pos0 v255, v254, v253, v252
+007c90  exp pos0 v255, v254, v253, v252 done
+007c98  exp pos0 v255, v254, v253, v252 vm
+007ca0  exp pos0 v255, v254, v253, v252 done vm
+007ca8  exp pos0 off, v1, off, off
+007cb0  exp pos0 off, v1, off, off done
+007cb8  exp pos0 off, v1, off, off vm
+007cc0  exp pos0 off, v1, off, off done vm
+007cc8  exp param0 v0, v1, v2, v3
+007cd0  exp param0 v0, v1, v2, v3 done
+007cd8  exp param0 v0, v1, v2, v3 vm
+007ce0  exp param0 v0, v1, v2, v3 done vm
+007ce8  exp param0 v4, off, v6, off
+007cf0  exp param0 v4, off, v6, off done
+007cf8  exp param0 v4, off, v6, off vm
+007d00  exp param0 v4, off, v6, off done vm
+007d08  exp param0 off, off, off, off
+007d10  exp param0 off, off, off, off done
+007d18  exp param0 off, off, off, off vm
+007d20  exp param0 off, off, off, off done vm
+007d28  exp param0 v255, v254, v253, v252
+007d30  exp param0 v255, v254, v253, v252 done
+007d38  exp param0 v255, v254, v253, v252 vm
+007d40  exp param0 v255, v254, v253, v252 done vm
+007d48  exp param0 off, v1, off, off
+007d50  exp param0 off, v1, off, off done
+007d58  exp param0 off, v1, off, off vm
+007d60  exp param0 off, v1, off, off done vm
+007d68  exp param7 v0, v1, v2, v3
+007d70  exp param7 v0, v1, v2, v3 done
+007d78  exp param7 v0, v1, v2, v3 vm
+007d80  exp param7 v0, v1, v2, v3 done vm
+007d88  exp param7 v4, off, v6, off
+007d90  exp param7 v4, off, v6, off done
+007d98  exp param7 v4, off, v6, off vm
+007da0  exp param7 v4, off, v6, off done vm
+007da8  exp param7 off, off, off, off
+007db0  exp param7 off, off, off, off done
+007db8  exp param7 off, off, off, off vm
+007dc0  exp param7 off, off, off, off done vm
+007dc8  exp param7 v255, v254, v253, v252
+007dd0  exp param7 v255, v254, v253, v252 done
+007dd8  exp param7 v255, v254, v253, v252 vm
+007de0  exp param7 v255, v254, v253, v252 done vm
+007de8  exp param7 off, v1, off, off
+007df0  exp param7 off, v1, off, off done
+007df8  exp param7 off, v1, off, off vm
+007e00  exp param7 off, v1, off, off done vm
+007e08  exp param31 v0, v1, v2, v3
+007e10  exp param31 v0, v1, v2, v3 done
+007e18  exp param31 v0, v1, v2, v3 vm
+007e20  exp param31 v0, v1, v2, v3 done vm
+007e28  exp param31 v4, off, v6, off
+007e30  exp param31 v4, off, v6, off done
+007e38  exp param31 v4, off, v6, off vm
+007e40  exp param31 v4, off, v6, off done vm
+007e48  exp param31 off, off, off, off
+007e50  exp param31 off, off, off, off done
+007e58  exp param31 off, off, off, off vm
+007e60  exp param31 off, off, off, off done vm
+007e68  exp param31 v255, v254, v253, v252
+007e70  exp param31 v255, v254, v253, v252 done
+007e78  exp param31 v255, v254, v253, v252 vm
+007e80  exp param31 v255, v254, v253, v252 done vm
+007e88  exp param31 off, v1, off, off
+007e90  exp param31 off, v1, off, off done
+007e98  exp param31 off, v1, off, off vm
+007ea0  exp param31 off, v1, off, off done vm
+007ea8  exp mrt2 v8, v9, v10, v11 vm
+007eb0  exp mrt3 v8, v9, v10, v11 vm
+007eb8  exp mrt5 v8, v9, v10, v11 vm
+007ec0  exp mrt6 v8, v9, v10, v11 vm
+007ec8  exp mrtz v0, off, off, off
+007ed0  exp mrtz v0, off, off, off done
+007ed8  exp mrtz v0, off, off, off vm
+007ee0  exp mrtz v0, off, off, off done vm
+007ee8  exp mrtz v7, off, off, off
+007ef0  exp mrtz v7, off, off, off done
+007ef8  exp mrtz v7, off, off, off vm
+007f00  exp mrtz v7, off, off, off done vm
+007f08  exp mrtz v255, off, off, off
+007f10  exp mrtz v255, off, off, off done
+007f18  exp mrtz v255, off, off, off vm
+007f20  exp mrtz v255, off, off, off done vm

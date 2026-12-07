@@ -142,17 +142,22 @@ struct RdnaExports {
     [[nodiscard]] bool exported() const { return colourMask != 0 || depthExported; }
 };
 // A pixel of a triangle: barycentric coordinates of its 2nd and 3rd vertices (perspective-correct i, j and
-// linear), centre, and the exports of the triangle's vertices.
+// linear), centre, and the exports of the triangle's vertices. v0.16: live = shaded for itself; false: a helper
+// lane of a 2 x 2 quad (its coordinates extrapolated), inactive in EXEC at the start (the program activates it
+// with s_wqm_b32 for the derivatives), its exports ignored.
 struct RdnaFragment {
     float i = 0, j = 0, li = 0, lj = 0;
     uint32_t x = 0, y = 0;
     const std::array<RdnaExports, 3>* vertices = nullptr;
+    bool live = true;
 };
 
 // A wave of 1..32 vertices of a vertex shader; out[k] = exports of vertex vertexIds[k].
 std::string runRdnaVertexWave(const RdnaProgram& p, std::span<const uint32_t> vertexIds, std::span<const RdnaBuffer> buffers,
                               std::span<RdnaExports> out);
-// A wave of 1..32 pixels of a pixel shader with export; out[k] = exports of fragment k.
+// A wave of 1..32 pixels of a pixel shader with export; out[k] = exports of fragment k. EXEC starts with the
+// live fragments; the lanes 4q..4q+3 form a quad (top-left, top-right, bottom-left, bottom-right) for s_wqm_b32
+// and the implicit level of detail of image_sample (v0.16).
 std::string runRdnaPixelWave(const RdnaProgram& p, std::span<const RdnaFragment> fragments, const ShaderTextures& textures,
                              const std::array<uint32_t, 8>& constants, std::span<RdnaExports> out);
 

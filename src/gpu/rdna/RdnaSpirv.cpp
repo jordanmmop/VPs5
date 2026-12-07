@@ -371,18 +371,30 @@ private:
         }
     }
 
-    // image_sample* (v0.15): Vulkan's sampler (VkSampler of the slot's state, set 0 binding 4 + slot), at LOD 0: the
-    // texture has one level and the same filter for magnification and minification, so the LOD (given by
-    // image_sample_l, from the quad's derivatives for image_sample) does not change the result. The descriptor and
-    // the sampler are those of fixed slots (buildRdnaProgram); no texture (size 0): 0, as the reference.
+    // image_sample* (v0.15): Vulkan's sampler (VkSampler of the slot's state, set 0 binding 4 + slot). v0.16: the
+    // texture's levels (an image of several levels when the slot has them), the LOD of image_sample computed by
+    // Vulkan from the quad (ImplicitLod: its helper invocations), image_sample_b adds its first address as the Bias
+    // operand (Vulkan keeps it in +-maxSamplerLodBias), image_sample_l gives its third one (Lod), image_sample_lz
+    // 0; the sampler keeps the LOD in [0, the slot's last level]. The descriptor and the sampler are those of fixed
+    // slots (buildRdnaProgram); no texture (size 0): 0, as the reference.
     void imageSample(const rdna::Instruction& in) {
         const unsigned k = in.resource / 8, j = in.sampler / 8;
         const uint32_t vd = in.dst.code - Vgpr0;
+        const bool bias = in.op == RdnaOp::IMAGE_SAMPLE_B;
+        const unsigned first = bias ? 1 : 0;
         const uint32_t coord = op(Op::CompositeConstruct, tV2Float_,
-                                  {asFloat(ld(v_[in.src[0].code - Vgpr0])), asFloat(ld(v_[in.src[1].code - Vgpr0]))});
+                                  {asFloat(ld(v_[in.src[first].code - Vgpr0])), asFloat(ld(v_[in.src[first + 1].code - Vgpr0]))});
         const uint32_t sampled = op(Op::SampledImage, tSampledImage_, {op(Op::Load, tImage, {vTex[k]}), op(Op::Load, tSampler_, {vSamplers_[j]})});
         const uint32_t texel = m_.id();
-        Module::emit(m_.code, Op::ImageSampleExplicitLod, {tV4Float, texel, sampled, coord, 0x2 /* Lod */, f32(0.0F)});
+        if (in.op == RdnaOp::IMAGE_SAMPLE) {
+            Module::emit(m_.code, Op::ImageSampleImplicitLod, {tV4Float, texel, sampled, coord});
+        } else if (bias) {
+            const uint32_t b = asFloat(ld(v_[in.src[0].code - Vgpr0]));
+            Module::emit(m_.code, Op::ImageSampleImplicitLod, {tV4Float, texel, sampled, coord, 0x1 /* Bias */, b});
+        } else {
+            const uint32_t lod = in.op == RdnaOp::IMAGE_SAMPLE_L ? asFloat(ld(v_[in.src[2].code - Vgpr0])) : f32(0.0F);
+            Module::emit(m_.code, Op::ImageSampleExplicitLod, {tV4Float, texel, sampled, coord, 0x2 /* Lod */, lod});
+        }
         const uint32_t present = op(Op::LogicalAnd, tBool, {op(Op::INotEqual, tBool, {pushConstant(8 + 2 * k), u32(0)}),
                                                             op(Op::INotEqual, tBool, {pushConstant(9 + 2 * k), u32(0)})});
         const uint32_t on = active();

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <limits>
 
 #include "gpu/rdna/RdnaShader.h"
 
@@ -771,9 +772,10 @@ std::string runUntilBarrier(const RdnaProgram& p, WaveRun& run, const Env& env) 
     // b = v - 0.5, texels i0 = floor(a), i0 + 1 and j0 = floor(b), j0 + 1 weighted by alpha = a - floor(a) and
     // beta = b - floor(b): (1 - alpha)(1 - beta) T00 + alpha (1 - beta) T10 + (1 - alpha) beta T01 + alpha beta T11,
     // in float, in this order (no fused multiply-add); each texel coordinate addressed (repeat, clamp to edge,
-    // mirrored repeat: VkSamplerAddressMode) then read like image_load; size 0: 0.
-    auto sample = [&](uint32_t slot, uint32_t wd, uint32_t ht, uint32_t filter, uint32_t addressU, uint32_t addressV, float s,
-                      float t) -> std::array<float, 4> {
+    // mirrored repeat: VkSamplerAddressMode) then read like image_load; size 0: 0. v0.16: on one level of the
+    // texture, wd x ht texels from row y0 of the surface (section 15); `limit`: the height of the whole chain.
+    auto sample = [&](uint32_t slot, uint32_t wd, uint32_t ht, uint32_t y0, uint64_t limit, uint32_t filter, uint32_t addressU,
+                      uint32_t addressV, float s, float t) -> std::array<float, 4> {
         if (wd == 0 || ht == 0) return {};
         auto scaled = [](float c, uint32_t size) {
             const float x = c * static_cast<float>(size);
@@ -788,7 +790,12 @@ std::string runUntilBarrier(const RdnaProgram& p, WaveRun& run, const Env& env) 
             }
             return static_cast<uint32_t>(std::clamp<int64_t>(i, 0, n - 1));  // clamp to edge
         };
-        auto at = [&](int64_t x, int64_t y) { return unorm(texel(slot, wd, ht, address(x, wd, addressU), address(y, ht, addressV))); };
+        const ShaderTextures* tex = env.textures;
+        auto at = [&](int64_t x, int64_t y) {
+            const uint32_t xi = address(x, wd, addressU), yi = y0 + address(y, ht, addressV);
+            if (!tex || slot >= kTextureSlots || xi >= tex->width[slot] || yi >= limit) return std::array<float, 4>{};
+            return unorm(tex->texel(slot, xi, yi));
+        };
         const float uu = scaled(s, wd), vv = scaled(t, ht);
         if (!filter) return at(static_cast<int64_t>(std::floor(uu)), static_cast<int64_t>(std::floor(vv)));
         const float a = uu - 0.5F, b = vv - 0.5F;
@@ -802,6 +809,49 @@ std::string runUntilBarrier(const RdnaProgram& p, WaveRun& run, const Env& env) 
             const float p00 = w00 * t00[k], p10 = w10 * t10[k], p01 = w01 * t01[k], p11 = w11 * t11[k];
             const float s1 = p00 + p10, s2 = s1 + p01;
             c[k] = s2 + p11;
+        }
+        return c;
+    };
+    // Level of detail of image_sample / image_sample_b (v0.16, docs/gpu-rdna.md section 15), per 2 x 2 quad (lanes
+    // 4q..4q+3: top-left, top-right, bottom-left, bottom-right), from the addresses of its top-left, top-right and
+    // bottom-left lanes whether active or not (helper lanes: s_wqm_b32), in double: dsdx = (s_TR - s_TL) W,
+    // dtdx = (t_TR - t_TL) H, dsdy = (s_BL - s_TL) W, dtdy = (t_BL - t_TL) H (W x H: level 0),
+    // lambda = 0.5 log2(max(dsdx^2 + dtdx^2, dsdy^2 + dtdy^2)).
+    auto quadLod = [&](unsigned vs, unsigned vt, unsigned l, uint32_t wd, uint32_t ht) -> double {
+        const unsigned q = l & ~3U;
+        const double s0 = f(w.vr(vs, q)), t0 = f(w.vr(vt, q));
+        const double W = wd, H = ht;
+        const double dsdx = (static_cast<double>(f(w.vr(vs, q + 1))) - s0) * W, dtdx = (static_cast<double>(f(w.vr(vt, q + 1))) - t0) * H;
+        const double dsdy = (static_cast<double>(f(w.vr(vs, q + 2))) - s0) * W, dtdy = (static_cast<double>(f(w.vr(vt, q + 2))) - t0) * H;
+        const double x = dsdx * dsdx + dtdx * dtdx, y = dsdy * dsdy + dtdy * dtdy;
+        if (std::isnan(x) || std::isnan(y)) return std::numeric_limits<double>::quiet_NaN();
+        return 0.5 * std::log2(std::max(x, y));
+    };
+    // The levels of a texture of `levels` levels sampled at lambda (section 15): NaN -> 0, d = lambda clamped to
+    // [0, q] (q = last level, also kept under the sampler's maximum LOD); nearest level: 0 when d <= 0.5, otherwise
+    // ceil(d + 0.5) - 1; linear: floor(d) and min(floor(d) + 1, q) weighted 1 - delta and delta = d - floor(d)
+    // (float), (1 - delta) T_hi + delta T_lo in float, in this order.
+    auto sampleMip = [&](uint32_t slot, uint32_t wd, uint32_t ht, uint32_t levels, uint32_t mip, uint32_t filter, uint32_t addressU,
+                         uint32_t addressV, float s, float t, double lambda) -> std::array<float, 4> {
+        if (wd == 0 || ht == 0) return {};
+        const uint32_t q = std::min(std::clamp<uint32_t>(levels, 1, kMaxMipLevels), ((mip >> 1) & 15) + 1) - 1;
+        const uint64_t limit = mipChainHeight(ht, std::clamp<uint32_t>(levels, 1, kMaxMipLevels));
+        if (std::isnan(lambda)) lambda = 0.0;
+        const double d = std::clamp(lambda, 0.0, static_cast<double>(q));
+        auto level = [&](uint32_t l) {
+            return sample(slot, mipLevelSize(wd, l), mipLevelSize(ht, l), mipLevelY(ht, l), limit, filter, addressU, addressV, s, t);
+        };
+        if (!(mip & 1)) return level(d <= 0.5 ? 0U : static_cast<uint32_t>(std::ceil(d + 0.5)) - 1);
+        const uint32_t hi = static_cast<uint32_t>(std::floor(d)), lo = std::min(hi + 1, q);
+        const float delta = static_cast<float>(d - std::floor(d));
+        const std::array<float, 4> a = level(hi);
+        if (delta == 0.0F) return a;
+        const std::array<float, 4> b = level(lo);
+        const float keep = 1.0F - delta;
+        std::array<float, 4> c{};
+        for (unsigned k = 0; k < 4; ++k) {
+            const float pa = keep * a[k], pb = delta * b[k];
+            c[k] = pa + pb;
         }
         return c;
     };
@@ -1035,21 +1085,38 @@ std::string runUntilBarrier(const RdnaProgram& p, WaveRun& run, const Env& env) 
             }
             case Format::MIMG: {
                 const unsigned rs = in.resource;
-                const uint32_t slot = w.s[rs], wd = w.s[rs + 1], ht = w.s[rs + 2];
-                const unsigned vx = in.src[0].code - reg::Vgpr0, vy = in.src[1].code - reg::Vgpr0, vd = in.dst.code - reg::Vgpr0;
-                const bool sampling = in.op != Op::IMAGE_LOAD;
+                const uint32_t slot = w.s[rs], wd = w.s[rs + 1], ht = w.s[rs + 2], levels = w.s[rs + 3];
+                const bool sampling = in.op != Op::IMAGE_LOAD, bias = in.op == Op::IMAGE_SAMPLE_B;
+                const unsigned first = bias ? 1 : 0;  // image_sample_b: bias, s, t
+                const unsigned vx = in.src[first].code - reg::Vgpr0, vy = in.src[first + 1].code - reg::Vgpr0, vd = in.dst.code - reg::Vgpr0;
                 const unsigned ss = in.sampler;
+                // Every lane's level of detail first: the instruction may write the addresses of its quad.
+                std::array<double, 32> lambda{};
+                for (unsigned l = 0; l < 32 && sampling; ++l) {
+                    if (!((exec >> l) & 1)) continue;
+                    if (in.op == Op::IMAGE_SAMPLE_L) {
+                        lambda[l] = static_cast<double>(f(w.vr(in.src[2].code - reg::Vgpr0, l)));
+                    } else if (in.op == Op::IMAGE_SAMPLE || bias) {
+                        lambda[l] = quadLod(vx, vy, l, wd, ht);
+                        // The bias (its first address), kept in [-16, 16] (maxSamplerLodBias of llvmpipe).
+                        if (bias) lambda[l] += static_cast<double>(std::clamp(f(w.vr(in.src[0].code - reg::Vgpr0, l)), -16.0F, 16.0F));
+                    }
+                }
+                std::array<std::array<float, 4>, 32> results{};
                 for (unsigned l = 0; l < 32; ++l) {
                     if (!((exec >> l) & 1)) continue;
-                    std::array<float, 4> c{};
-                    if (sampling) {  // the LOD (image_sample_l: its third address) does not matter: one level
-                        c = sample(slot, wd, ht, w.s[ss], w.s[ss + 1], w.s[ss + 2], f(w.vr(vx, l)), f(w.vr(vy, l)));
+                    if (sampling) {
+                        results[l] = sampleMip(slot, wd, ht, levels, w.s[ss + 3], w.s[ss], w.s[ss + 1], w.s[ss + 2], f(w.vr(vx, l)),
+                                               f(w.vr(vy, l)), lambda[l]);
                     } else {
-                        c = unorm(texel(slot, wd, ht, w.vr(vx, l), w.vr(vy, l)));
+                        results[l] = unorm(texel(slot, wd, ht, w.vr(vx, l), w.vr(vy, l)));
                     }
+                }
+                for (unsigned l = 0; l < 32; ++l) {
+                    if (!((exec >> l) & 1)) continue;
                     unsigned out = 0;
                     for (unsigned k = 0; k < 4; ++k) {
-                        if ((in.dmask >> k) & 1) w.vr(vd + out++, l) = u(c[k]);
+                        if ((in.dmask >> k) & 1) w.vr(vd + out++, l) = u(results[l][k]);
                     }
                 }
                 continue;
@@ -1554,12 +1621,18 @@ std::string runRdnaPixelWave(const RdnaProgram& p, std::span<const RdnaFragment>
         w.s[8 * k + 1] = textures.width[k];
         w.s[8 * k + 2] = textures.height[k];
         // v0.15: words 4..7 = the slot's sampler (filter, addressing of u, of v, 0), read by image_sample*.
+        // v0.16: word 3 = the texture's levels; word 7 = bit 0 linear between levels, bits 4..1 the sampler's
+        // maximum LOD (the last level of the slot's texture).
+        w.s[8 * k + 3] = textures.levels[k];
         w.s[8 * k + 4] = textures.sampler[k] & kSamplerBilinear;
         w.s[8 * k + 5] = samplerAddressU(textures.sampler[k]);
         w.s[8 * k + 6] = samplerAddressV(textures.sampler[k]);
+        w.s[8 * k + 7] = ((textures.sampler[k] & kSamplerMipLinear) ? 1U : 0U) | (samplerLevels(textures.sampler[k]) - 1) << 1;
     }
     for (unsigned k = 0; k < 8; ++k) w.s[32 + k] = constants[k];
-    w.s[reg::ExecLo] = lanes == 32 ? 0xFFFFFFFFU : (1U << lanes) - 1;
+    uint32_t live = 0;  // v0.16: the helper lanes start inactive
+    for (unsigned l = 0; l < lanes; ++l) live |= fragments[l].live ? 1U << l : 0U;
+    w.s[reg::ExecLo] = live;
     for (unsigned l = 0; l < lanes; ++l) {  // inputs in the order of SPI_PS_INPUT_ADDR
         const RdnaFragment& fr = fragments[l];
         unsigned r = 0;

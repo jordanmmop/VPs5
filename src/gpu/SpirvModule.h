@@ -46,7 +46,7 @@ inline constexpr uint32_t ExtInstImport = 11, ExtInst = 12, MemoryModel = 14, En
                    AtomicISub = 235, AtomicSMin = 236, AtomicUMin = 237, AtomicSMax = 238, AtomicUMax = 239, AtomicAnd = 240,
                    AtomicOr = 241, AtomicXor = 242,
                    // sampling (v0.15)
-                   TypeSampler = 26, TypeSampledImage = 27, SampledImage = 86, ImageSampleExplicitLod = 88;
+                   TypeSampler = 26, TypeSampledImage = 27, SampledImage = 86, ImageSampleImplicitLod = 87, ImageSampleExplicitLod = 88;
 }
 inline constexpr uint32_t kDecBlock = 2, kDecArrayStride = 6, kDecBuiltIn = 11, kDecFlat = 14, kDecLocation = 30,
                    kDecBinding = 33, kDecDescriptorSet = 34, kDecOffset = 35, kDecNoContraction = 42;
