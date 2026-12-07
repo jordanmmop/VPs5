@@ -186,7 +186,8 @@ constexpr std::array kFeatures = {
             "plusieurs threads hôtes, chaque tuile dans l'ordre du dessin, vagues regroupant plusieurs sous-triangles tant "
             "qu'aucun pixel ne revient : images identiques au bit près quel que soit le nombre de threads. image_sample, "
             "image_sample_l, image_sample_lz (adresses NSA) et s_wqm_b32 : filtre au plus proche ou bilinéaire, répétition, "
-            "bord ou miroir en u et en v (bits 12..8 du mot de texture), un seul niveau. Vulkan : un VkSampler par état. "
+            "bord ou miroir en u et en v (bits 12..8 du mot de texture), un seul niveau (plusieurs depuis la v0.16). Vulkan : "
+            "un VkSampler par état. "
             "Descripteur et échantillonneur jamais écrits par le programme (refus au chargement).",
             "100 images des tuiles identiques à la référence d'un thread (1 à 8 threads, tuiles de 8 à 1024) ; débit 4 "
             "threads / 1 thread mesuré en 1280 x 720 (x3,38 à x3,98 sur 4 threads matériels), aucune accélération en "

@@ -2,6 +2,54 @@
 
 Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable).
 
+## [0.16.0] — 2026-12-07 — quads 2 × 2, mipmaps et interprète pré-décodé
+
+### Ajouté
+- **Interprète pré-décodé** (`RdnaProgram::fast`) : au chargement, les instructions vectorielles les plus
+  fréquentes (déplacements, arithmétique f32, conversions, entiers, décalages, comparaisons f32 / i32 / u32,
+  `v_cmpx`, `v_interp_*`) reçoivent leurs sources résolues et leurs modificateurs ; elles sont exécutées pour
+  les 32 voies d'un coup, avec les opérations du chemin générique dans le même ordre (dénormaux, `omod`,
+  `clamp`). Les autres instructions gardent le chemin générique. Une table vide redonne le chemin de la v0.15.
+- **Quads 2 × 2 dans le rendu de référence** : rastérisation par quads alignés, fonctions d'arête avancées par
+  pas entiers (mêmes valeurs que l'évaluation directe) ; les vagues de pixels prennent des quads entiers
+  (voies 4q à 4q + 3), avec des **voies auxiliaires** inactives jusqu'à `s_wqm_b32` et dont les exports sont
+  ignorés ; un quad sans pixel vivant n'est pas lancé ; compteur `rdnaHelperLanes`. Tuiles de côté pair.
+- **Mipmaps** : jusqu'à 16 niveaux empilés dans une surface (convention du projet, gpu-rdna.md §15.2) ;
+  **niveau de détail implicite** d'`image_sample` calculé sur chaque quad (dérivées grossières, `log2` en
+  double) ; filtrage au niveau le plus proche (seuils de la spécification Vulkan) ou linéaire entre niveaux ;
+  **`image_sample_b`** (biais par voie, borné à ±16) ; `image_sample_l` / `_lz` sur tous les niveaux.
+- **Mot de texture** des paquets `DRAW_RDNA*` : bit 13 = linéaire entre niveaux, bits 17..14 = niveaux − 1 ;
+  refus : chaîne qui ne remplit pas exactement la surface, plus de ⌊log2(max(L, H))⌋ + 1 niveaux, bits
+  31..18 non nuls. Les mots des v0.14 et v0.15 gardent leur sens.
+- Vulkan : `VkImage` à plusieurs niveaux par (surface, niveaux), recopiée depuis les niveaux empilés à chaque
+  dessin ; `mipmapMode` et `maxLod` dans le `VkSampler` ; `image_sample_b` traduit par `ImplicitLod` avec
+  l'opérande `Bias`.
+- Shaders écrits pour le projet `gfx_ps_mip` (`image_sample` de coordonnées interpolées) et `gfx_ps_mip_bias`
+  (`image_sample_b`), compilés par LLVM.
+- Programme de test x86-64 **`mipmaps`** (2 textures de 6 et 5 niveaux, 4 niveaux de détail constants × 8
+  états, triangles en perspective avec LOD implicite, biais et LOD donné, 3 refus) et son calcul indépendant
+  `scripts/x86-test-outputs.py mipmaps`.
+- Tests : quads contre la rastérisation par pixel, voies auxiliaires et `s_wqm_b32`, chaîne de niveaux,
+  échantillonnage à niveaux contre un modèle C++, seuils du niveau le plus proche, écart avec llvmpipe, refus,
+  chemin pré-décodé contre chemin générique (dessins, programmes aléatoires, interpolation aléatoire).
+
+### Modifié
+- Mesure de débit (`Rdna3dTest.ReferenceThroughput`) : chemin générique et pré-décodé, 9 dessins (texture à
+  5 niveaux ajoutée), fragments par vague et part de voies auxiliaires.
+- Décodage comparé à `llvm-objdump` et `spirv-val` : 25 shaders (les deux nouveaux compris).
+- `.gitignore` : fichiers compilés de Python (un `.pyc` versionné par erreur en a été retiré).
+
+### Mesuré
+{MEASURED}
+
+### Limites
+- Pas de `DPP quad_perm` ni d'autre échange entre les voies d'un quad dans un shader de pixels, pas de
+  dérivées explicites (`image_sample_d` refusé) : les dérivées ne servent qu'au niveau de détail.
+- Niveau de détail défini par le projet (dérivées grossières, `log2` exact) : différent de llvmpipe près des
+  seuils entre niveaux ; ni anisotrope, ni comparaison, ni `minLod` / `maxLod` / biais propres à
+  l'échantillonneur ; pas de génération de mipmaps (le programme invité calcule ses niveaux).
+- Aucun logiciel PS5 n'est exécuté ; rien n'est vérifié sur un vrai GPU RDNA 2.
+
 ## [0.15.0] — 2026-12-06 — rendu de référence par tuiles et échantillonnage des textures
 
 ### Ajouté

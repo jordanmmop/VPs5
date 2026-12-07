@@ -256,7 +256,8 @@ TEST(RdnaGraphicsSpirvTest, TranslatedShadersAreValidModules) {
     const auto dir = std::filesystem::temp_directory_path() / "ps5v-rdna-graphics-spirv";
     std::filesystem::create_directories(dir);
     for (const char* name : {"gfx_vs_basic", "gfx_vs_transform", "gfx_ps_colour", "gfx_ps_texture", "gfx_ps_bits", "gfx_ps_checker",
-                             "gfx_ps_gbuffer", "gfx_ps_mrt8", "gfx_ps_sample", "gfx_ps_sample_uv"}) {
+                             "gfx_ps_gbuffer", "gfx_ps_mrt8", "gfx_ps_sample", "gfx_ps_sample_uv", "gfx_ps_mip",
+                             "gfx_ps_mip_bias"}) {
         const RdnaProgram p = loadGraphics(name);
         for (const bool float64 : {false, true}) {
             const std::vector<uint32_t> spirv = translateRdnaGraphicsToSpirv(p, float64);

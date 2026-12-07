@@ -132,7 +132,13 @@ l'ordre du dessin, ses vagues regroupant les fragments de plusieurs sous-triangl
 revient (images identiques quel que soit le nombre de threads), ses tableaux gardés d'un dessin à l'autre ;
 `image_sample*` lit l'échantillonneur de
 l'emplacement (mots 4 à 7 du descripteur, porté par les bits 12..8 du mot de texture du paquet) ; `VulkanGpu`
-crée un `VkSampler` par état et le lie à côté des textures.
+crée un `VkSampler` par état et le lie à côté des textures. v0.16 : les programmes RDNA chargés sont
+pré-décodés (`RdnaProgram::fast` : les instructions vectorielles fréquentes calculées pour 32 voies d'un coup,
+images identiques au chemin générique) ; la rastérisation de la référence se fait par quads 2 × 2 (fonctions
+d'arête avancées par pas entiers), les vagues de pixels prennent des quads entiers avec leurs voies
+auxiliaires (actives après `s_wqm_b32`, exports ignorés), et `image_sample` calcule son niveau de détail sur
+chaque quad ; les textures ont jusqu'à 16 niveaux empilés dans une surface, que `VulkanGpu` recopie dans
+une `VkImage` à plusieurs niveaux.
 
 ### Temps et événements (`emulator/scheduler`, `system/Machine`)
 L'horloge de référence est le compteur de cycles invité. `Machine::run(n)` exécute le CPU jusqu'au

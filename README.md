@@ -231,6 +231,16 @@ coordonnées, puis des triangles en perspective qui lisent deux textures avec de
 build\windows-vs2022\bin\Release\ps5v-cli.exe x86run tests\x86\bin\sampling-static.elf --gpu compare
 ```
 
+Mipmaps (v0.16, [docs/gpu-rdna.md](docs/gpu-rdna.md) §15) : le programme `mipmaps` dessine deux textures à
+plusieurs niveaux (6 et 5 niveaux empilés dans une surface) à 4 niveaux de détail constants dans 8 états,
+puis des triangles en perspective au niveau de détail implicite (calculé sur les quads 2 × 2), avec biais
+(`image_sample_b`) et LOD donné (`image_sample_l`), et vérifie 3 refus ; en mode `compare`, l'écart de couleur
+avec Vulkan est mesuré dessin par dessin :
+
+```powershell
+build\windows-vs2022\bin\Release\ps5v-cli.exe x86run tests\x86\bin\mipmaps-static.elf --gpu compare
+```
+
 Programmes multi-threads sur plusieurs cœurs (détails et mesures : [docs/x86-system.md](docs/x86-system.md)) :
 
 ```powershell

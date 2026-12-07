@@ -22,7 +22,7 @@
   interpolation) : écart **mesuré**, pas garanti. Images comparées sur llvmpipe seulement. Voir
   [gpu-shaders.md](gpu-shaders.md). Depuis la v0.10 : branches et boucles structurées, pire cas borné.
 - Le **sous-ensemble RDNA 2** (v0.10, calcul en v0.11, pipeline graphique en v0.12, scènes 3D en v0.13,
-  faces et cibles multiples en v0.14, tuiles et échantillonnage en v0.15) suit l'ISA publique d'AMD (gfx1030) pour des shaders de pixels, de
+  faces et cibles multiples en v0.14, tuiles et échantillonnage en v0.15, quads et mipmaps en v0.16) suit l'ISA publique d'AMD (gfx1030) pour des shaders de pixels, de
   calcul et de sommets **écrits pour le projet** et compilés par LLVM — pas de shaders PS5 ; la **bande de
   garde** (découpage en x et y) suit la règle de llvmpipe (sans profondeur et avec une seule cible), pas
   celle du matériel, que choisit le pilote ; profondeur `float32` seulement, à garder dans [0, 1] (la copie
@@ -31,9 +31,13 @@
   décalage de profondeur, un seul mode de mélange pour toutes les cibles, pas de masque d'écriture par
   cible ni de multi-échantillonnage ; toute cible liée doit être exportée par le shader ; rendu de
   référence par tuiles sur plusieurs threads hôtes depuis la v0.15 (accélération mesurée en 1280 × 720,
-  aucune sur les petites cibles) ; échantillonnage (v0.15) sur un seul niveau de texture RGBA8 2D, sans
-  mipmaps ni filtrage anisotrope, au plus proche en miroir différent de llvmpipe sur les bords exacts des
-  texels, bilinéaire à ±1 de llvmpipe ; 8 paramètres au plus, export
+  aucune sur les petites cibles) ; échantillonnage (v0.15) de textures RGBA8 2D, à plusieurs niveaux
+  depuis la v0.16 (empilés dans une surface par le programme invité, sans génération de mipmaps), sans
+  filtrage anisotrope ni comparaison, au plus proche en miroir différent de llvmpipe sur les bords exacts des
+  texels, bilinéaire à ±1 de llvmpipe ; niveau de détail (v0.16) défini par le projet (dérivées grossières
+  d'un quad, `log2` exact), différent de llvmpipe près des seuils entre niveaux ; voies auxiliaires des quads
+  actives seulement après `s_wqm_b32`, sans `DPP quad_perm` ni dérivées explicites dans les shaders de
+  pixels ; 8 paramètres au plus, export
   compressé refusé ; pas de mémoire par adresse (`global_*`, `flat_*`, `s_load_*`), de tampons indexés ou formatés, de
   DPP8 / SDWA ni de wave64 ; opérations entre voies seulement dans un groupe d'une vague (llvmpipe n'offre
   pas de sous-groupes de 32) ; LDS limitée à 32 Kio ; accès mémoire non alignés non pris en charge ;
