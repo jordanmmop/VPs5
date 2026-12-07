@@ -277,14 +277,14 @@ TEST(X86JitTest, TranslatedCodeGivesExactlyTheInterpreterResults) {
                           {"threadfault", 0}, {"spin", 1'234'567}, {"benchmark", 0}, {"parallel", 0},
                           {"vector", 0},   {"calls", 0},     {"gpu", 0},         {"shaders", 0},
                           {"rdna", 0},     {"compute", 0},   {"graphics", 0},    {"scene3d", 0},
-                          {"gbuffer", 0},  {"sampling", 0}};
+                          {"gbuffer", 0},  {"sampling", 0}, {"mipmaps", 0}};
     // Programs whose blocks run often enough to be translated (simd: vector
     // code, left to the interpreter; the others run most blocks only once).
     const std::set<std::string> translatedAtThreshold2 = {"fibonacci", "heap", "tls",       "threads",
                                                           "syscalls",  "spin", "benchmark", "parallel",
                                                           "vector",    "calls",  "gpu",       "shaders", "rdna",
                                                           "compute", "graphics", "scene3d", "gbuffer",
-                                                          "sampling"};
+                                                          "sampling", "mipmaps"};
     for (const Case& c : cases) {
         for (const char* kind : {"static", "pie"}) {
             const std::string name = std::string(c.program) + "-" + kind;
@@ -608,9 +608,23 @@ const char* const kSamplingOutput =
     "bilineaire (9 adressages x 5 jeux de coordonnees) : 11316351916360305687\n"
     "image_sample_l et image_sample_lz (perspective, 3 paires d'etats) : 8350763227117443232\n"
     "adressage 3 : -22\n"
-    "bits 31 a 13 : -22\n"
+    "bits 31 a 18 : -22\n"
     "echantillonnage dans un shader de sommets : -22\n"
     "echantillonneur ecrit par le programme : -22\n";
+// Output of the x86-64 program mipmaps (v0.16), recomputed by scripts/x86-test-outputs.py mipmaps: textures of 6 and
+// 5 levels stacked in their surfaces, image_sample with the implicit level of detail of the quads 2 x 2 (helper lanes
+// included) at 4 constant levels of detail x 8 states and in perspective, image_sample_b (bias), image_sample_l and
+// image_sample_lz, then 3 refusals (docs/gpu-rdna.md section 15).
+const char* const kMipmapsOutput =
+    "chargement : 0\n"
+    "niveau le plus proche (4 niveaux de detail x 4 etats) : 8518146696036495869\n"
+    "lineaire entre niveaux (4 niveaux de detail x 4 etats) : 8539029564537896558\n"
+    "image_sample, LOD implicite (perspective, 2 echelles x 4 etats) : 13173114043660930835\n"
+    "image_sample_b (biais -1.5, 0.75, 2.25 x 2 etats) : 8186227002741384626\n"
+    "image_sample_l et image_sample_lz (LOD 0.6 et 2.4) : 11826214852419010444\n"
+    "3 niveaux dans les 47 lignes de la surface : -22\n"
+    "5 niveaux pour un niveau 0 de 4 x 4 : -22\n"
+    "bits 31 a 18 : -22\n";
 }  // namespace
 
 TEST(X86RdnaTest, ProgramsGiveTheExpectedImagesInEveryMode) {
@@ -984,7 +998,7 @@ TEST(X86SamplingTest, SamplersGiveTheExpectedImagesInEveryMode) {
             EXPECT_EQ(g.rejected, 4U);
             ASSERT_EQ(g.errors.size(), 4U);
             EXPECT_NE(g.errors[0].find("texture 0 : adressage 3 inconnu"), std::string::npos);
-            EXPECT_NE(g.errors[1].find("texture 0 : bits 31 a 13 non nuls (0x00002003)"), std::string::npos);
+            EXPECT_NE(g.errors[1].find("texture 0 : bits 31 a 18 non nuls (0x00040003)"), std::string::npos);
             EXPECT_NE(g.errors[2].find("echantillonnage et mode quad entier reserves aux shaders de pixels a export"), std::string::npos);
             EXPECT_NE(g.errors[3].find("descripteur ou echantillonneur ecrit par le programme (s5)"), std::string::npos);
         }
@@ -1045,5 +1059,76 @@ TEST(X86SamplingTest, VulkanSamplerIsMeasured) {
         }
         std::cout << std::format("[ sampling ] {} : image_sample_l / _lz (perspective) : {} pixel(s) different(s), ecart max {}\n", kind, uv,
                                  uvMax);
+    }
+}
+
+TEST(X86MipmapsTest, LevelsGiveTheExpectedImagesInEveryMode) {
+    for (const char* kind : {"static", "pie"}) {
+        for (const auto& [m, jit] : {std::pair<Mode, bool>{kModes[0], false}, {kModes[2], true}}) {
+            auto processor = gpu::CommandProcessor::create(gpu::Mode::Reference).value();
+            SystemConfig cfg;
+            cfg.cores = 4;
+            cfg.parallel = m.parallel;
+            cfg.lockstep = m.lockstep;
+            cfg.quantum = 997;
+            cfg.jit.enabled = jit;
+            cfg.gpu = processor.get();
+            auto r = runSystem(load(std::string("mipmaps-") + kind), cfg);
+            ASSERT_TRUE(r);
+            EXPECT_EQ(r.value().stop.reason, StopReason::Exited) << r.value().stop.message;
+            EXPECT_EQ(r.value().output, kMipmapsOutput) << kind << " " << m.name << " jit " << jit;
+            const gpu::GpuReport g = processor->report();
+            EXPECT_EQ(g.rdnaGraphicsLoaded, 5U);
+            EXPECT_EQ(g.rdnaDraws, 48U);  // 32 squares, 16 scenes of 20 triangles
+            EXPECT_EQ(g.rdnaTriangles, 384U);
+            EXPECT_EQ(g.rejected, 3U);
+            ASSERT_EQ(g.errors.size(), 3U);
+            EXPECT_NE(g.errors[0].find("texture 0 : 3 niveaux empiles ne remplissent pas exactement la surface 3 (32 x 47)"), std::string::npos);
+            EXPECT_NE(g.errors[1].find("texture 0 : 5 niveaux pour un niveau 0 de 4 x 4 (au plus 3)"), std::string::npos);
+            EXPECT_NE(g.errors[2].find("texture 0 : bits 31 a 18 non nuls (0x00054003)"), std::string::npos);
+        }
+    }
+}
+
+// Compare mode: Vulkan's levels of detail (llvmpipe here) against the reference after each draw, measured
+// (docs/gpu-rdna.md section 15): a given level of detail (image_sample_l, _lz) differs by the filters alone (1 at
+// most on llvmpipe); the implicit one by the level of detail llvmpipe computes (approximate between levels).
+TEST(X86MipmapsTest, VulkanLevelsOfDetailAreMeasured) {
+    if (auto v = gpu::VulkanGpu::create(); !v) GTEST_SKIP() << v.error();
+    for (const char* kind : {"static", "pie"}) {
+        auto processor = gpu::CommandProcessor::create(gpu::Mode::Compare).value();
+        SystemConfig cfg;
+        cfg.cores = 2;
+        cfg.gpu = processor.get();
+        auto r = runSystem(load(std::string("mipmaps-") + kind), cfg);
+        ASSERT_TRUE(r);
+        EXPECT_EQ(r.value().output, kMipmapsOutput) << kind;  // the guest reads the reference images
+        const gpu::GpuReport g = processor->report();
+        EXPECT_EQ(g.differingPixelsExact, 0U) << kind;
+        ASSERT_EQ(g.history.size(), 1U + 48U + 3U);  // load, 48 draws, 3 refusals
+        struct Group {
+            const char* what;
+            unsigned first, count;
+        };
+        const Group groups[] = {{"carre, niveau le plus proche (4 LOD x 4 etats)", 1, 16},
+                                {"carre, lineaire entre niveaux (4 LOD x 4 etats)", 17, 16},
+                                {"image_sample, LOD implicite (perspective, 8 dessins)", 33, 8},
+                                {"image_sample_b (6 dessins)", 41, 6},
+                                {"image_sample_l / _lz (2 dessins)", 47, 2}};
+        if (std::getenv("PS5V_MIP_DETAIL")) {
+            for (unsigned k = 1; k < 49; ++k) std::cout << std::format("[ mipmaps ] dessin {} : {} pixel(s) different(s), ecart max {}\n", k, g.history[k].differing, g.history[k].maxDifference);
+        }
+        for (const Group& gr : groups) {
+            uint64_t differing = 0;
+            unsigned maxDifference = 0;
+            for (unsigned k = 0; k < gr.count; ++k) {
+                differing += g.history[gr.first + k].differing;
+                maxDifference = std::max(maxDifference, g.history[gr.first + k].maxDifference);
+            }
+            std::cout << std::format("[ mipmaps ] {} : {} : {} pixel(s) different(s), ecart max {}\n", kind, gr.what, differing, maxDifference);
+            if (g.device.find("llvmpipe") != std::string::npos && gr.first == 47) {
+                EXPECT_LE(maxDifference, 1U) << kind;
+            }
+        }
     }
 }

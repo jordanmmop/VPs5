@@ -166,8 +166,8 @@ void _start(void) {
 
     // Refusals.
     const u32 c0[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-    const u32 bad[3] = {texture_word(3, 3u << 1), texture_word(3, 1u << 5), PVG_NO_TEXTURE};
-    const char* const labels[2] = {"adressage 3 : ", "bits 31 a 13 : "};
+    const u32 bad[3] = {texture_word(3, 3u << 1), texture_word(3, 1u << 10), PVG_NO_TEXTURE};  // v0.16: bit 18 (bits 17..13: levels)
+    const char* const labels[2] = {"adressage 3 : ", "bits 31 a 18 : "};
     for (int k = 0; k < 2; ++k) {
         const u32 t[4] = {bad[k], PVG_NO_TEXTURE, PVG_NO_TEXTURE, PVG_NO_TEXTURE};
         draw(&b, 1, 6, t, c0);

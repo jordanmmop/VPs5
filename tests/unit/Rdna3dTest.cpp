@@ -1676,6 +1676,7 @@ struct BenchDraw {
     DrawState st;
     bool transparent, cubes;
     bool sampled = false;  // gfx_ps_sample_uv: textures 1 and 2, bilinear and nearest
+    bool mip = false;      // gfx_ps_mip: texture 0, the 16 x 16 surface read as 16 x 8 with 5 levels (v0.16)
 };
 std::vector<BenchDraw> benchDraws() {
     DrawState back = kOpaque, gbuffer = kOpaque, mrt8 = kOpaque;
@@ -1691,6 +1692,7 @@ std::vector<BenchDraw> benchDraws() {
         {"G-buffer (3 cibles, mrtz)", "gfx_ps_gbuffer", gbuffer, false, false},
         {"8 cibles", "gfx_ps_mrt8", mrt8, false, false},
         {"2 textures echantillonnees", "gfx_ps_sample_uv", kOpaque, false, false, true},
+        {"texture a 5 niveaux, LOD implicite", "gfx_ps_mip", kOpaque, false, false, false, true},
     };
 }
 RdnaDraw benchDraw(const BenchDraw& b, const Scene3d& s, const Executors3d& ex) {
@@ -1701,6 +1703,11 @@ RdnaDraw benchDraw(const BenchDraw& b, const Scene3d& s, const Executors3d& ex) 
         d.samplers = {0, samplerState(true, kAddressMirroredRepeat, kAddressRepeat),
                       samplerState(false, kAddressClampToEdge, kAddressMirroredRepeat), 0};
         d.constants = {u(3.0F), u(-1.0F), u(2.5F), u(-0.75F), u(1.0F), 0, 0, 0};
+    }
+    if (b.mip) {
+        d.textures = {3, kNoTexture, kNoTexture, kNoTexture};
+        d.samplers = {samplerState(true, kAddressRepeat, kAddressRepeat, 5, true), 0, 0, 0};
+        d.constants = {u(3.0F), u(-1.0F), u(2.5F), u(-0.75F), 0, 0, 0, 0};
     }
     return d;
 }
@@ -1714,7 +1721,7 @@ void loadGenericPrograms(Executors3d& ex, const std::string& ps) {
     ex.reference.loadRdnaProgram(3, p);
 }
 
-// v0.16: the pre-decoded programs draw the images of the generic path, bit for bit: the 8 draws above on 64 x 48
+// v0.16: the pre-decoded programs draw the images of the generic path, bit for bit: the 9 draws above on 64 x 48
 // and 320 x 180 targets, on 1 and 4 threads; every colour target (mrt0..mrt7) and the depth compared.
 TEST(Rdna3dTest, PredecodedProgramsDrawTheImagesOfTheGenericPath) {
     std::mt19937 rng(1616);
@@ -1804,7 +1811,7 @@ TEST(Rdna3dTest, ReferenceThroughput) {
             constexpr unsigned kRounds = 3;
             std::array<double, std::size(configs)> best{};
             best.fill(1e9);
-            std::array<uint64_t, std::size(configs)> triangles{}, fragments{}, waves{};
+            std::array<uint64_t, std::size(configs)> triangles{}, fragments{}, waves{}, helpers{};
             for (unsigned round = 0; round < kRounds; ++round) {
                 for (std::size_t k = 0; k < std::size(configs); ++k) {
                     const Config& cfg = configs[k];
@@ -1817,6 +1824,7 @@ TEST(Rdna3dTest, ReferenceThroughput) {
                         ex.setupTargets();
                         const ClipStats before = ex.reference.clipStats();
                         const uint64_t shadedBefore = ex.reference.rdnaFragments(), wavesBefore = ex.reference.rdnaPixelWaves();
+                        const uint64_t helpersBefore = ex.reference.rdnaHelperLanes();
                         const auto t0 = clock::now();
                         ex.reference.drawRdnaPipeline(d);
                         const double t = std::chrono::duration<double>(clock::now() - t0).count();
@@ -1825,16 +1833,19 @@ TEST(Rdna3dTest, ReferenceThroughput) {
                         triangles[k] = ex.reference.clipStats().triangles - before.triangles;
                         fragments[k] = ex.reference.rdnaFragments() - shadedBefore;
                         waves[k] = ex.reference.rdnaPixelWaves() - wavesBefore;
+                        helpers[k] = ex.reference.rdnaHelperLanes() - helpersBefore;
                     }
                 }
             }
             for (std::size_t k = 0; k < std::size(configs); ++k) {
                 EXPECT_GT(fragments[k], 0U) << b.what;
                 std::cout << std::format("[ rdna ] reference {}x{}, {:<30} : {:<28} : {:>5} triangles, {:>7} pixels ombres, {:8.2f} ms "
-                                         "par dessin ({:4.0f} k triangles/s, {:5.2f} M pixels/s, {:4.1f} fragments par vague){}\n",
+                                         "par dessin ({:4.0f} k triangles/s, {:5.2f} M pixels/s, {:4.1f} fragments par vague, {:4.1f} % de "
+                                         "voies auxiliaires){}\n",
                                          w, h, b.what, configs[k].what, triangles[k], fragments[k], 1e3 * best[k],
                                          static_cast<double>(triangles[k]) / best[k] / 1e3, static_cast<double>(fragments[k]) / best[k] / 1e6,
                                          static_cast<double>(fragments[k]) / static_cast<double>(waves[k]),
+                                         100.0 * static_cast<double>(helpers[k]) / static_cast<double>(helpers[k] + fragments[k]),
                                          configs[k].generic ? std::string{} : std::format(" ; x{:.2f} / generique", best[k - 1] / best[k]));
             }
             const double one = best[0] / best[1], four = best[2] / best[3];

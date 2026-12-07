@@ -107,7 +107,7 @@ Disassembly of section .text:
   201804: c7 45 c8 00 00 00 00         	mov	dword ptr [rbp - 0x38], 0x0
   20180b: 48 89 c2                     	mov	rdx, rax
   20180e: b8 02 00 00 00               	mov	eax, 0x2
-  201813: bf a8 04 20 00               	mov	edi, 0x2004a8
+  201813: bf 98 04 20 00               	mov	edi, 0x200498
   201818: 0f 05                        	syscall
   20181a: 48 85 d2                     	test	rdx, rdx
   20181d: 79 0f                        	jns	0x20182e <_start+0x25e>
@@ -365,7 +365,7 @@ Disassembly of section .text:
   201c3d: e8 9e 0d 00 00               	call	0x2029e0 <fnv_step>
   201c42: 44 8b 85 7c ff ff ff         	mov	r8d, dword ptr [rbp - 0x84]
   201c49: 48 89 c2                     	mov	rdx, rax
-  201c4c: bf 64 04 20 00               	mov	edi, 0x200464
+  201c4c: bf 54 04 20 00               	mov	edi, 0x200454
   201c51: b8 40 05 20 00               	mov	eax, 0x200540
   201c56: 49 bc cd cc cc cc cc cc cc cc	movabs	r12, -0x3333333333333333
   201c60: 41 f6 c0 01                  	test	r8b, 0x1
@@ -673,7 +673,7 @@ Disassembly of section .text:
   202160: 3b 75 cc                     	cmp	esi, dword ptr [rbp - 0x34]
   202163: 76 15                        	jbe	0x20217a <_start+0xbaa>
   202165: b8 02 00 00 00               	mov	eax, 0x2
-  20216a: bf 99 04 20 00               	mov	edi, 0x200499
+  20216a: bf 89 04 20 00               	mov	edi, 0x200489
   20216f: 0f 05                        	syscall
   202171: 48 c7 c2 ea ff ff ff         	mov	rdx, -0x16
   202178: eb 2c                        	jmp	0x2021a6 <_start+0xbd6>
@@ -685,7 +685,7 @@ Disassembly of section .text:
   20218b: c7 45 c8 00 00 00 00         	mov	dword ptr [rbp - 0x38], 0x0
   202192: 48 89 c2                     	mov	rdx, rax
   202195: b8 02 00 00 00               	mov	eax, 0x2
-  20219a: bf 99 04 20 00               	mov	edi, 0x200499
+  20219a: bf 89 04 20 00               	mov	edi, 0x200489
   20219f: 0f 05                        	syscall
   2021a1: 48 85 d2                     	test	rdx, rdx
   2021a4: 79 0f                        	jns	0x2021b5 <_start+0xbe5>
@@ -708,7 +708,7 @@ Disassembly of section .text:
   2021df: 48 83 fa 09                  	cmp	rdx, 0x9
   2021e3: 48 89 ca                     	mov	rdx, rcx
   2021e6: 77 d8                        	ja	0x2021c0 <_start+0xbf0>
-  2021e8: c5 f8 28 05 f0 e0 ff ff      	vmovaps	xmm0, xmmword ptr [rip - 0x1f10] # 0x2002e0
+  2021e8: c5 f8 28 05 00 e1 ff ff      	vmovaps	xmm0, xmmword ptr [rip - 0x1f00] # 0x2002f0
   2021f0: 48 8d 7c 05 a0               	lea	rdi, [rbp + rax - 0x60]
   2021f5: b8 02 00 00 00               	mov	eax, 0x2
   2021fa: 0f 05                        	syscall
@@ -726,7 +726,7 @@ Disassembly of section .text:
   202231: 3b 75 cc                     	cmp	esi, dword ptr [rbp - 0x34]
   202234: 76 15                        	jbe	0x20224b <_start+0xc7b>
   202236: b8 02 00 00 00               	mov	eax, 0x2
-  20223b: bf 54 04 20 00               	mov	edi, 0x200454
+  20223b: bf a6 04 20 00               	mov	edi, 0x2004a6
   202240: 0f 05                        	syscall
   202242: 48 c7 c2 ea ff ff ff         	mov	rdx, -0x16
   202249: eb 2c                        	jmp	0x202277 <_start+0xca7>
@@ -738,7 +738,7 @@ Disassembly of section .text:
   20225c: c7 45 c8 00 00 00 00         	mov	dword ptr [rbp - 0x38], 0x0
   202263: 48 89 c2                     	mov	rdx, rax
   202266: b8 02 00 00 00               	mov	eax, 0x2
-  20226b: bf 54 04 20 00               	mov	edi, 0x200454
+  20226b: bf a6 04 20 00               	mov	edi, 0x2004a6
   202270: 0f 05                        	syscall
   202272: 48 85 d2                     	test	rdx, rdx
   202275: 79 0f                        	jns	0x202286 <_start+0xcb6>
@@ -939,7 +939,7 @@ Disassembly of section .text:
   2024ef: 48 83 fa 09                  	cmp	rdx, 0x9
   2024f3: 48 89 ca                     	mov	rdx, rcx
   2024f6: 77 d8                        	ja	0x2024d0 <_start+0xf00>
-  2024f8: c5 f8 28 05 f0 dd ff ff      	vmovaps	xmm0, xmmword ptr [rip - 0x2210] # 0x2002f0
+  2024f8: c5 f8 28 05 e0 dd ff ff      	vmovaps	xmm0, xmmword ptr [rip - 0x2220] # 0x2002e0
   202500: c5 fc 28 0d 78 dd ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x2288] # 0x200280
   202508: 48 8d 7c 05 a0               	lea	rdi, [rbp + rax - 0x60]
   20250d: b8 02 00 00 00               	mov	eax, 0x2

@@ -29,7 +29,8 @@ add_executable(ps5v_unit_tests
     unit/RdnaComputeTest.cpp
     unit/RdnaGraphicsTest.cpp
     unit/Rdna3dTest.cpp
-    unit/RdnaSampleTest.cpp)
+    unit/RdnaSampleTest.cpp
+    unit/RdnaMipTest.cpp)
 target_include_directories(ps5v_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/unit)
 target_link_libraries(ps5v_unit_tests PRIVATE ${PS5V_TEST_LIBS})
 target_compile_definitions(ps5v_unit_tests PRIVATE PS5V_X86_DIR="${CMAKE_CURRENT_SOURCE_DIR}/x86"

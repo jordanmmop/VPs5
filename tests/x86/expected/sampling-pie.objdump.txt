@@ -100,7 +100,7 @@ Disassembly of section .text:
     18fe: 0f 05                        	syscall
     1900: c7 45 c8 00 00 00 00         	mov	dword ptr [rbp - 0x38], 0x0
     1907: 48 89 c2                     	mov	rdx, rax
-    190a: 48 8d 3d d7 ec ff ff         	lea	rdi, [rip - 0x1329]     # 0x5e8 <kSets+0xb8>
+    190a: 48 8d 3d c7 ec ff ff         	lea	rdi, [rip - 0x1339]     # 0x5d8 <kSets+0xa8>
     1911: b8 02 00 00 00               	mov	eax, 0x2
     1916: 0f 05                        	syscall
     1918: 48 85 d2                     	test	rdx, rdx
@@ -366,7 +366,7 @@ Disassembly of section .text:
     1d63: e8 d8 0c 00 00               	call	0x2a40 <fnv_step>
     1d68: 44 8b 8d 7c ff ff ff         	mov	r9d, dword ptr [rbp - 0x84]
     1d6f: 48 89 c2                     	mov	rdx, rax
-    1d72: 48 8d 3d 2b e8 ff ff         	lea	rdi, [rip - 0x17d5]     # 0x5a4 <kSets+0x74>
+    1d72: 48 8d 3d 1b e8 ff ff         	lea	rdi, [rip - 0x17e5]     # 0x594 <kSets+0x64>
     1d79: 48 8d 05 00 e9 ff ff         	lea	rax, [rip - 0x1700]     # 0x680 <kSets+0x150>
     1d80: 49 b8 cd cc cc cc cc cc cc cc	movabs	r8, -0x3333333333333333
     1d8a: 41 f6 c1 01                  	test	r9b, 0x1
@@ -677,7 +677,7 @@ Disassembly of section .text:
     228d: 8b 75 c8                     	mov	esi, dword ptr [rbp - 0x38]
     2290: 3b 75 cc                     	cmp	esi, dword ptr [rbp - 0x34]
     2293: 76 17                        	jbe	0x22ac <_start+0xb9c>
-    2295: 48 8d 3d 3d e3 ff ff         	lea	rdi, [rip - 0x1cc3]     # 0x5d9 <kSets+0xa9>
+    2295: 48 8d 3d 2d e3 ff ff         	lea	rdi, [rip - 0x1cd3]     # 0x5c9 <kSets+0x99>
     229c: b8 02 00 00 00               	mov	eax, 0x2
     22a1: 0f 05                        	syscall
     22a3: 48 c7 c2 ea ff ff ff         	mov	rdx, -0x16
@@ -689,7 +689,7 @@ Disassembly of section .text:
     22bb: 0f 05                        	syscall
     22bd: c7 45 c8 00 00 00 00         	mov	dword ptr [rbp - 0x38], 0x0
     22c4: 48 89 c2                     	mov	rdx, rax
-    22c7: 48 8d 3d 0b e3 ff ff         	lea	rdi, [rip - 0x1cf5]     # 0x5d9 <kSets+0xa9>
+    22c7: 48 8d 3d fb e2 ff ff         	lea	rdi, [rip - 0x1d05]     # 0x5c9 <kSets+0x99>
     22ce: b8 02 00 00 00               	mov	eax, 0x2
     22d3: 0f 05                        	syscall
     22d5: 48 85 d2                     	test	rdx, rdx
@@ -713,7 +713,7 @@ Disassembly of section .text:
     231f: 48 83 fa 09                  	cmp	rdx, 0x9
     2323: 48 89 ca                     	mov	rdx, rcx
     2326: 77 d8                        	ja	0x2300 <_start+0xbf0>
-    2328: c5 f8 28 05 f0 e0 ff ff      	vmovaps	xmm0, xmmword ptr [rip - 0x1f10] # 0x420
+    2328: c5 f8 28 05 00 e1 ff ff      	vmovaps	xmm0, xmmword ptr [rip - 0x1f00] # 0x430
     2330: 48 8d 7c 05 a0               	lea	rdi, [rbp + rax - 0x60]
     2335: b8 02 00 00 00               	mov	eax, 0x2
     233a: 0f 05                        	syscall
@@ -730,7 +730,7 @@ Disassembly of section .text:
     236e: 8b 75 c8                     	mov	esi, dword ptr [rbp - 0x38]
     2371: 3b 75 cc                     	cmp	esi, dword ptr [rbp - 0x34]
     2374: 76 17                        	jbe	0x238d <_start+0xc7d>
-    2376: 48 8d 3d 17 e2 ff ff         	lea	rdi, [rip - 0x1de9]     # 0x594 <kSets+0x64>
+    2376: 48 8d 3d 69 e2 ff ff         	lea	rdi, [rip - 0x1d97]     # 0x5e6 <kSets+0xb6>
     237d: b8 02 00 00 00               	mov	eax, 0x2
     2382: 0f 05                        	syscall
     2384: 48 c7 c2 ea ff ff ff         	mov	rdx, -0x16
@@ -742,7 +742,7 @@ Disassembly of section .text:
     239c: 0f 05                        	syscall
     239e: c7 45 c8 00 00 00 00         	mov	dword ptr [rbp - 0x38], 0x0
     23a5: 48 89 c2                     	mov	rdx, rax
-    23a8: 48 8d 3d e5 e1 ff ff         	lea	rdi, [rip - 0x1e1b]     # 0x594 <kSets+0x64>
+    23a8: 48 8d 3d 37 e2 ff ff         	lea	rdi, [rip - 0x1dc9]     # 0x5e6 <kSets+0xb6>
     23af: b8 02 00 00 00               	mov	eax, 0x2
     23b4: 0f 05                        	syscall
     23b6: 48 85 d2                     	test	rdx, rdx
@@ -855,7 +855,7 @@ Disassembly of section .text:
     253f: 48 83 fa 09                  	cmp	rdx, 0x9
     2543: 48 89 ca                     	mov	rdx, rcx
     2546: 77 d8                        	ja	0x2520 <_start+0xe10>
-    2548: c5 f8 28 05 e0 de ff ff      	vmovaps	xmm0, xmmword ptr [rip - 0x2120] # 0x430
+    2548: c5 f8 28 05 d0 de ff ff      	vmovaps	xmm0, xmmword ptr [rip - 0x2130] # 0x420
     2550: c5 fc 28 0d 68 de ff ff      	vmovaps	ymm1, ymmword ptr [rip - 0x2198] # 0x3c0
     2558: 48 8d 7c 05 a0               	lea	rdi, [rbp + rax - 0x60]
     255d: b8 02 00 00 00               	mov	eax, 0x2

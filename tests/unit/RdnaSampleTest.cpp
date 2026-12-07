@@ -541,7 +541,7 @@ TEST(RdnaSampleTest, WholeQuadModeOfLiteralValues) {
     }
 }
 
-// Packets: the texture words of DRAW_RDNA carry the sampler of their slot (bits 12..8); bits 31..13 and the
+// Packets: the texture words of DRAW_RDNA carry the sampler of their slot (bits 12..8; v0.16: 17..8); bits 31..18 and the
 // addressing 3 are refused, the sampling program is refused as a vertex shader. The 18 states drawn through the
 // processor (upload, draw, download) give the model's images.
 TEST(RdnaSampleCommandsTest, TextureWordsCarryTheSamplerAndAreChecked) {
@@ -581,8 +581,8 @@ TEST(RdnaSampleCommandsTest, TextureWordsCarryTheSamplerAndAreChecked) {
     std::vector<Case> cases;
     cases.push_back({"adressage 3 en u", draw(base(), 3U | (3U << 9)), "texture 0 : adressage 3 inconnu (0 repetition, 1 bord, 2 miroir)"});
     cases.push_back({"adressage 3 en v", draw(base(), 3U | (3U << 11)), "texture 0 : adressage 3 inconnu"});
-    cases.push_back({"bit 13", draw(base(), 3U | (1U << 13)), "texture 0 : bits 31 a 13 non nuls (0x00002003)"});
-    cases.push_back({"bit 31", draw(base(), 3U, 3U | (1U << 31)), "texture 1 : bits 31 a 13 non nuls (0x80000003)"});
+    cases.push_back({"bit 18", draw(base(), 3U | (1U << 18)), "texture 0 : bits 31 a 18 non nuls (0x00040003)"});
+    cases.push_back({"bit 31", draw(base(), 3U, 3U | (1U << 31)), "texture 1 : bits 31 a 18 non nuls (0x80000003)"});
     Builder asVertex = base();
     asVertex.raw({header(op::LoadRdnaVs, static_cast<uint32_t>(2 + ps.size())), 2, 0});
     asVertex.w.insert(asVertex.w.end(), ps.begin(), ps.end());

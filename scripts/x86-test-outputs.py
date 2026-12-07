@@ -14,7 +14,10 @@ compute.c (compute shaders) and v0.12 graphics.c (graphics pipeline: own
 rasterizer with 8 subpixel bits, barycentrics, v_interp_* with exact FMA). v0.13 adds scene3d (clipping,
 indices, depth test and blending; the clipping counts on stderr); v0.14 its clipping (rejection, guard band)
 and gbuffer (several targets, depth written by the shader, face culling).
-Usage: scripts/x86-test-outputs.py [vector|calls|gpu|shaders|rdna|compute|graphics|scene3d|gbuffer]  (all by default)
+v0.15 adds sampling (the project's sampler), v0.16 mipmaps (quads 2 x 2 with helper lanes, levels, implicit level
+of detail, bias).
+Usage: scripts/x86-test-outputs.py [vector|calls|gpu|shaders|rdna|compute|graphics|scene3d|gbuffer|sampling|mipmaps]
+       (all by default)
 """
 import sys
 
@@ -693,8 +696,9 @@ def f32_round(q):
 
 
 def flush(x):
-    """FLOAT_MODE 0 of f32 (attribute denormal-fp-math-f32 preserve-sign): denormals -> 0 of the same sign."""
-    return x if x == 0 or abs(x) >= 2.0 ** -126 else math.copysign(0.0, x)
+    """FLOAT_MODE 0 of f32 (attribute denormal-fp-math-f32 preserve-sign): denormals -> 0 of the same sign (a NaN
+    stays a NaN)."""
+    return x if x != x or x == 0 or abs(x) >= 2.0 ** -126 else math.copysign(0.0, x)
 
 
 def compute():
@@ -1283,6 +1287,9 @@ def f32s(x):
         return math.copysign(math.inf, x)
 
 
+UNORM8 = [f32_round(Fraction(v, 255)) for v in range(256)]  # byte / 255 rounded to float32
+
+
 def sample(tex, tw, th, state, s, t):
     """The project's sampler (docs/gpu-rdna.md section 13): u = s tw, v = t th in float32 (not finite -> 0, kept in
     [-2^30, 2^30]); nearest: texel (floor u, floor v); bilinear: the four texels around (u - 0.5, v - 0.5) weighted
@@ -1303,7 +1310,7 @@ def sample(tex, tw, th, state, s, t):
         return min(max(i, 0), n - 1)
     def texel(x, y):
         word = tex[addr(y, th, (state >> 3) & 3) * tw + addr(x, tw, (state >> 1) & 3)]
-        return [f32_round(Fraction((word >> (8 * c)) & 0xFF, 255)) for c in range(4)]
+        return [UNORM8[(word >> (8 * c)) & 0xFF] for c in range(4)]
     uu, vv = in_texels(s, tw), in_texels(t, th)
     if not state & 1:
         return texel(math.floor(uu), math.floor(vv))
@@ -1416,17 +1423,263 @@ def sampling():
                     px[y * W + x] = outf(ps_sample_uv(params, f32(compose(beta, 1)), f32(compose(beta, 2)), st1, st2))
         hashes += image_hash(px).to_bytes(8, "little")
     out += f"image_sample_l et image_sample_lz (perspective, 3 paires d'etats) : {fnv(hashes)}\n"
-    out += ("adressage 3 : -22\nbits 31 a 13 : -22\nechantillonnage dans un shader de sommets : -22\n"
+    out += ("adressage 3 : -22\nbits 31 a 18 : -22\nechantillonnage dans un shader de sommets : -22\n"
             "echantillonneur ecrit par le programme : -22\n")
     return out
 
 
+# --- mipmaps (v0.16): quads 2 x 2 with helper lanes, levels stacked in a surface, implicit level of detail ---
+def ieee_div(a, b):
+    """a / b of doubles with the IEEE results of a division by zero (Python raises instead)."""
+    if b == 0:
+        if a != a or a == 0:
+            return math.nan
+        return math.copysign(math.inf, a) * math.copysign(1.0, b)
+    return a / b
+
+
+def fma_ieee(a, b, c):
+    """v_fma / v_interp of float32: exact a b + c rounded once to float32 (infinity beyond the largest float32), the
+    IEEE special values for infinite or NaN operands; denormals flushed (FLOAT_MODE 0)."""
+    if all(math.isfinite(v) for v in (a, b, c)):
+        r = f32_round(Fraction(a) * Fraction(b) + Fraction(c))
+        if abs(r) >= 2.0 ** 128:
+            r = math.copysign(math.inf, r)
+        return flush(r)
+    return flush(a * b + c)  # double arithmetic gives the same infinity or NaN
+
+
+def raster_quads(a, b, c, width, height, one):
+    """Quads 2 x 2 (top-left corner (qx, qy) even) of triangle a, b, c (docs/gpu-rdna.md section 15): the quads of
+    the pixels whose centre lies in the triangle's bounding box, in rows, those with at least one covered pixel
+    (top-left rule). Yields qx, qy, mask (bit k: pixel (qx + k % 2, qy + k / 2) covered) and the weights (la, lb, lc)
+    of the 4 pixels, of the covered ones and of the others (edge functions at their centre: extrapolated)."""
+    def edge(p, q, x, y):
+        return (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0])
+    area = edge(a, b, c[0], c[1])
+    if area == 0:
+        return
+    oa, ob, oc = (a, b, c) if area > 0 else (a, c, b)
+    def owned(p, q):
+        dy, dx = q[1] - p[1], q[0] - p[0]
+        return dy < 0 or (dy == 0 and dx > 0)
+    edges = [(ob, oc), (oc, oa), (oa, ob)]
+    half = one // 2
+    xs, ys = [a[0], b[0], c[0]], [a[1], b[1], c[1]]
+    x0 = max(0, -((half - min(xs)) // one))
+    x1 = min(width - 1, (max(xs) - half) // one)
+    y0 = max(0, -((half - min(ys)) // one))
+    y1 = min(height - 1, (max(ys) - half) // one)
+    if x0 > x1 or y0 > y1:
+        return
+    for qy in range(y0 & ~1, y1 + 1, 2):
+        for qx in range(x0 & ~1, x1 + 1, 2):
+            mask, weights = 0, []
+            for k in range(4):
+                px, py = qx + (k & 1), qy + (k >> 1)
+                cx, cy = one * px + half, one * py + half
+                inside = 0 <= px < width and 0 <= py < height
+                if inside and not any(edge(p, q, cx, cy) < 0 or (edge(p, q, cx, cy) == 0 and not owned(p, q)) for p, q in edges):
+                    mask |= 1 << k
+                weights.append((edge(b, c, cx, cy) / area, edge(c, a, cx, cy) / area, edge(a, b, cx, cy) / area))
+            if mask:
+                yield qx, qy, mask, weights
+
+
+def quad_lod(s, t, w0, h0):
+    """Level of detail of a quad from the coordinates of its top-left, top-right and bottom-left lanes (doubles):
+    0.5 log2 max(dsdx^2 + dtdx^2, dsdy^2 + dtdy^2), derivatives in texels of level 0; NaN when one is NaN."""
+    dsdx, dtdx = (s[1] - s[0]) * w0, (t[1] - t[0]) * h0
+    dsdy, dtdy = (s[2] - s[0]) * w0, (t[2] - t[0]) * h0
+    x, y = dsdx * dsdx + dtdx * dtdx, dsdy * dsdy + dtdy * dtdy
+    if x != x or y != y:
+        return math.nan
+    m = y if x < y else x
+    return -math.inf if m == 0 else 0.5 * math.log2(m)
+
+
+def sample_mip(levels, state, s, t, lam):
+    """A texture of levels [(texels, w, h)] sampled at the level of detail lam (docs/gpu-rdna.md section 15): NaN -> 0,
+    d = lam clamped to [0, q] (q = last level, at most the sampler's levels - 1); bit 5 clear: level 0 if d <= 0.5,
+    else ceil(d + 0.5) - 1; bit 5 set: levels floor(d) and min(floor(d) + 1, q) weighted 1 - delta and delta =
+    float32(d - floor(d)), (1 - delta) a + delta b in float32 (level floor(d) alone when delta = 0)."""
+    q = min(len(levels), ((state >> 6) & 15) + 1) - 1
+    if lam != lam:
+        lam = 0.0
+    d = min(max(lam, 0.0), float(q))
+    if not state & 32:
+        return sample(*levels[0 if d <= 0.5 else math.ceil(d + 0.5) - 1], state, s, t)
+    hi = math.floor(d)
+    lo = min(hi + 1, q)
+    delta = f32(d - hi)
+    a = sample(*levels[hi], state, s, t)
+    if delta == 0:
+        return a
+    b = sample(*levels[lo], state, s, t)
+    keep = f32(1.0 - delta)
+    return [f32(f32(keep * a[c]) + f32(delta * b[c])) for c in range(4)]
+
+
+def mipmaps():
+    """The x86-64 program mipmaps (v0.16): textures of 6 and 5 levels stacked in their surfaces; gfx_ps_sample on a
+    square covering the target (4 levels of detail x 8 states), gfx_ps_mip (implicit level of detail of interpolated
+    coordinates in perspective, helper lanes of the quads included), gfx_ps_mip_bias (image_sample_b) and
+    gfx_ps_sample_uv (image_sample_l, image_sample_lz) on triangles in perspective, from the LLVM IR sources and
+    docs/gpu-rdna.md sections 11 to 15."""
+    st = [0x3A7B0016F00D]
+    def nxt():
+        st[0] = (st[0] * 6364136223846793005 + 1442695040888963407) & M64
+        return st[0] >> 33
+    W, H, N = 64, 48, 60
+    def chain(w, h, count):
+        levels = []
+        for l in range(count):
+            lw, lh = max(1, w >> l), max(1, h >> l)
+            levels.append(([nxt() & M32 for _ in range(lw * lh)], lw, lh))
+        return levels
+    texa = chain(32, 24, 6)  # surface 3, 32 x 47
+    texb = chain(16, 8, 5)   # surface 4, 16 x 16
+    def state(bilinear, au, av, mip_linear, levels):
+        return bilinear | au << 1 | av << 3 | mip_linear << 5 | (levels - 1) << 6
+
+    def fl(x):  # float mode 0x00: f32 denormals flushed, overflow to infinity
+        return flush(f32s(x))
+    def vertex(x, y, w):
+        v = [f32(x * w), f32(y * w), f32(0.5 * w), w]
+        v += [f32_round(Fraction(nxt() % 256, 255)) for _ in range(4)]
+        v += [float(nxt() % 1024) / 1024.0, float(nxt() % 1024) / 1024.0, 0.0, 0.0]
+        return v
+    def bits(u):
+        return struct.unpack("<f", struct.pack("<I", u))[0]
+    def image_hash(px):
+        return fnv(b"".join(v.to_bytes(4, "little") for v in px))
+
+    out = "chargement : 0\n"
+    # The square: gfx_ps_sample reads only the pixel position, every pixel drawn once; the level of detail of each
+    # quad from the positions of its pixels (all covered by one of the two triangles or the other, the same lanes).
+    for _ in range(6):
+        vertex(0.0, 0.0, 1.0)
+    sets = [(0x3C800000, 0xBE800000, 0x3D000000, 0x3DCCCCCD), (0x3DC00000, 0x00000000, 0x3D800000, 0xBE99999A),
+            (0x3E800000, 0x3E000000, 0x3F000000, 0x00000000), (0x40000000, 0x00000000, 0x3D000000, 0x3F333333)]
+    for mip in range(2):
+        hashes = b""
+        for cb in sets:
+            c = [bits(v) for v in cb]
+            sx = [fl(fl((x + 0.5) * c[0]) + c[1]) for x in range(W)]
+            ty = [fl(fl((y + 0.5) * c[2]) + c[3]) for y in range(H)]
+            for filt in range(2):
+                for mode in (0, 2):
+                    stt = state(filt, mode, mode, mip, 6)
+                    px = [0] * (W * H)
+                    for qy in range(0, H, 2):
+                        for qx in range(0, W, 2):
+                            lam = quad_lod([sx[qx], sx[qx + 1], sx[qx]], [ty[qy], ty[qy], ty[qy + 1]], 32.0, 24.0)
+                            for k in range(4):
+                                x, y = qx + (k & 1), qy + (k >> 1)
+                                px[y * W + x] = outf(sample_mip(texa, stt, sx[x], ty[y], lam))
+                    hashes += image_hash(px).to_bytes(8, "little")
+        label = "lineaire entre niveaux" if mip else "niveau le plus proche"
+        out += f"{label} (4 niveaux de detail x 4 etats) : {fnv(hashes)}\n"
+
+    # Triangles in perspective: the quads of each (sub-)triangle, (i, j) of their 4 lanes (perspective-correct,
+    # extrapolated for the helper lanes: infinite or NaN possible), u, v and the colour interpolated (v_interp_p1
+    # then v_interp_p2, fused). The same for the three pixel shaders.
+    vb = []
+    for _ in range(N):
+        xs = float(nxt() % (96 * 16) - 16 * 16) / 16.0
+        ys = float(nxt() % (72 * 16) - 12 * 16) / 16.0
+        w = 0.5 * 2.0 ** (nxt() % 4)
+        vb.append(vertex(f32(f32(xs / 32.0) - 1.0), f32(f32(ys / 24.0) - 1.0), w))
+    def interp(params, attr, chan, i, j):
+        p0, p1, p2 = (params[k][attr][chan] for k in range(3))
+        return fma_ieee(fl(p2 - p0), j, fma_ieee(fl(p1 - p0), i, p0))
+    quads = []  # (qx, qy, mask, [(u, v, r, g, b)] x 4)
+    for t0 in range(0, N, 3):
+        tri = [(v[0:4], [v[4:8], [v[8], v[9], 0.0, 1.0]]) for v in vb[t0:t0 + 3]]  # gfx_vs_basic
+        poly, _ = clip_polygon([(tri[k][0], [1.0 if c == k else 0.0 for c in range(3)]) for k in range(3)], True)
+        params = [p for _, p in tri]
+        for f in range(1, len(poly) - 1):
+            sub = [poly[0], poly[f], poly[f + 1]]
+            screen, ws = [], []
+            for pos, _ in sub:
+                x, y, z, w = pos
+                fx = f32(f32(32.0 * f32(x / w)) + 32.0)
+                fy = f32(f32(24.0 * f32(y / w)) + 24.0)
+                screen.append((round(fx * 256.0), round(fy * 256.0)))
+                ws.append(w)
+            def compose(cf, corner):
+                return cf[0] * sub[0][1][corner] + cf[1] * sub[1][1][corner] + cf[2] * sub[2][1][corner]
+            for qx, qy, mask, weights in raster_quads(screen[0], screen[1], screen[2], W, H, 256):
+                lanes = []
+                for la, lb, lc in weights:
+                    qa, qb, qc = la / ws[0], lb / ws[1], lc / ws[2]
+                    total = qa + qb + qc
+                    beta = (ieee_div(qa, total), ieee_div(qb, total), ieee_div(qc, total))
+                    i, j = f32s(compose(beta, 1)), f32s(compose(beta, 2))
+                    lanes.append([interp(params, 1, 0, i, j), interp(params, 1, 1, i, j)] +
+                                 [interp(params, 0, ch, i, j) for ch in range(3)])
+                quads.append((qx, qy, mask, lanes))
+
+    def scene(shade):
+        px = [0xFF302010] * (W * H)
+        for qx, qy, mask, lanes in quads:
+            colours = shade(lanes, mask)
+            for k in range(4):
+                if mask >> k & 1:
+                    px[(qy + (k >> 1)) * W + qx + (k & 1)] = outf(colours[k])
+        return image_hash(px).to_bytes(8, "little")
+
+    def mip_shader(levels, stt, c, bias):  # gfx_ps_mip (bias None) and gfx_ps_mip_bias
+        def shade(lanes, mask):
+            s = [fl(fl(c[0] * ln[0]) + c[1]) for ln in lanes]
+            t = [fl(fl(c[2] * ln[1]) + c[3]) for ln in lanes]
+            lam = quad_lod(s, t, float(levels[0][1]), float(levels[0][2]))
+            if bias is not None:
+                lam += min(max(bias, -16.0), 16.0)
+            return [sample_mip(levels, stt, s[k], t[k], lam) if mask >> k & 1 else None for k in range(4)]
+        return shade
+
+    hashes = b""
+    for c in ((3.0, -1.0, 2.5, -0.75), (9.0, 0.0, 7.0, 0.0)):
+        for stt in (state(0, 0, 0, 0, 6), state(1, 0, 0, 1, 6), state(1, 2, 2, 0, 6), state(0, 1, 1, 1, 6)):
+            hashes += scene(mip_shader(texa, stt, c, None))
+    out += f"image_sample, LOD implicite (perspective, 2 echelles x 4 etats) : {fnv(hashes)}\n"
+    hashes = b""
+    for bias in (-1.5, 0.75, 2.25):
+        for stt in (state(1, 0, 0, 1, 5), state(0, 2, 0, 0, 5)):
+            hashes += scene(mip_shader(texb, stt, (2.0, 0.0, 2.0, 0.0), bias))
+    out += f"image_sample_b (biais -1.5, 0.75, 2.25 x 2 etats) : {fnv(hashes)}\n"
+
+    def uv_shader(lod):  # gfx_ps_sample_uv: image_sample_l (LOD c4) of texture 1, image_sample_lz of texture 2 at (t, s)
+        def shade(lanes, mask):
+            res = []
+            for k, (u, v, r, g, b) in enumerate(lanes):
+                if not mask >> k & 1:
+                    res.append(None)
+                    continue
+                s = fl(fl(u * 3.0) + -1.0)
+                t = fl(fl(v * 2.5) + -0.75)
+                a = sample_mip(texa, state(1, 0, 2, 1, 6), s, t, lod)
+                bb = sample_mip(texb, state(0, 2, 1, 0, 5), t, s, 0.0)
+                res.append([fl(a[0] * r), fl(a[1] * g), fl(bb[2] * b), bb[3]])
+            return res
+        return shade
+    hashes = b""
+    for lod in (0x3F19999A, 0x4019999A):
+        hashes += scene(uv_shader(bits(lod)))
+    out += f"image_sample_l et image_sample_lz (LOD 0.6 et 2.4) : {fnv(hashes)}\n"
+    out += ("3 niveaux dans les 47 lignes de la surface : -22\n5 niveaux pour un niveau 0 de 4 x 4 : -22\n"
+            "bits 31 a 18 : -22\n")
+    return out
+
+
 if __name__ == "__main__":
-    which = sys.argv[1:] or ["vector", "calls", "gpu", "shaders", "rdna", "compute", "graphics", "scene3d", "gbuffer", "sampling"]
+    which = sys.argv[1:] or ["vector", "calls", "gpu", "shaders", "rdna", "compute", "graphics", "scene3d", "gbuffer", "sampling",
+                             "mipmaps"]
     for name in which:
         sys.stdout.write({"vector": vector, "calls": calls, "gpu": gpu, "shaders": shaders, "rdna": rdna,
                           "compute": compute, "graphics": graphics, "scene3d": scene3d, "gbuffer": gbuffer,
-                          "sampling": sampling}[name]())
+                          "sampling": sampling, "mipmaps": mipmaps}[name]())
         if name == "scene3d":  # clipping counts of the reference renderer, for the test of the program
             c = CLIP3D
             sys.stderr.write(f"decoupage : {c['triangles']} triangles, {c['inside']} entiers, {c['clipped']} decoupes "
