@@ -1,4 +1,4 @@
-# Sous-ensemble de l'ISA RDNA 2 (gfx1030) (v0.10, calcul en v0.11, pipeline graphique en v0.12, scènes 3D en v0.13, cibles multiples en v0.14, échantillonnage en v0.15)
+# Sous-ensemble de l'ISA RDNA 2 (gfx1030) (v0.10, calcul en v0.11, pipeline graphique en v0.12, scènes 3D en v0.13, cibles multiples en v0.14, échantillonnage en v0.15, quads et mipmaps en v0.16)
 
 Première ISA de GPU **réelle et publique** du projet : un sous-ensemble du jeu d'instructions **RDNA 2**
 documenté par AMD (« RDNA 2 Instruction Set Architecture »), cible LLVM `gfx1030`. Le projet le décode,
@@ -676,9 +676,10 @@ et les shaders sont toujours écrits pour le projet et compilés par LLVM.
    dépendent ni du nombre de threads ni de la taille des tuiles**.
 5. Seule la **composition des vagues** change. Aucune instruction permise dans un shader de pixels ne la voit,
    sauf `v_readfirstlane` (sur un GPU non plus, elle n'est pas fixée) et le **mode quad entier** :
-   `s_wqm_b32` active les groupes de 4 voies consécutives, qui ne sont pas des quads 2 × 2 dans la référence.
-   Les voies ajoutées n'exportent rien et le niveau de détail est ignoré (§13.3) ; elles ne changent donc
-   aucune image.
+   `s_wqm_b32` active les groupes de 4 voies consécutives, qui ne sont pas des quads 2 × 2 dans la référence
+   de la v0.15. Les voies ajoutées n'exportent rien et le niveau de détail est ignoré (§13.3) ; elles ne
+   changent donc aucune image. **v0.16** : les vagues sont faites de quads 2 × 2, avec des voies auxiliaires,
+   et le niveau de détail compte (§15).
 6. **Erreurs** : une vague arrêtée (boucle sans fin : 2²² instructions) arrête sa tuile ; les autres tuiles vont
    jusqu'au bout, puis l'erreur de la première tuile (dans l'ordre des lignes) est signalée.
 7. **Tampons gardés** : les tableaux du dessin (sommets ombrés, triangles et sous-triangles retenus, listes des
@@ -725,19 +726,20 @@ Pour une texture de L × H texels (RGBA8, texel `c / 255` comme `image_load`) et
 4. Chaque indice de texel est **adressé** : répétition `i mod L` ; bord `clamp(i, 0, L − 1)` ; miroir
    `m = (i mod 2L) − L`, texel `L − 1 − (m ≥ 0 ? m : −1 − m)` (formule de `VkSamplerAddressMode`, appliquée à
    l'indice entier).
-5. Un seul niveau : le **niveau de détail est ignoré** (`image_sample` : implicite, `image_sample_l` :
+5. Un seul niveau (v0.15 ; plusieurs niveaux en v0.16, §15.3) : le **niveau de détail est ignoré** (`image_sample` : implicite, `image_sample_l` :
    donné, `image_sample_lz` : 0) ; une texture de taille 0 donne 0. `dmask` choisit les composantes écrites ;
    les adresses peuvent être non contiguës (encodage NSA, que LLVM choisit pour l'`image_sample_l` de
    `gfx_ps_sample_uv`).
 
 Refusés explicitement par le décodeur : `image_sample_c` (comparaison de profondeur), `_d` (dérivées
-données), `_b` (biais), `image_gather4`, `unorm`, les tableaux et autres dimensions, `r128`, `tfe`, `lwe`,
+données), `_b` (biais, accepté depuis la v0.16 : §15), `image_gather4`, `unorm`, les tableaux et autres dimensions, `r128`, `tfe`, `lwe`,
 `a16`, `d16`, `s_wqm_b64`.
 
 ### 13.4 Traduction Vulkan
 
 - Un `VkSampler` par état (32 au plus, créés à la demande) : `magFilter = minFilter` linéaire ou au plus
-  proche, adressages u et v, `mipmapMode` au plus proche, `minLod = maxLod = 0`, coordonnées normalisées.
+  proche, adressages u et v, `mipmapMode` au plus proche, `minLod = maxLod = 0`, coordonnées normalisées
+  (v0.15 ; niveaux et LOD de Vulkan en v0.16 : §15.4).
 - Ensemble 0, liaisons 4 à 7 : l'échantillonneur de chaque emplacement (même sans texture) ; le shader
   combine la texture `k` et l'échantillonneur `j` du programme (`OpSampledImage`) et lit par
   `OpImageSampleExplicitLod` au niveau 0 (le niveau calculé par `image_sample` ne change rien avec un seul
@@ -852,7 +854,7 @@ de 3 dessins après un premier (qui crée le pipeline), attente de la fin compri
 ### 13.8 Limites
 
 - Un seul niveau de texture : ni mipmaps, ni filtrage anisotrope, ni comparaison de profondeur, ni biais, ni
-  dérivées données ; textures RGBA8 2D seulement.
+  dérivées données ; textures RGBA8 2D seulement. **v0.16** : mipmaps et biais (§15) ; le reste demeure.
 - Au plus proche en miroir sur les bords exacts des texels : la référence diffère de llvmpipe (§13.5) ;
   bilinéaire à ±1 (poids en virgule fixe de llvmpipe).
 - Échantillonneur fixé par le dessin (pas de descripteur calculé par le shader) ; descripteurs au format du
@@ -860,3 +862,180 @@ de 3 dessins après un premier (qui crée le pipeline), attente de la fin compri
 - Le rendu par tuiles n'accélère que les grandes cibles : en 64 × 48, avec des tuiles de 64 pixels, il n'y a
   qu'une tuile, donc un seul thread (des tuiles plus petites n'ont pas été mesurées) ; la première passe
   (sommets, découpage, faces) reste sur un thread à toutes les tailles (§13.7).
+
+## 14. Interprète pré-décodé (v0.16)
+
+En v0.14, le profil du test de débit plaçait 71 % des instructions exécutées dans l'interprétation des
+shaders de pixels (§12.7). La v0.16 **pré-décode au chargement** les instructions vectorielles les plus
+fréquentes ; les images ne changent pas d'un bit. Rien de ce qui suit ne dépend du matériel : c'est une
+optimisation de l'interprète du projet.
+
+### 14.1 Pré-décodage (`RdnaProgram::fast`, `RdnaInterpreter.cpp`)
+
+- Au chargement, chaque instruction reçoit une `RdnaFastOp` : son genre, ses sources résolues une fois pour
+  toutes (ligne de VGPR, registre de l'espace scalaire lu à l'exécution, ou constante : littéral et constantes
+  en ligne), ses modificateurs (`abs`, `neg`, `clamp`, `omod`), la condition d'une comparaison et sa
+  destination.
+- **Instructions pré-décodées** (sans DPP ; VOP1, VOP2, VOP3, VOPC, VINTRP) : `v_mov_b32`, `v_cndmask_b32` ;
+  en f32 `v_add`, `v_sub`, `v_subrev`, `v_mul`, `v_min`, `v_max`, `v_fma`, `v_fmac`, `v_fmamk`, `v_fmaak` ;
+  `v_cvt_f32_i32`, `v_cvt_f32_u32`, `v_cvt_i32_f32`, `v_cvt_u32_f32` ; `v_add_nc_u32`, `v_sub_nc_u32`,
+  `v_subrev_nc_u32`, `v_and_b32`, `v_or_b32`, `v_xor_b32`, `v_lshlrev_b32`, `v_lshrrev_b32`, `v_ashrrev_i32`,
+  `v_mul_lo_u32` ; les comparaisons f32, i32 et u32 (`v_cmp_*`, `v_cmpx_*`, sauf `_class`) ; `v_interp_p1_f32`,
+  `v_interp_p2_f32`, `v_interp_mov_f32`. Toute autre instruction (scalaire, mémoire, DPP, échantillonnage,
+  exports, branches) garde le **chemin générique** (genre 0).
+- **Exécution** (`runFast`) : l'instruction est calculée pour les 32 voies d'un coup (chaque source lue pour
+  toutes les voies : une ligne de VGPR ou une seule valeur), et le résultat écrit dans les voies actives. Pour
+  chaque voie, ce sont les opérations du chemin générique, dans le même ordre : modificateurs, dénormaux
+  vidés en entrée et en sortie selon `FLOAT_MODE`, `omod` puis `clamp`. Pour `v_interp_*`, les différences
+  de paramètres d'un triangle (P1 − P0, P2 − P0) sont calculées une fois par suite de voies du même triangle.
+- Une table `fast` vide fait passer tout le programme par le chemin générique, comme jusqu'à la v0.15 : les
+  tests et les mesures s'en servent comme point de comparaison.
+
+### 14.2 Images identiques
+
+- **Images** : les 9 dessins de débit (§12.7, §13.7, puis la texture à 5 niveaux de §15), sur des cibles de
+  64 × 48 et 320 × 180, avec 1 et 4 threads : **36 dessins identiques au bit près** entre programmes
+  pré-décodés et chemin générique, soit 9 828 864 pixels, toutes les cibles (`mrt0` à `mrt7`) et la profondeur
+  comprises (`Rdna3dTest.PredecodedProgramsDrawTheImagesOfTheGenericPath`).
+- **Programmes aléatoires** (`RdnaInterpreterTest.PredecodedRandomProgramsGiveTheResultsOfTheGenericPath`) :
+  les programmes aléatoires de la v0.10 (3 familles) dans les 4 modes de dénormaux, en shaders de pixels
+  (vagues de 32 et de 7 voies : EXEC partiel) et en shaders de calcul ; registres et masques identiques.
+- **Interpolation aléatoire** (`PredecodedInterpolationGivesTheResultsOfTheGenericPath`) : `v_interp_p1` /
+  `p2` / `mov` d'attributs et de canaux au hasard, arithmétique f32 avec `abs`, `neg`, `clamp`, `omod`,
+  comparaisons, `v_cndmask`, `v_cmpx` (EXEC réduit puis rétabli avant les exports), K spéciaux de
+  `v_fmamk` / `v_fmaak` (dénormal), accumulateur dénormal de `v_interp_p2`, paramètres de sommets dénormaux,
+  zéros des deux signes, infinis et NaN, voies de 3 triangles en suites et en alternance, vagues de 32, 13 et
+  1 voie, 4 modes de dénormaux.
+- **Une exception, sans effet sur les images** : la charge utile d'un NaN. Quand une opération reçoit deux
+  NaN, celui qu'elle rend dépend du code produit par le compilateur C++ (l'ordre des opérandes d'une
+  opération commutative est son choix), dans le chemin générique comme dans le chemin rapide. Mesuré : le
+  chemin générique seul rend `0xFFD7CC7A` en Release là où il rend `0x7FC31D70` en Debug. Le test compare donc
+  les bits, sauf la charge utile des NaN ; le rendu convertit une couleur NaN et une profondeur NaN en 0.
+- **Contre-épreuves** (défaut injecté dans le chemin rapide, tests relancés, défaut retiré) : **11 sur 11
+  détectées** après renforcement des tests ; la première version des tests en manquait 3 (voies inactives
+  écrites, K dénormal de `v_fmamk` vidé, accumulateur dénormal de `v_interp_p2` non vidé), d'où l'EXEC réduit puis
+  rétabli, les K et les accumulateurs dénormaux ajoutés. Défauts : `ngt` faux sur NaN, K de `v_fmamk` vidé de
+  ses dénormaux, paramètres du premier triangle pour toute la vague, `omod` ignoré, dénormaux du résultat
+  gardés, voies inactives écrites, masque de comparaison sans EXEC, modificateurs de `v_cndmask` ignorés,
+  registres de la vague précédente non remis à zéro, décalage arithmétique rendu logique, accumulateur
+  dénormal de `v_interp_p2` non vidé.
+
+### 14.3 Gain mesuré
+
+GAIN_TABLES
+
+### 14.4 Profil
+
+callgrind (Release, valgrind 3.22), **un dessin** couleur-profondeur 1280 × 720 sur un thread, avant les quads
+(§15), instructions exécutées par le test entier :
+
+| Partie | Chemin générique | Pré-décodé |
+|---|--:|--:|
+| vagues de pixels (interprète) | 149,1 M | 81,2 M (−46 %) |
+| fonction de rappel par pixel du rastériseur (poids, profondeur précoce, fragments) | 328,4 M (61 %) | 328,4 M (**72 %**) |
+| total | 535,5 M | 456,9 M |
+
+Ce dessin a le shader de pixels le plus court des mesures (interpolation de la couleur et export) ; le chiffre
+de 71 % de la v0.14 portait sur le test entier, surtout des shaders plus longs. Après le pré-décodage, la
+**rastérisation par pixel** (poids barycentriques en double, correction de perspective, profondeur) est la
+plus grosse part : c'est la prochaine à réduire (feuille de route, 0.17).
+
+## 15. Quads 2 × 2, dérivées et mipmaps (v0.16)
+
+Les vagues de pixels de la référence sont formées de **quads 2 × 2**, avec des **voies auxiliaires** ; le
+niveau de détail d'`image_sample` est calculé sur chaque quad ; les textures ont jusqu'à 16 **niveaux** et
+`image_sample_b` ajoute un biais. Comme aux §11 à §13, ce sont des **conventions du projet**, comparées à
+Vulkan sur **llvmpipe** ; rien n'est vérifié sur un GPU RDNA 2 ni sur une PS5. Shaders ajoutés, écrits pour le
+projet et compilés par LLVM : `gfx_ps_mip` (coordonnées interpolées, `image_sample`) et `gfx_ps_mip_bias`
+(même chose avec `image_sample_b`, biais dans la constante 4).
+
+### 15.1 Quads et voies auxiliaires (`SoftwareGpu::drawRdnaPipeline`)
+
+1. **Rastérisation par quads** (`rasterizeQuads`) : quads alignés (x et y pairs), en lignes de quads ; mêmes
+   fonctions d'arête et mêmes poids que la rastérisation par pixel pour les pixels couverts (testé) ; les
+   autres pixels du quad reçoivent leurs fonctions d'arête au centre, **extrapolées** (poids négatifs), et la
+   même correction de perspective.
+2. Un pixel est **vivant** s'il est couvert, dans la cible et la tuile, et passe le test de profondeur précoce.
+   Un quad sans pixel vivant n'est pas lancé ; les autres pixels d'un quad lancé sont des **voies
+   auxiliaires** (`SoftwareGpu::rdnaHelperLanes()`).
+3. Une vague de pixels prend des quads entiers : `max(4, voies & ~3)` voies (32 par défaut), les voies 4q à
+   4q + 3 étant le quad q (haut-gauche, haut-droit, bas-gauche, bas-droit). Les tuiles ont un côté pair
+   (`setRdnaTileSize` arrondit) : un quad n'est jamais coupé entre deux tuiles. La règle de regroupement de la
+   v0.15 (§13.1) s'applique aux pixels vivants : si l'un d'eux revient, la vague en attente est exécutée
+   d'abord.
+4. **EXEC initial = les voies vivantes** ; les voies auxiliaires ne s'exécutent qu'après `s_wqm_b32`
+   (mode quad entier : chaque groupe de 4 voies devient actif s'il a une voie active), que LLVM place au
+   début des shaders du projet qui échantillonnent. Leurs exports sont **ignorés** : elles n'écrivent ni
+   couleur ni profondeur. Les images des shaders sans échantillonnage ne changent donc pas (tous les tests
+   d'images antérieurs passent sans modification).
+5. Coût mesuré (§15.7) : en 64 × 48, avec des petits triangles, 30 à 47 % des voies lancées sont
+   auxiliaires ; en 1280 × 720, 2,6 à 6,5 %.
+
+### 15.2 Textures à plusieurs niveaux (convention du projet)
+
+- **Mot de texture** des paquets `DRAW_RDNA*` : bit 13 = filtrage linéaire entre niveaux (sinon le niveau le
+  plus proche), bits 17..14 = niveaux − 1 (1 à 16) ; bits 31..18 non nuls : refus (gpu-commands.md).
+- **Chaîne empilée dans une surface** : le niveau l (`max(1, L >> l) × max(1, H >> l)` texels, L × H = niveau
+  0) est rangé à x = 0, y = somme des hauteurs des niveaux précédents ; la surface a la largeur du niveau 0 et
+  exactement la hauteur de la chaîne. La hauteur du niveau 0 se déduit de celle de la surface et du nombre de
+  niveaux (elle est unique : la hauteur de la chaîne croît avec elle). Exemple : 32 × 24 à 6 niveaux = surface
+  de 32 × 47 (24 + 12 + 6 + 3 + 1 + 1).
+- **Refus** au dessin : aucune hauteur du niveau 0 ne remplit exactement la surface ; plus de niveaux que
+  ⌊log2(max(L, H))⌋ + 1 (la limite de Vulkan).
+- **Descripteurs** (§13.2) : `s[8k+1]`, `s[8k+2]` = taille du niveau 0, `s[8k+3]` = nombre de niveaux ;
+  `s[8k+7]` = bit 0 filtrage linéaire entre niveaux, bits 4..1 = LOD maximal de l'échantillonneur (son dernier
+  niveau).
+
+### 15.3 Niveau de détail et filtrage entre niveaux (définition du projet)
+
+1. **λ d'un quad**, à partir des adresses (s, t) de ses voies haut-gauche (HG), haut-droite (HD) et bas-gauche
+   (BG), actives ou non, en double : `dsdx = (s_HD − s_HG)·L`, `dtdx = (t_HD − t_HG)·H`, `dsdy = (s_BG − s_HG)·L`,
+   `dtdy = (t_BG − t_HG)·H` (L × H : niveau 0), puis `λ = ½·log2(max(dsdx² + dtdx², dsdy² + dtdy²))`. Les
+   4 voies du quad ont le même λ (dérivées grossières : la voie bas-droite ne sert pas).
+2. `image_sample` : λ ; `image_sample_b` : λ + biais, le biais étant sa première adresse, par voie, borné à
+   [−16, 16] (`maxSamplerLodBias` de llvmpipe) ; `image_sample_l` : λ = sa troisième adresse ;
+   `image_sample_lz` : 0.
+3. λ NaN → 0 ; `d = clamp(λ, 0, q)`, q = dernier niveau.
+4. **Niveau le plus proche** : niveau 0 si `d ≤ 0,5`, sinon `⌈d + 0,5⌉ − 1` (formule de la spécification
+   Vulkan : aux seuils exacts k + 0,5, le niveau le plus fin).
+5. **Linéaire entre niveaux** : `h = ⌊d⌋`, `b = min(h + 1, q)`, `δ = d − ⌊d⌋` arrondi en float ;
+   `(1 − δ)·T_h + δ·T_b` en float, les deux produits puis la somme, sans multiplication-addition fusionnée ;
+   δ = 0 : le niveau h seul.
+6. Chaque niveau est échantillonné comme au §13.3 (au plus proche ou bilinéaire, adressage) avec sa propre
+   taille. Le même filtre sert à l'agrandissement et à la réduction (`magFilter = minFilter`).
+
+### 15.4 Traduction Vulkan
+
+- `VkSampler` : `mipmapMode` linéaire ou au plus proche (bit 13), `minLod = 0`, `maxLod = niveaux − 1`,
+  `mipLodBias = 0`.
+- Une `VkImage` à `niveaux` niveaux par (surface, nombre de niveaux), créée au premier usage, **recopiée**
+  depuis les niveaux empilés à chaque dessin qui l'échantillonne (`vkCmdCopyImage`, un niveau par région) ;
+  détruite avec sa surface.
+- `image_sample` → `OpImageSampleImplicitLod` (Vulkan calcule le LOD sur ses propres quads, invocations
+  auxiliaires comprises) ; `image_sample_b` → `ImplicitLod` avec l'opérande `Bias` ; `image_sample_l` →
+  `ExplicitLod` (`Lod`) ; `image_sample_lz` → `ExplicitLod` 0.
+
+### 15.5 Écart avec llvmpipe (mesuré)
+
+LLVMPIPE_GAPS
+
+### 15.6 Validation
+
+VALIDATION_TABLE
+
+### 15.7 Débit
+
+QUAD_TABLES
+
+### 15.8 Limites
+
+- `DPP quad_perm` (et les autres échanges entre voies d'un quad) dans un shader de pixels : **reporté** ; les
+  dérivées ne servent qu'au niveau de détail d'`image_sample` / `_b`. Pas de dérivées explicites
+  (`image_sample_d` refusé), ni de `v_interp` sur les voies auxiliaires hors `s_wqm_b32`.
+- Dérivées grossières (une par quad, sans la voie bas-droite) ; λ en double avec un vrai `log2`, alors que
+  llvmpipe semble l'approcher (§15.5) : le niveau choisi diffère près des seuils.
+- Pas de filtrage anisotrope, ni de `minLod` / `maxLod` / biais propres à l'échantillonneur : le biais vient
+  seulement d'`image_sample_b`.
+- Niveaux empilés dans une surface RGBA8 : le programme invité les calcule lui-même (pas de génération de
+  mipmaps) ; Vulkan les recopie à chaque dessin.
+- Voies auxiliaires : 30 à 47 % des voies lancées sur les petits triangles en 64 × 48 (§15.7).

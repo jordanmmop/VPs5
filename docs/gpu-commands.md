@@ -44,9 +44,11 @@ qui suivent) puis ses mots.
 
 **Mot de texture** des trois paquets `DRAW_RDNA*` (v0.15, [gpu-rdna.md](gpu-rdna.md) §13.2) : bits 7..0 =
 surface, bit 8 = filtre bilinéaire (sinon au plus proche), bits 10..9 = adressage de u, bits 12..11 = adressage
-de v (0 répétition, 1 bord, 2 miroir ; 3 refusé), bits 31..13 à 0 (sinon refus) ; `0xFFFFFFFF` = pas de
-texture. C'est l'échantillonneur que lit `image_sample` ; `image_load` l'ignore. Un mot de la v0.14 (surface
-seule) garde son sens.
+de v (0 répétition, 1 bord, 2 miroir ; 3 refusé) ; depuis la v0.16 ([gpu-rdna.md](gpu-rdna.md) §15.2), bit 13 =
+filtrage linéaire entre niveaux (sinon le niveau le plus proche), bits 17..14 = nombre de niveaux − 1 (1 à 16,
+empilés dans la surface : une chaîne qui ne remplit pas exactement la surface, ou plus de niveaux que
+⌊log2(max(L, H))⌋ + 1 pour un niveau 0 de L × H, est refusée) ; bits 31..18 à 0 (sinon refus) ;
+`0xFFFFFFFF` = pas de texture. C'est l'échantillonneur que lit `image_sample` ; `image_load` l'ignore. Un mot de la v0.14 (surface seule) ou de la v0.15 (bits 12..8) garde son sens : un seul niveau.
 
 - Pixel et couleur : 4 octets R, G, B, A. Pas de mélange : les pixels sont remplacés.
 - Sommet (12 octets) : x, y en **virgule fixe 28.4** (1/16 de pixel, y vers le bas), dans [-2048, 2048)

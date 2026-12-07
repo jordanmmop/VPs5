@@ -166,20 +166,33 @@ traitement du NaN de `mrtz` choisi par le projet ; rien n'est vérifié sur un v
 Détails : [gpu-rdna.md](gpu-rdna.md) §13. Un seul niveau de texture ; échantillonneur fixé par le dessin ;
 accélération seulement sur les grandes cibles ; rien n'est vérifié sur un vrai GPU RDNA 2.
 
-## Étape 0.16 — prochaine étape proposée : quads, dérivées et mipmaps ; interprète des shaders plus rapide
+## Étape 0.16 — quads, dérivées et mipmaps ; interprète des shaders plus rapide (faite)
+
+| Objectif | Statut | Vérification |
+|---|---|---|
+| Interprète pré-décodé : instructions vectorielles fréquentes décodées au chargement, opérandes résolus, exécutées pour 32 voies à la fois ; images inchangées au bit près ; gain mesuré sur les dessins de §12.7 et §13.7 | fait | **36 dessins identiques** au chemin générique (9 dessins × 2 tailles × 1 et 4 threads, 9 828 864 pixels, toutes les cibles et la profondeur) ; programmes aléatoires et interpolation aléatoire identiques (sauf la charge utile des NaN, qui dépend du compilateur dans les deux chemins) ; 11 contre-épreuves détectées ; gain : GAIN_SUMMARY |
+| Vagues formées de quads 2 × 2 dans la référence, voies auxiliaires (inactives jusqu'à `s_wqm_b32`, exports ignorés) | fait | mêmes pixels et mêmes poids que la rastérisation par pixel ; images des tests antérieurs inchangées ; voies auxiliaires comptées : 30 à 47 % des voies en 64 × 48, 2,6 à 6,5 % en 1280 × 720 ; surcoût mesuré contre le binaire d'avant les quads : QUAD_SUMMARY |
+| Niveau de détail implicite d'`image_sample`, textures à plusieurs niveaux (empilés dans une surface), filtrage au niveau le plus proche ou linéaire entre niveaux, `image_sample_b` ; écart de niveau et de couleur mesuré contre llvmpipe ; mipmaps recalculées en Python ; refus testés | fait | référence identique à un modèle C++ (72 images) et au calcul Python du programme `mipmaps` ; seuils du niveau le plus proche vérifiés sans modèle ; llvmpipe : niveau le plus proche identique sauf aux seuils exacts k + 0,5 (1 120 pixels sur 2 758 656), position entre niveaux à 0,047 de λ au plus (log2 approché supposé), couleurs à 11 au plus sur `gfx_ps_sample`, 1 au plus avec un LOD donné ; 3 refus de paquets ; 8 contre-épreuves C++ et 4 Python détectées |
+
+Détails : [gpu-rdna.md](gpu-rdna.md) §14 et §15. Dérivées seulement pour le niveau de détail (`DPP quad_perm` dans
+les shaders de pixels reporté) ; convention de chaîne du projet ; rien n'est vérifié sur un vrai GPU RDNA 2.
+
+## Étape 0.17 — prochaine étape proposée : rastérisation plus rapide ; dérivées dans les shaders de pixels
 
 Toujours sur des shaders écrits pour le projet et compilés par LLVM, sans donnée de la PS5 :
 
-1. **Quads 2 × 2 et mipmaps** : vagues formées de quads 2 × 2 dans la référence (voies auxiliaires
-   comprises), dérivées (`v_interp` et échanges entre voies d'un quad) et niveau de détail implicite
-   d'`image_sample` ; textures à plusieurs niveaux (chaîne de mipmaps dans une surface), filtrage entre
-   niveaux (au plus proche et linéaire, `image_sample_b` avec biais). Écart de niveau de détail et de
-   couleur mesuré contre llvmpipe.
-2. **Interprète des shaders plus rapide** : 71 % du temps du rendu de référence est dans l'interprétation des
-   shaders de pixels (callgrind, v0.14) ; instructions pré-décodées en opérations spécialisées (opérandes
-   résolus au chargement), gain mesuré sur les dessins de §12.7 et §13.7, images inchangées au bit près.
-3. *Critères* : images identiques avant et après l'accélération ; niveau de détail et mipmaps comparés à
-   Vulkan et recalculés en Python ; refus testés ; débit mesuré.
+1. **Rastérisation plus rapide** : après le pré-décodage, la fonction de rappel par pixel du rastériseur
+   (poids barycentriques en double, correction de perspective, profondeur, fragments) fait 72 % des
+   instructions d'un dessin couleur-profondeur 1280 × 720 (callgrind, §14.4). Évaluation incrémentale des
+   fonctions d'arête par quad, inverses calculés une fois par triangle, test de profondeur précoce par quad
+   avant le calcul des poids ; première passe (sommets, découpage) répartie sur plusieurs threads ; images
+   identiques au bit près, gain mesuré sur les dessins de §13.7 et §15.7.
+2. **Dérivées dans les shaders de pixels** : `DPP quad_perm` (et `ds_swizzle` en mode quad) dans les shaders
+   de pixels, sur les quads 2 × 2 de la référence, traduits par les opérations de quad de SPIR-V
+   (`OpGroupNonUniformQuadSwap` / `QuadBroadcast`) ; `image_sample_d` (dérivées données) et
+   `image_sample_c` (comparaison de profondeur) si le temps le permet. Écart mesuré contre llvmpipe.
+3. *Critères* : images identiques avant et après l'accélération ; dérivées comparées à Vulkan et recalculées
+   en Python ; refus testés ; débit mesuré.
 
 ## Étapes suivantes (ordre indicatif)
 - Code traduit : accès mémoire moins coûteux (registres de travail sans sauvegarde quand ils sont morts,
@@ -190,8 +203,8 @@ Toujours sur des shaders écrits pour le projet et compilés par LLVM, sans donn
   d'instructions inventé) ; ~~recompilation de shaders RDNA 2 → SPIR-V~~ (0.10, shaders de pixels écrits
   pour le projet) ; ~~calcul et mémoire~~ (0.11) ; ~~pipeline graphique~~ (0.12) ; ~~scènes 3D (découpage, indices,
   profondeur, mélange)~~ (0.13) ; ~~faces, bande de garde, cibles multiples~~ (0.14) ; ~~rendu de référence
-  parallèle et échantillonnage des textures~~ (0.15) ; quads, mipmaps et interprète plus rapide (proposé en
-  0.16).
+  parallèle et échantillonnage des textures~~ (0.15) ; ~~quads, mipmaps et interprète pré-décodé~~ (0.16) ;
+  rastérisation plus rapide et dérivées dans les shaders de pixels (proposé en 0.17).
 - Audio, stockage, puis compatibilité avec des homebrew dont la distribution est autorisée.
 
 La compatibilité avec des logiciels PS5 réels ne sera annoncée qu'avec des tests démontrant leur exécution.

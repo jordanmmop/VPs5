@@ -15,3 +15,7 @@ compile_commands.json
 *.pvx
 !tests/homebrew/*.pvx
 Testing/
+
+# Python
+__pycache__/
+*.pyc

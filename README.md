@@ -2,7 +2,7 @@
 
 Projet expérimental dont l'objectif **à long terme** est l'émulation de la PlayStation 5 sous Windows 10/11.
 
-> **État réel (v0.15.0)** : aucun logiciel PS5 ne peut être exécuté. Cette version fournit l'infrastructure
+> **État réel (v0.16.0)** : aucun logiciel PS5 ne peut être exécuté. Cette version fournit l'infrastructure
 > d'émulation — mémoire virtuelle 64 bits, processeur pédagogique, interruptions, ordonnanceur, rendu
 > Vulkan, manettes, diagnostic, tests — validée sur une **machine expérimentale** inventée pour le projet
 > (processeur **PVX-1**), un **chargeur ELF64**, un **désassembleur x86-64** et un **interpréteur x86-64
@@ -18,8 +18,9 @@ Projet expérimental dont l'objectif **à long terme** est l'émulation de la Pl
 > interpolation `v_interp_*`, exports de position, de paramètres et de couleur ; en v0.13 découpage contre les
 > plans proche et lointain, dessin indexé, tampon de profondeur et mélange ; en v0.14 découpage en x et y,
 > élimination des faces, 8 cibles de couleur et profondeur écrite par le shader ; en v0.15 rendu de référence
-> par tuiles sur plusieurs threads et échantillonnage des textures `image_sample`) écrits pour le projet et
-> compilés par LLVM, des
+> par tuiles sur plusieurs threads et échantillonnage des textures `image_sample` ; en v0.16 quads 2 × 2 avec
+> voies auxiliaires, mipmaps, niveau de détail implicite, `image_sample_b` et interprète pré-décodé) écrits pour
+> le projet et compilés par LLVM, des
 > textures et un affichage dans la fenêtre, images comparées pixel à pixel. PVX-1 n'est **pas** le
 > processeur de la PS5, et aucun shader PS5 n'est utilisé.
 > L'inventaire honnête des fonctionnalités est dans l'application (page « Fonctionnalités »),

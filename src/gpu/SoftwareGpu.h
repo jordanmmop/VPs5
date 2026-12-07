@@ -254,21 +254,40 @@ void SoftwareGpu::rasterizeQuads(const Vertex& a, const Vertex& b0, const Vertex
     const int64_t x0 = std::max<int64_t>(box.x0, firstPixel(minX)), x1 = std::min<int64_t>(int64_t{box.x1} - 1, lastPixel(maxX));
     const int64_t y0 = std::max<int64_t>(box.y0, firstPixel(minY)), y1 = std::min<int64_t>(int64_t{box.y1} - 1, lastPixel(maxY));
     if (x0 > x1 || y0 > y1) return;
+    // The edge functions at the pixel centres, stepped from the first quad (v0.16): E(x, y) = (qx - px)(cy - py) -
+    // (qy - py)(cx - px) changes by -(qy - py) one per pixel in x and by (qx - px) one per pixel in y. In int64, the
+    // steps give the values of the direct evaluation exactly (the same integers as rasterizeBox).
+    const int64_t qx0 = x0 & ~int64_t{1}, qy0 = y0 & ~int64_t{1};
+    struct Stepped {
+        int64_t first, dx, dy;
+    };
+    auto stepped = [&](const Vertex& p, const Vertex& q) {
+        return Stepped{edge(p.x, p.y, q.x, q.y, one * qx0 + half, one * qy0 + half), -(int64_t{q.y} - p.y) * one,
+                       (int64_t{q.x} - p.x) * one};
+    };
+    const Stepped ea = stepped(*b, *c), eb = stepped(*c, a), ec = stepped(a, *b);  // opposite to a, b, c
+    auto inside = [](int64_t v, uint32_t lo, uint32_t hi) { return v >= int64_t{lo} && v < int64_t{hi}; };
     QuadWeights w{};
-    for (int64_t qy = y0 & ~int64_t{1}; qy <= y1; qy += 2) {
-        for (int64_t qx = x0 & ~int64_t{1}; qx <= x1; qx += 2) {
+    int64_t rowA = ea.first, rowB = eb.first, rowC = ec.first;
+    for (int64_t qy = qy0; qy <= y1; qy += 2, rowA += 2 * ea.dy, rowB += 2 * eb.dy, rowC += 2 * ec.dy) {
+        const unsigned rows = (inside(qy, box.y0, box.y1) ? 3U : 0U) | (inside(qy + 1, box.y0, box.y1) ? 12U : 0U);
+        int64_t wa = rowA, wb = rowB, wc = rowC;
+        for (int64_t qx = qx0; qx <= x1; qx += 2, wa += 2 * ea.dx, wb += 2 * eb.dx, wc += 2 * ec.dx) {
+            const unsigned inBox = rows & ((inside(qx, box.x0, box.x1) ? 5U : 0U) | (inside(qx + 1, box.x0, box.x1) ? 10U : 0U));
+            // Pixel k of the quad: (qx + (k & 1), qy + (k >> 1)).
+            const std::array<int64_t, 4> qa = {wa, wa + ea.dx, wa + ea.dy, wa + ea.dx + ea.dy};
+            const std::array<int64_t, 4> qb = {wb, wb + eb.dx, wb + eb.dy, wb + eb.dx + eb.dy};
+            const std::array<int64_t, 4> qc = {wc, wc + ec.dx, wc + ec.dy, wc + ec.dx + ec.dy};
             unsigned mask = 0;
             for (unsigned k = 0; k < 4; ++k) {
-                const int64_t x = qx + (k & 1), y = qy + (k >> 1);
-                const int64_t cx = one * x + half, cy = one * y + half;
-                const int64_t wa = edge(b->x, b->y, c->x, c->y, cx, cy);
-                const int64_t wb = edge(c->x, c->y, a.x, a.y, cx, cy);
-                const int64_t wc = edge(a.x, a.y, b->x, b->y, cx, cy);
-                const bool inBox = x >= int64_t{box.x0} && x < int64_t{box.x1} && y >= int64_t{box.y0} && y < int64_t{box.y1};
-                if (inBox && wa - biasBC >= 0 && wb - biasCA >= 0 && wc - biasAB >= 0) mask |= 1U << k;
-                w[k] = swapped ? std::array<int64_t, 3>{wa, wc, wb} : std::array<int64_t, 3>{wa, wb, wc};
+                if (qa[k] - biasBC >= 0 && qb[k] - biasCA >= 0 && qc[k] - biasAB >= 0) mask |= 1U << k;
             }
-            if (mask) quad(static_cast<uint32_t>(qx), static_cast<uint32_t>(qy), mask, std::as_const(w), area);
+            mask &= inBox;
+            if (!mask) continue;
+            for (unsigned k = 0; k < 4; ++k) {
+                w[k] = swapped ? std::array<int64_t, 3>{qa[k], qc[k], qb[k]} : std::array<int64_t, 3>{qa[k], qb[k], qc[k]};
+            }
+            quad(static_cast<uint32_t>(qx), static_cast<uint32_t>(qy), mask, std::as_const(w), area);
         }
     }
 }

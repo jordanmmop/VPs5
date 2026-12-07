@@ -523,7 +523,8 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
         // Shades and writes the fragments gathered, in order. False: stopped by an error.
         auto flush = [&]() {
             if (s.fragments.empty()) return true;
-            s.out.assign(s.fragments.size(), RdnaExports{});
+            // Grown only: each wave clears the exports of its lanes (runRdnaPixelWave), nothing to clear here.
+            if (s.out.size() < s.fragments.size()) s.out.resize(s.fragments.size());
             for (std::size_t p = 0; p < s.fragments.size(); p += pixelLanes) {
                 const std::size_t n = std::min<std::size_t>(pixelLanes, s.fragments.size() - p);
                 ++r.waves;
@@ -592,14 +593,16 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
                             break;
                         }
                     }
+                    // Barycentrics, depth and early depth test of the 4 pixels first: a quad without a pixel to
+                    // shade is not launched (its weights are not computed).
                     const double a = static_cast<double>(area);
-                    std::array<RdnaFragment, 4> quad{};
+                    std::array<std::array<double, 3>, 4> lq{};
                     std::array<float, 4> zq{};
                     unsigned live = 0;
                     for (unsigned k = 0; k < 4; ++k) {
                         const uint32_t x = qx + (k & 1), y = qy + (k >> 1);
-                        const std::array<double, 3> l = {static_cast<double>(wq[k][0]) / a, static_cast<double>(wq[k][1]) / a,
-                                                         static_cast<double>(wq[k][2]) / a};
+                        const std::array<double, 3>& l = lq[k] = {static_cast<double>(wq[k][0]) / a, static_cast<double>(wq[k][1]) / a,
+                                                                   static_cast<double>(wq[k][2]) / a};
                         // Depth: z / w interpolated without perspective, clamped to [0, 1].
                         float z = static_cast<float>(l[0] * st.zn[0] + l[1] * st.zn[1] + l[2] * st.zn[2]);
                         z = std::clamp(z, 0.0F, 1.0F);
@@ -609,32 +612,32 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
                             std::memcpy(&stored, depth->pixels.data() + (std::size_t{y} * depth->width + x) * 4, 4);
                             shaded = depthPasses(d.depthCompare, z, stored);
                         }
+                        zq[k] = z;
+                        live |= shaded ? 1U << k : 0U;
+                    }
+                    if (!live) return;  // no pixel to shade: the quad is not launched
+                    for (unsigned k = 0; k < 4; ++k) {
                         // Perspective-correct weights of the sub-triangle, then of the drawn triangle (extrapolated
                         // for a helper lane).
+                        const std::array<double, 3>& l = lq[k];
                         const std::array<double, 3> q = {l[0] / st.w[0], l[1] / st.w[1], l[2] / st.w[2]};
                         const double sum = q[0] + q[1] + q[2];
                         const std::array<double, 3> beta = {q[0] / sum, q[1] / sum, q[2] / sum};
                         auto compose = [&](const std::array<double, 3>& c, unsigned corner) {
                             return c[0] * st.weights[0][corner] + c[1] * st.weights[1][corner] + c[2] * st.weights[2][corner];
                         };
-                        RdnaFragment& frag = quad[k];
+                        RdnaFragment& frag = s.fragments.emplace_back();
                         frag.i = static_cast<float>(compose(beta, 1));
                         frag.j = static_cast<float>(compose(beta, 2));
                         frag.li = static_cast<float>(compose(l, 1));
                         frag.lj = static_cast<float>(compose(l, 2));
-                        frag.x = x;
-                        frag.y = y;
+                        frag.x = qx + (k & 1);
+                        frag.y = qy + (k >> 1);
                         frag.vertices = &tris[st.triangle];
-                        frag.live = shaded;
-                        zq[k] = z;
-                        live |= shaded ? 1U << k : 0U;
-                    }
-                    if (!live) return;  // no pixel to shade: the quad is not launched
-                    for (unsigned k = 0; k < 4; ++k) {
-                        s.fragments.push_back(quad[k]);
+                        frag.live = (live >> k) & 1;
                         s.depths.push_back(zq[k]);
-                        if ((live >> k) & 1) {
-                            s.pending[std::size_t{quad[k].y - box.y0} * boxW + (quad[k].x - box.x0)] = 1;
+                        if (frag.live) {
+                            s.pending[std::size_t{frag.y - box.y0} * boxW + (frag.x - box.x0)] = 1;
                             ++r.fragments;
                         } else {
                             ++r.helpers;
