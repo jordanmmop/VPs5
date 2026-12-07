@@ -922,23 +922,62 @@ optimisation de l'interprète du projet.
 
 ### 14.3 Gain mesuré
 
-GAIN_TABLES
+Test `Rdna3dTest.ReferenceThroughput` (`PS5V_SHADER_BENCH=1`, Release, machine de mesure à 4 threads
+matériels, partagée) : les 9 dessins de la scène de §13.7 (le dernier, texture à 5 niveaux, ajouté en v0.16),
+chacun avec les programmes pré-décodés puis avec leur table vidée (chemin générique, comme en v0.15), dans
+le même binaire ; meilleur temps sur 3 passes, en ms par dessin. Les deux colonnes ont les quads (§15).
+
+64 × 48 :
+
+| Dessin | Triangles | Pixels ombrés | Générique, 1 thread | Pré-décodé, 1 thread | Gain | Générique, 4 threads | Pré-décodé, 4 threads | Gain |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| couleur, profondeur | 1 458 | 4 443 | 2,16 | 1,55 | ×1,39 | 2,19 | 1,51 | ×1,45 |
+| couleur sans profondeur | 1 458 | 8 292 | 2,65 | 2,02 | ×1,31 | 2,71 | 2,03 | ×1,33 |
+| texture × couleur, profondeur | 1 458 | 4 443 | 2,80 | 1,96 | ×1,43 | 2,78 | 1,95 | ×1,43 |
+| transparents (mélange) | 200 | 4 109 | 0,82 | 0,69 | ×1,19 | 0,83 | 0,69 | ×1,20 |
+| cubes, faces arrière éliminées | 720 | 6 722 | 1,62 | 1,23 | ×1,32 | 1,61 | 1,23 | ×1,31 |
+| G-buffer (3 cibles, `mrtz`) | 1 458 | 8 292 | 4,31 | 2,99 | ×1,44 | 4,33 | 2,97 | ×1,46 |
+| 8 cibles | 1 458 | 4 443 | 2,77 | 2,10 | ×1,32 | 2,85 | 2,06 | ×1,38 |
+| 2 textures échantillonnées | 1 458 | 4 443 | 3,16 | 2,26 | ×1,40 | 3,02 | 2,31 | ×1,31 |
+| texture à 5 niveaux, LOD implicite | 1 458 | 4 443 | 2,94 | 2,04 | ×1,44 | 2,91 | 2,02 | ×1,44 |
+
+1280 × 720 :
+
+| Dessin | Triangles | Pixels ombrés | Générique, 1 thread | Pré-décodé, 1 thread | Gain | Générique, 4 threads | Pré-décodé, 4 threads | Gain |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| couleur, profondeur | 1 458 | 1 338 085 | 159 | 130 | ×1,23 | 46 | 39 | ×1,18 |
+| couleur sans profondeur | 1 458 | 2 482 506 | 256 | 204 | ×1,25 | 69 | 57 | ×1,20 |
+| texture × couleur, profondeur | 1 458 | 1 338 085 | 268 | 169 | ×1,59 | 70 | 47 | ×1,49 |
+| transparents (mélange) | 200 | 1 228 727 | 128 | 102 | ×1,25 | 35 | 29 | ×1,20 |
+| cubes, faces arrière éliminées | 720 | 2 018 977 | 224 | 176 | ×1,28 | 63 | 52 | ×1,23 |
+| G-buffer (3 cibles, `mrtz`) | 1 458 | 2 482 508 | 547 | 317 | ×1,72 | 146 | 88 | ×1,66 |
+| 8 cibles | 1 458 | 1 338 085 | 312 | 248 | ×1,26 | 84 | 70 | ×1,20 |
+| 2 textures échantillonnées | 1 458 | 1 338 085 | 374 | 265 | ×1,41 | 96 | 70 | ×1,37 |
+| texture à 5 niveaux, LOD implicite | 1 458 | 1 338 085 | 273 | 215 | ×1,27 | 75 | 58 | ×1,29 |
+
+Gain : **×1,19 à ×1,44** sur un thread en 64 × 48, **×1,23 à ×1,72** en 1280 × 720 (×1,20 à ×1,46 et ×1,18 à
+×1,66 sur 4 threads). Il est le plus grand sur les shaders les plus longs (G-buffer, texture) : seule
+l'exécution des shaders est accélérée ; rastérisation, profondeur et écriture des pixels ne changent pas
+(§14.4).
 
 ### 14.4 Profil
 
-callgrind (Release, valgrind 3.22), **un dessin** couleur-profondeur 1280 × 720 sur un thread, avant les quads
-(§15), instructions exécutées par le test entier :
+callgrind (valgrind 3.22, Release avec informations de débogage), **un dessin** couleur-profondeur 1280 × 720
+sur un thread (scène de §13.7 : 1 338 085 pixels ombrés, 45 283 vagues, 93 107 voies auxiliaires),
+instructions exécutées par `SoftwareGpu::drawRdnaPipeline` et ce qu'elle appelle (collecte basculée sur ce seul
+symbole) :
 
 | Partie | Chemin générique | Pré-décodé |
 |---|--:|--:|
-| vagues de pixels (interprète) | 149,1 M | 81,2 M (−46 %) |
-| fonction de rappel par pixel du rastériseur (poids, profondeur précoce, fragments) | 328,4 M (61 %) | 328,4 M (**72 %**) |
-| total | 535,5 M | 456,9 M |
+| vagues de pixels (`runRdnaPixelWave` : interprète) | 1 496 M (61 %) | 854 M (47 %), **−43 %** |
+| reste : sommets, découpage, rastérisation par quads, poids, profondeur, regroupement en vagues, écriture | 969 M (39 %) | 959 M (53 %) |
+| total | 2 466 M | 1 813 M, **−26 %** |
 
-Ce dessin a le shader de pixels le plus court des mesures (interpolation de la couleur et export) ; le chiffre
-de 71 % de la v0.14 portait sur le test entier, surtout des shaders plus longs. Après le pré-décodage, la
-**rastérisation par pixel** (poids barycentriques en double, correction de perspective, profondeur) est la
-plus grosse part : c'est la prochaine à réduire (feuille de route, 0.17).
+En v0.14, 71 % des instructions du test de débit entier étaient dans l'interprétation des shaders de pixels ;
+sur ce dessin au shader court (interpolation de la couleur et export), c'est 61 % par le chemin générique et
+47 % une fois pré-décodé. Le reste du dessin, surtout la **rastérisation par pixel** (poids barycentriques en
+double, correction de perspective, profondeur, fragments), pèse désormais plus que l'interprète : c'est le
+prochain à réduire (feuille de route, 0.17).
 
 ## 15. Quads 2 × 2, dérivées et mipmaps (v0.16)
 
@@ -951,10 +990,13 @@ projet et compilés par LLVM : `gfx_ps_mip` (coordonnées interpolées, `image_s
 
 ### 15.1 Quads et voies auxiliaires (`SoftwareGpu::drawRdnaPipeline`)
 
-1. **Rastérisation par quads** (`rasterizeQuads`) : quads alignés (x et y pairs), en lignes de quads ; mêmes
-   fonctions d'arête et mêmes poids que la rastérisation par pixel pour les pixels couverts (testé) ; les
-   autres pixels du quad reçoivent leurs fonctions d'arête au centre, **extrapolées** (poids négatifs), et la
-   même correction de perspective.
+1. **Rastérisation par quads** (`rasterizeQuads`) : quads alignés (x et y pairs), en lignes de quads ; les
+   fonctions d'arête des 4 centres sont avancées d'un quad à l'autre par pas entiers (int64), qui donnent
+   exactement les entiers de l'évaluation directe ; mêmes pixels couverts et mêmes poids que la rastérisation
+   par pixel (testé) ; les autres pixels du quad reçoivent leurs fonctions d'arête au centre, **extrapolées**
+   (poids négatifs), et la même correction de perspective. Le masque de couverture est calculé d'abord : un
+   quad sans pixel couvert est sauté ; les poids d'un quad ne sont calculés qu'après le test de profondeur
+   précoce de ses 4 pixels, s'il en reste un vivant.
 2. Un pixel est **vivant** s'il est couvert, dans la cible et la tuile, et passe le test de profondeur précoce.
    Un quad sans pixel vivant n'est pas lancé ; les autres pixels d'un quad lancé sont des **voies
    auxiliaires** (`SoftwareGpu::rdnaHelperLanes()`).
@@ -969,7 +1011,8 @@ projet et compilés par LLVM : `gfx_ps_mip` (coordonnées interpolées, `image_s
    couleur ni profondeur. Les images des shaders sans échantillonnage ne changent donc pas (tous les tests
    d'images antérieurs passent sans modification).
 5. Coût mesuré (§15.7) : en 64 × 48, avec des petits triangles, 30 à 47 % des voies lancées sont
-   auxiliaires ; en 1280 × 720, 2,6 à 6,5 %.
+   auxiliaires et les dessins prennent ×1,14 à ×1,41 du temps d'avant les quads ; en 1280 × 720, 2,6 à 6,5 %
+   de voies auxiliaires, et ×0,83 à ×1,04 du temps (les pas entiers compensent leur coût).
 
 ### 15.2 Textures à plusieurs niveaux (convention du projet)
 
@@ -1017,15 +1060,94 @@ projet et compilés par LLVM : `gfx_ps_mip` (coordonnées interpolées, `image_s
 
 ### 15.5 Écart avec llvmpipe (mesuré)
 
-LLVMPIPE_GAPS
+Tests `RdnaMipVulkanTest.LevelOfDetailGapIsMeasured` et `X86MipmapsTest.VulkanLevelsOfDetailAreMeasured` :
+mêmes dessins par la référence et par Vulkan sur llvmpipe (LLVM 20.1.2, 256 bits).
+
+| Mesure | Résultat |
+|---|---|
+| Niveau le plus proche, λ de −0,5 à 6,5 par pas de 1/64, en x puis en y (texture 64 × 64 à 7 niveaux, une couleur par niveau, 898 dessins) | même niveau partout sauf **1 120 pixels sur 2 758 656**, tous à un seuil exact k + 0,5 |
+| Biais d'`image_sample_b` à λ = 0, de −0,5 à 6,5 par 1/64 | même niveau sauf aux seuils exacts : 9 216 pixels sur 1 379 328 (3 dessins entiers) |
+| Seuils exacts du programme `mipmaps` (λ = 0, biais 0,5, 1,5, 2,5, 3,5) | llvmpipe prend le niveau le plus fin à 0,5 et 2,5, comme la référence, et le plus grossier à 1,5 et 3,5 (tous les pixels). Avec la ligne précédente (fin à 0,5, 2,5, 4,5, grossier à 1,5, 3,5, 5,5), c'est compatible avec un arrondi de d au pair le plus proche : **hypothèse**, non vérifiée dans le code de llvmpipe |
+| Position entre niveaux (linéaire entre niveaux, une couleur par niveau, λ de 0 à 6) | écart de λ moyen **0,0304**, au plus **0,0471** (3 072 pixels sur 1 182 720 identiques) : llvmpipe semble approcher `log2` (hypothèse), la référence le calcule en double |
+| Biais en perspective (0,75, 1,3, 2,25 × 2 échelles), niveau le plus proche | 709 pixels sur 17 976 d'un autre niveau, tous à 0,0412 au plus d'un seuil (λ de la référence) |
+| Couleurs, `gfx_ps_sample` (6 λ × 8 états, texture de bruit) | au plus **11** (67 132 pixels différents sur 147 456) |
+| Couleurs, `gfx_ps_mip` en perspective (3 échelles × 8 états) | au plus **12** ; au plus 1 dans les états au niveau le plus proche |
+| Couleurs, `gfx_ps_mip_bias` (biais de −2 à 40, 2 états) | au plus 10 en linéaire entre niveaux ; 228 au plus sur quelques pixels au niveau le plus proche (niveau différent près d'un seuil) |
+| LOD donné (`image_sample_l` de −1 à 9, `image_sample_lz`) | au plus **1** (780 pixels sur 18 432) : les filtres seuls |
+| Programme `mipmaps` en mode `compare` (dessins de 3 072 pixels) | `image_sample_l` / `_lz` : 0 ; LOD implicite en perspective : 8 912 pixels, au plus 11 ; carré au niveau le plus proche : 6 061 pixels, au plus 171 ; carré linéaire entre niveaux : 26 561, au plus 202 ; `image_sample_b` : 6 183, au plus 233 ; carré aux seuils : 13 248 (les 4 dessins à 1,5 et 3,5 entiers, 960 pixels à ±1 à 0,5) |
+
+Les grands écarts (171 à 233) viennent du niveau choisi près des seuils et de la répétition miroir sur les
+plus petits niveaux (2 × 1, 1 × 1 texels), où le miroir de llvmpipe diffère sur les bords exacts des texels
+(§13.5). Rien de cela n'est une mesure du matériel : llvmpipe n'est pas un GPU RDNA 2.
 
 ### 15.6 Validation
 
-VALIDATION_TABLE
+| Vérification | Résultat |
+|---|---|
+| Quads contre la rastérisation par pixel : 3 000 triangles aléatoires (un sur 7 très mince), boîtes et tuiles variées | mêmes pixels couverts et mêmes fonctions d'arête ; 139 654 quads, 476 422 pixels couverts, 82 194 voies auxiliaires (14,7 %) |
+| Voies auxiliaires : EXEC initial = voies vivantes, actives après `s_wqm_b32`, exports ignorés | testé ; 30 triangles en perspective : 13 554 fragments, 1 590 voies auxiliaires, 483 vagues ; images de tous les tests antérieurs inchangées |
+| Chaîne de niveaux : hauteur de la chaîne, niveau 0 déduit de la surface, position des niveaux, nombre maximal | toutes les hauteurs de 1 à 299 × 1 à 16 niveaux retrouvées |
+| Référence contre un modèle C++ indépendant (`RdnaMipTest`) : niveau le plus proche ou linéaire entre niveaux, filtres, adressages, agrandi, anisotrope, au-delà du dernier niveau, chaîne de 3 niveaux, coordonnées NaN | **72 images identiques** au bit près |
+| Seuils du niveau le plus proche, sans modèle : biais de −1 à 9 dont 0,5, 1,5, 2,5, 5,5 exacts | niveau attendu partout (le plus fin aux seuils) |
+| Paquets : mot de texture | niveaux et filtrage entre niveaux portés par les bits 17..13 ; 3 refus avec leur message (chaîne qui ne remplit pas la surface, trop de niveaux, bits 31..18) |
+| Programme x86-64 **`mipmaps`** : 2 textures de 6 et 5 niveaux, carré à 4 λ × 8 états, triangles en perspective (LOD implicite, biais, LOD donné), carré aux seuils exacts, 3 refus | sortie **identique** au calcul indépendant de `scripts/x86-test-outputs.py mipmaps`, en interprétation et en recompilation dynamique, statique et PIE |
+| Chemin pré-décodé | §14.2 : 36 dessins identiques au bit près, dont la texture à 5 niveaux |
+| Décodage | `image_sample_b` ajouté à la liste du sous-ensemble (4 997 instructions) ; **25 shaders** (702 instructions) identiques à `llvm-objdump` ; `spirv-val` valide `gfx_ps_mip` et `gfx_ps_mip_bias` |
+| **Contre-épreuves** (défaut injecté, tests relancés, défaut retiré) | C++ : **9 sur 9 détectées** — dérivée en y prise sur la voie bas-droite (5 tests en échec), hauteur de texture = largeur (2), niveau ⌊d + 0,5⌋ (1, puis 3 avec le programme `mipmaps` renforcé), poids entre niveaux inversés (5), biais ignoré (3), voies auxiliaires actives dès le début (1), chaîne incomplète acceptée (2), `maxLod` 0 dans Vulkan (1), pas d'arête faux dans un coin du quad (7) ; Python : **5 sur 5** — dérivée en y prise sur la voie haut-droite, niveau ⌊d + 0,5⌋, poids inversés, biais ignoré, voies auxiliaires non extrapolées |
+
+Erreurs trouvées pendant la mise au point : la contre-épreuve Python ⌊d + 0,5⌋ n'était vue par aucune ligne
+du programme `mipmaps` (aucun de ses dessins ne tombait exactement sur un seuil), d'où le carré aux seuils
+exacts (λ = 0 exactement, biais 0,5 à 3,5) ; les tests de décodage et de `spirv-val` n'avaient pas reçu les deux
+nouveaux shaders ; la première version des quads coûtait 15 % d'instructions de plus sur un dessin 1280 × 720
+(12 fonctions d'arête évaluées par quad, poids calculés pour les quads sans pixel vivant), d'où les pas
+entiers et le calcul différé des poids (§15.7) ; un `resize` des exports à chaque vague coûtait plus que ce
+qu'il remplaçait (314 M instructions de remise à zéro, vues par callgrind), d'où un tableau qui ne fait que
+grandir ; le premier profil de §14.4 basculait la collecte de callgrind sur tout nom contenant
+`drawRdnaPipeline`, et les fonctions internes de ce nom la coupaient : il a été refait sur le seul symbole.
 
 ### 15.7 Débit
 
-QUAD_TABLES
+Même mesure qu'au §14.3 (meilleur de 3 passes alternées), chemin pré-décodé, contre le binaire d'avant les quads
+(commit `f0fe73a` : même pré-décodage, pixels pris un par un dans les vagues) ; temps en ms par dessin. La
+texture à 5 niveaux n'existe pas avant les quads.
+
+64 × 48 :
+
+| Dessin | Fragments par vague, sans quads → avec | Voies auxiliaires | Sans quads, 1 thread | Avec quads, 1 thread | Avec / sans | Sans quads, 4 threads | Avec quads, 4 threads | Avec / sans | llvmpipe |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| couleur, profondeur | 23,0 → 14,4 | 47,0 % | 1,31 | 1,55 | ×1,18 | 1,33 | 1,51 | ×1,14 | 1,98 |
+| couleur sans profondeur | 24,0 → 15,7 | 43,6 % | 1,55 | 2,02 | ×1,30 | 1,59 | 2,03 | ×1,28 | 2,16 |
+| texture × couleur, profondeur | 23,0 → 14,4 | 47,0 % | 1,48 | 1,96 | ×1,32 | 1,48 | 1,95 | ×1,32 | 2,73 |
+| transparents (mélange) | 28,3 → 18,2 | 38,7 % | 0,51 | 0,69 | ×1,35 | 0,50 | 0,69 | ×1,38 | 0,67 |
+| cubes, faces arrière éliminées | 31,3 → 22,0 | 29,6 % | 1,07 | 1,23 | ×1,15 | 1,08 | 1,23 | ×1,14 | 0,94 |
+| G-buffer (3 cibles, `mrtz`) | 24,2 → 15,2 | 45,2 % | 2,12 | 2,99 | ×1,41 | 2,15 | 2,97 | ×1,38 | 2,84 |
+| 8 cibles | 23,0 → 14,4 | 47,0 % | 1,70 | 2,10 | ×1,24 | 1,70 | 2,06 | ×1,21 | 2,71 |
+| 2 textures échantillonnées | 23,0 → 14,4 | 47,0 % | 1,72 | 2,26 | ×1,31 | 1,76 | 2,31 | ×1,31 | 2,92 |
+| texture à 5 niveaux, LOD implicite | — → 14,4 | 47,0 % | — | 2,04 | — | — | 2,02 | — | 2,41 |
+
+1280 × 720 :
+
+| Dessin | Fragments par vague, sans quads → avec | Voies auxiliaires | Sans quads, 1 thread | Avec quads, 1 thread | Avec / sans | Sans quads, 4 threads | Avec quads, 4 threads | Avec / sans | llvmpipe |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| couleur, profondeur | 31,5 → 29,5 | 6,5 % | 143 | 130 | ×0,91 | 40 | 39 | ×0,98 | 12,7 |
+| couleur sans profondeur | 31,6 → 29,9 | 5,5 % | 230 | 204 | ×0,89 | 63 | 57 | ×0,92 | 12,8 |
+| texture × couleur, profondeur | 31,5 → 29,5 | 6,5 % | 174 | 169 | ×0,97 | 48 | 47 | ×0,98 | 23,7 |
+| transparents (mélange) | 31,7 → 30,3 | 4,5 % | 115 | 102 | ×0,89 | 34 | 29 | ×0,86 | 8,5 |
+| cubes, faces arrière éliminées | 31,9 → 31,1 | 2,6 % | 212 | 176 | ×0,83 | 58 | 52 | ×0,89 | 14,7 |
+| G-buffer (3 cibles, `mrtz`) | 31,6 → 29,8 | 5,9 % | 332 | 317 | ×0,95 | 91 | 88 | ×0,96 | 28,7 |
+| 8 cibles | 31,5 → 29,5 | 6,5 % | 255 | 248 | ×0,97 | 68 | 70 | ×1,04 | 33,0 |
+| 2 textures échantillonnées | 31,5 → 29,5 | 6,5 % | 265 | 265 | ×1,00 | 70 | 70 | ×1,01 | 17,8 |
+| texture à 5 niveaux, LOD implicite | — → 29,5 | 6,5 % | — | 215 | — | — | 58 | — | 15,2 |
+
+- En 64 × 48, les triangles couvrent peu de pixels : 30 à 47 % des voies lancées sont auxiliaires, il reste 14
+  à 22 fragments vivants par vague au lieu de 23 à 31, et les dessins prennent **×1,14 à ×1,41** du temps d'avant.
+- En 1280 × 720, 2,6 à 6,5 % de voies auxiliaires ; la rastérisation par pas entiers compense leur coût :
+  **×0,83 à ×1,04** du temps d'avant. callgrind, dessin « couleur sans profondeur » 1280 × 720 sur un thread
+  (même méthode qu'au §14.4) : 2 862 M instructions avant les quads, 3 282 M avec la première version des
+  quads (+15 %), 2 811 M après les pas entiers, le calcul différé des poids et les exports gardés (−2 % sur
+  avant) ; 78 520 vagues avant, 82 984 après, fragments identiques (2 482 506).
+- llvmpipe reste **2,0 à 4,5 fois** plus rapide que la référence sur 4 threads en 1280 × 720 ; en 64 × 48, la
+  référence sur 4 threads prend de 0,71 à 1,31 fois son temps.
 
 ### 15.8 Limites
 
@@ -1038,4 +1160,7 @@ QUAD_TABLES
   seulement d'`image_sample_b`.
 - Niveaux empilés dans une surface RGBA8 : le programme invité les calcule lui-même (pas de génération de
   mipmaps) ; Vulkan les recopie à chaque dessin.
-- Voies auxiliaires : 30 à 47 % des voies lancées sur les petits triangles en 64 × 48 (§15.7).
+- Voies auxiliaires : 30 à 47 % des voies lancées sur les petits triangles en 64 × 48, qui prennent ×1,14 à
+  ×1,41 du temps d'avant les quads (§15.7).
+- Aux seuils exacts k + 0,5, la référence suit la règle de la spécification Vulkan (le niveau le plus fin) ;
+  llvmpipe prend le niveau le plus grossier à 1,5, 3,5 et 5,5 (§15.5).

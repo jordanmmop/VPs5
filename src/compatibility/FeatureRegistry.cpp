@@ -194,6 +194,18 @@ constexpr std::array kFeatures = {
             "64 x 48 (une seule tuile) ; échantillonnage identique à un modèle C++ (198 images) et au calcul Python du "
             "programme sampling ; Vulkan (llvmpipe) : au plus proche identique sauf en miroir sur les bords exacts des "
             "texels (llvmpipe réfléchit la coordonnée), bilinéaire à ±1 ; 21 contre-épreuves détectées"},
+    Feature{"Rendu", "Quads 2 x 2, mipmaps et interprète pré-décodé RDNA 2 (v0.16)", S::Experimental,
+            "Interprète pré-décodé : instructions vectorielles fréquentes décodées au chargement et exécutées pour 32 voies "
+            "d'un coup, images identiques au chemin générique. Rendu de référence par quads 2 x 2 (fonctions d'arête par pas "
+            "entiers), voies auxiliaires actives après s_wqm_b32, exports ignorés. Textures à plusieurs niveaux (jusqu'à 16, "
+            "empilés dans une surface), niveau de détail implicite d'image_sample calculé sur chaque quad, niveau le plus "
+            "proche ou linéaire entre niveaux, image_sample_b (biais). Vulkan : VkImage à plusieurs niveaux, mipmapMode, "
+            "maxLod, opérande Bias.",
+            "36 dessins pré-décodés identiques au bit près au chemin générique ; gain x1,19 à x1,44 en 64 x 48 et x1,23 à "
+            "x1,72 en 1280 x 720 sur un thread ; quads : x1,14 à x1,41 du temps en 64 x 48, x0,83 à x1,04 en 1280 x 720 ; "
+            "mipmaps identiques à un modèle C++ (72 images) et au calcul Python du programme mipmaps ; Vulkan (llvmpipe) : "
+            "même niveau sauf aux seuils exacts k + 0,5, position entre niveaux à 0,047 de lambda au plus, couleurs à 12 au "
+            "plus hors des seuils et du miroir des petits niveaux ; 25 contre-épreuves détectées"},
     Feature{"x86-64", "Exécution native comparée", S::Experimental,
             "Les programmes de test s'exécutent aussi directement sur le processeur hôte (syscall remplacé par un "
             "piège) pour servir de référence et mesurer l'écart de vitesse ; appels mémoire et horloge de l'ABI v2 "

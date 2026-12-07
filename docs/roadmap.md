@@ -170,9 +170,9 @@ accélération seulement sur les grandes cibles ; rien n'est vérifié sur un vr
 
 | Objectif | Statut | Vérification |
 |---|---|---|
-| Interprète pré-décodé : instructions vectorielles fréquentes décodées au chargement, opérandes résolus, exécutées pour 32 voies à la fois ; images inchangées au bit près ; gain mesuré sur les dessins de §12.7 et §13.7 | fait | **36 dessins identiques** au chemin générique (9 dessins × 2 tailles × 1 et 4 threads, 9 828 864 pixels, toutes les cibles et la profondeur) ; programmes aléatoires et interpolation aléatoire identiques (sauf la charge utile des NaN, qui dépend du compilateur dans les deux chemins) ; 11 contre-épreuves détectées ; gain : GAIN_SUMMARY |
-| Vagues formées de quads 2 × 2 dans la référence, voies auxiliaires (inactives jusqu'à `s_wqm_b32`, exports ignorés) | fait | mêmes pixels et mêmes poids que la rastérisation par pixel ; images des tests antérieurs inchangées ; voies auxiliaires comptées : 30 à 47 % des voies en 64 × 48, 2,6 à 6,5 % en 1280 × 720 ; surcoût mesuré contre le binaire d'avant les quads : QUAD_SUMMARY |
-| Niveau de détail implicite d'`image_sample`, textures à plusieurs niveaux (empilés dans une surface), filtrage au niveau le plus proche ou linéaire entre niveaux, `image_sample_b` ; écart de niveau et de couleur mesuré contre llvmpipe ; mipmaps recalculées en Python ; refus testés | fait | référence identique à un modèle C++ (72 images) et au calcul Python du programme `mipmaps` ; seuils du niveau le plus proche vérifiés sans modèle ; llvmpipe : niveau le plus proche identique sauf aux seuils exacts k + 0,5 (1 120 pixels sur 2 758 656), position entre niveaux à 0,047 de λ au plus (log2 approché supposé), couleurs à 11 au plus sur `gfx_ps_sample`, 1 au plus avec un LOD donné ; 3 refus de paquets ; 8 contre-épreuves C++ et 4 Python détectées |
+| Interprète pré-décodé : instructions vectorielles fréquentes décodées au chargement, opérandes résolus, exécutées pour 32 voies à la fois ; images inchangées au bit près ; gain mesuré sur les dessins de §12.7 et §13.7 | fait | **36 dessins identiques** au chemin générique (9 dessins × 2 tailles × 1 et 4 threads, 9 828 864 pixels, toutes les cibles et la profondeur) ; programmes aléatoires et interpolation aléatoire identiques (sauf la charge utile des NaN, qui dépend du compilateur dans les deux chemins) ; 11 contre-épreuves détectées ; gain (meilleur de 3 passes, même binaire) : **×1,19 à ×1,44** sur un thread en 64 × 48, **×1,23 à ×1,72** en 1280 × 720 (×1,20 à ×1,46 et ×1,18 à ×1,66 sur 4 threads) ; callgrind : −43 % d'instructions dans les vagues de pixels d'un dessin couleur-profondeur 1280 × 720 |
+| Vagues formées de quads 2 × 2 dans la référence, voies auxiliaires (inactives jusqu'à `s_wqm_b32`, exports ignorés) | fait | mêmes pixels et mêmes poids que la rastérisation par pixel ; images des tests antérieurs inchangées ; voies auxiliaires comptées : 30 à 47 % des voies en 64 × 48, 2,6 à 6,5 % en 1280 × 720 ; temps contre le binaire d'avant les quads : ×1,14 à ×1,41 en 64 × 48 (petits triangles), ×0,83 à ×1,04 en 1280 × 720 grâce à la rastérisation par pas entiers (la première version des quads coûtait +15 % d'instructions) |
+| Niveau de détail implicite d'`image_sample`, textures à plusieurs niveaux (empilés dans une surface), filtrage au niveau le plus proche ou linéaire entre niveaux, `image_sample_b` ; écart de niveau et de couleur mesuré contre llvmpipe ; mipmaps recalculées en Python ; refus testés | fait | référence identique à un modèle C++ (72 images) et au calcul Python du programme `mipmaps` ; seuils du niveau le plus proche vérifiés sans modèle ; llvmpipe : niveau le plus proche identique sauf aux seuils exacts k + 0,5 (1 120 pixels sur 2 758 656), position entre niveaux à 0,047 de λ au plus (log2 approché supposé), aux seuils exacts, llvmpipe prend le niveau le plus grossier à 1,5, 3,5 et 5,5 ; couleurs à 11 au plus sur `gfx_ps_sample`, 12 sur `gfx_ps_mip`, 1 au plus avec un LOD donné ; 3 refus de paquets ; 9 contre-épreuves C++ et 5 Python détectées (le programme `mipmaps` a reçu un carré aux seuils exacts après une contre-épreuve Python manquée) |
 
 Détails : [gpu-rdna.md](gpu-rdna.md) §14 et §15. Dérivées seulement pour le niveau de détail (`DPP quad_perm` dans
 les shaders de pixels reporté) ; convention de chaîne du projet ; rien n'est vérifié sur un vrai GPU RDNA 2.
@@ -181,11 +181,13 @@ les shaders de pixels reporté) ; convention de chaîne du projet ; rien n'est v
 
 Toujours sur des shaders écrits pour le projet et compilés par LLVM, sans donnée de la PS5 :
 
-1. **Rastérisation plus rapide** : après le pré-décodage, la fonction de rappel par pixel du rastériseur
-   (poids barycentriques en double, correction de perspective, profondeur, fragments) fait 72 % des
-   instructions d'un dessin couleur-profondeur 1280 × 720 (callgrind, §14.4). Évaluation incrémentale des
-   fonctions d'arête par quad, inverses calculés une fois par triangle, test de profondeur précoce par quad
-   avant le calcul des poids ; première passe (sommets, découpage) répartie sur plusieurs threads ; images
+1. **Rastérisation plus rapide** : après le pré-décodage, l'interprète ne fait plus que 47 % des instructions
+   d'un dessin couleur-profondeur 1280 × 720 ; le reste (rastérisation par quads, poids barycentriques en
+   double, correction de perspective, profondeur, regroupement en vagues, écriture des pixels) en fait 53 %
+   (callgrind, §14.4). Les fonctions d'arête avancent déjà par pas entiers depuis la v0.16 ; restent les poids
+   et la correction de perspective calculés de proche en proche (inverses une fois par triangle), l'écriture
+   et le regroupement moins coûteux, le coût des voies auxiliaires sur les petits triangles (×1,14 à ×1,41 en
+   64 × 48, §15.7) et la première passe (sommets, découpage) répartie sur plusieurs threads ; images
    identiques au bit près, gain mesuré sur les dessins de §13.7 et §15.7.
 2. **Dérivées dans les shaders de pixels** : `DPP quad_perm` (et `ds_swizzle` en mode quad) dans les shaders
    de pixels, sur les quads 2 × 2 de la référence, traduits par les opérations de quad de SPIR-V

@@ -27,7 +27,8 @@ Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable
 - Shaders écrits pour le projet `gfx_ps_mip` (`image_sample` de coordonnées interpolées) et `gfx_ps_mip_bias`
   (`image_sample_b`), compilés par LLVM.
 - Programme de test x86-64 **`mipmaps`** (2 textures de 6 et 5 niveaux, 4 niveaux de détail constants × 8
-  états, triangles en perspective avec LOD implicite, biais et LOD donné, 3 refus) et son calcul indépendant
+  états, triangles en perspective avec LOD implicite, biais et LOD donné, carré aux seuils exacts du niveau le
+  plus proche, 3 refus) et son calcul indépendant
   `scripts/x86-test-outputs.py mipmaps`.
 - Tests : quads contre la rastérisation par pixel, voies auxiliaires et `s_wqm_b32`, chaîne de niveaux,
   échantillonnage à niveaux contre un modèle C++, seuils du niveau le plus proche, écart avec llvmpipe, refus,
@@ -40,7 +41,23 @@ Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable
 - `.gitignore` : fichiers compilés de Python (un `.pyc` versionné par erreur en a été retiré).
 
 ### Mesuré
-{MEASURED}
+- **Gain du pré-décodage** (même binaire, chemin générique contre pré-décodé, meilleur de 3 passes, machine à
+  4 threads matériels) : **×1,19 à ×1,44** sur un thread en 64 × 48, **×1,23 à ×1,72** en 1280 × 720 (×1,20 à
+  ×1,46 et ×1,18 à ×1,66 sur 4 threads) ; images identiques au bit près (36 dessins, 9 828 864 pixels).
+  callgrind, dessin couleur-profondeur 1280 × 720 : −43 % d'instructions dans les vagues de pixels, −26 % sur
+  le dessin entier.
+- **Coût des quads** (contre le binaire d'avant les quads) : 30 à 47 % de voies auxiliaires et ×1,14 à ×1,41 du
+  temps en 64 × 48 (petits triangles) ; 2,6 à 6,5 % et ×0,83 à ×1,04 du temps en 1280 × 720, après la
+  rastérisation par pas entiers (la première version des quads coûtait +15 % d'instructions sur un dessin
+  1280 × 720).
+- **Écart avec llvmpipe** : niveau le plus proche identique sauf aux seuils exacts k + 0,5 (1 120 pixels sur
+  2 758 656), où llvmpipe prend le niveau le plus grossier à 1,5, 3,5 et 5,5 ; position entre niveaux à 0,047
+  de λ au plus (0,030 en moyenne) ; couleurs : 11 au plus sur `gfx_ps_sample`, 12 sur `gfx_ps_mip`, 1 avec un
+  LOD donné ; écarts plus grands (171 à 233) près des seuils et en miroir sur les plus petits niveaux.
+- llvmpipe reste 2,0 à 4,5 fois plus rapide que la référence sur 4 threads en 1280 × 720.
+- Contre-épreuves : 11 sur le pré-décodage, 9 en C++ et 5 en Python sur les quads et les mipmaps, toutes
+  détectées ; une contre-épreuve Python d'abord manquée (niveau ⌊d + 0,5⌋) a fait ajouter au programme
+  `mipmaps` un carré aux seuils exacts.
 
 ### Limites
 - Pas de `DPP quad_perm` ni d'autre échange entre les voies d'un quad dans un shader de pixels, pas de
