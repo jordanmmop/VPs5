@@ -1524,8 +1524,8 @@ def mipmaps():
     """The x86-64 program mipmaps (v0.16): textures of 6 and 5 levels stacked in their surfaces; gfx_ps_sample on a
     square covering the target (4 levels of detail x 8 states), gfx_ps_mip (implicit level of detail of interpolated
     coordinates in perspective, helper lanes of the quads included), gfx_ps_mip_bias (image_sample_b) and
-    gfx_ps_sample_uv (image_sample_l, image_sample_lz) on triangles in perspective, from the LLVM IR sources and
-    docs/gpu-rdna.md sections 11 to 15."""
+    gfx_ps_sample_uv (image_sample_l, image_sample_lz) on triangles in perspective, gfx_ps_mip_bias on the square at
+    the exact thresholds of the nearest level, from the LLVM IR sources and docs/gpu-rdna.md sections 11 to 15."""
     st = [0x3A7B0016F00D]
     def nxt():
         st[0] = (st[0] * 6364136223846793005 + 1442695040888963407) & M64
@@ -1593,36 +1593,39 @@ def mipmaps():
     def interp(params, attr, chan, i, j):
         p0, p1, p2 = (params[k][attr][chan] for k in range(3))
         return fma_ieee(fl(p2 - p0), j, fma_ieee(fl(p1 - p0), i, p0))
-    quads = []  # (qx, qy, mask, [(u, v, r, g, b)] x 4)
-    for t0 in range(0, N, 3):
-        tri = [(v[0:4], [v[4:8], [v[8], v[9], 0.0, 1.0]]) for v in vb[t0:t0 + 3]]  # gfx_vs_basic
-        poly, _ = clip_polygon([(tri[k][0], [1.0 if c == k else 0.0 for c in range(3)]) for k in range(3)], True)
-        params = [p for _, p in tri]
-        for f in range(1, len(poly) - 1):
-            sub = [poly[0], poly[f], poly[f + 1]]
-            screen, ws = [], []
-            for pos, _ in sub:
-                x, y, z, w = pos
-                fx = f32(f32(32.0 * f32(x / w)) + 32.0)
-                fy = f32(f32(24.0 * f32(y / w)) + 24.0)
-                screen.append((round(fx * 256.0), round(fy * 256.0)))
-                ws.append(w)
-            def compose(cf, corner):
-                return cf[0] * sub[0][1][corner] + cf[1] * sub[1][1][corner] + cf[2] * sub[2][1][corner]
-            for qx, qy, mask, weights in raster_quads(screen[0], screen[1], screen[2], W, H, 256):
-                lanes = []
-                for la, lb, lc in weights:
-                    qa, qb, qc = la / ws[0], lb / ws[1], lc / ws[2]
-                    total = qa + qb + qc
-                    beta = (ieee_div(qa, total), ieee_div(qb, total), ieee_div(qc, total))
-                    i, j = f32s(compose(beta, 1)), f32s(compose(beta, 2))
-                    lanes.append([interp(params, 1, 0, i, j), interp(params, 1, 1, i, j)] +
-                                 [interp(params, 0, ch, i, j) for ch in range(3)])
-                quads.append((qx, qy, mask, lanes))
+    def build_quads(vertices):  # (qx, qy, mask, [(u, v, r, g, b)] x 4)
+        quads = []
+        for t0 in range(0, len(vertices), 3):
+            tri = [(v[0:4], [v[4:8], [v[8], v[9], 0.0, 1.0]]) for v in vertices[t0:t0 + 3]]  # gfx_vs_basic
+            poly, _ = clip_polygon([(tri[k][0], [1.0 if c == k else 0.0 for c in range(3)]) for k in range(3)], True)
+            params = [p for _, p in tri]
+            for f in range(1, len(poly) - 1):
+                sub = [poly[0], poly[f], poly[f + 1]]
+                screen, ws = [], []
+                for pos, _ in sub:
+                    x, y, z, w = pos
+                    fx = f32(f32(32.0 * f32(x / w)) + 32.0)
+                    fy = f32(f32(24.0 * f32(y / w)) + 24.0)
+                    screen.append((round(fx * 256.0), round(fy * 256.0)))
+                    ws.append(w)
+                def compose(cf, corner):
+                    return cf[0] * sub[0][1][corner] + cf[1] * sub[1][1][corner] + cf[2] * sub[2][1][corner]
+                for qx, qy, mask, weights in raster_quads(screen[0], screen[1], screen[2], W, H, 256):
+                    lanes = []
+                    for la, lb, lc in weights:
+                        qa, qb, qc = la / ws[0], lb / ws[1], lc / ws[2]
+                        total = qa + qb + qc
+                        beta = (ieee_div(qa, total), ieee_div(qb, total), ieee_div(qc, total))
+                        i, j = f32s(compose(beta, 1)), f32s(compose(beta, 2))
+                        lanes.append([interp(params, 1, 0, i, j), interp(params, 1, 1, i, j)] +
+                                     [interp(params, 0, ch, i, j) for ch in range(3)])
+                    quads.append((qx, qy, mask, lanes))
+        return quads
+    quads = build_quads(vb)
 
-    def scene(shade):
+    def scene(shade, drawn=None):
         px = [0xFF302010] * (W * H)
-        for qx, qy, mask, lanes in quads:
+        for qx, qy, mask, lanes in quads if drawn is None else drawn:
             colours = shade(lanes, mask)
             for k in range(4):
                 if mask >> k & 1:
@@ -1668,6 +1671,16 @@ def mipmaps():
     for lod in (0x3F19999A, 0x4019999A):
         hashes += scene(uv_shader(bits(lod)))
     out += f"image_sample_l et image_sample_lz (LOD 0.6 et 2.4) : {fnv(hashes)}\n"
+    # Exact thresholds of the nearest level: the square, u = (x + 1) / 2, v = 0, white; gfx_ps_mip_bias at s = 4u,
+    # t = 0.25 on texture B: level of detail 0 on every quad, d = the bias.
+    square = [[float(x), float(y), 0.5, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 if x > 0 else 0.0, 0.0, 0.0, 0.0]
+              for x, y in ((-1, -1), (1, -1), (-1, 1), (1, -1), (1, 1), (-1, 1))]
+    square_quads = build_quads(square)
+    hashes = b""
+    for bias in (0.5, 1.5, 2.5, 3.5):
+        for stt in (state(0, 0, 0, 0, 5), state(1, 2, 2, 0, 5)):
+            hashes += scene(mip_shader(texb, stt, (4.0, 0.0, 0.0, 0.25), bias), square_quads)
+    out += f"seuils du niveau le plus proche (biais 0.5 a 3.5 x 2 etats) : {fnv(hashes)}\n"
     out += ("3 niveaux dans les 47 lignes de la surface : -22\n5 niveaux pour un niveau 0 de 4 x 4 : -22\n"
             "bits 31 a 18 : -22\n")
     return out

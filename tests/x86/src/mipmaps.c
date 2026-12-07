@@ -6,7 +6,8 @@
 // porte les niveaux (bits 17..14 : niveaux - 1) et le filtrage entre niveaux (bit 13).
 // Un carre couvrant la cible a 4 niveaux de detail constants x 8 etats ; des triangles
 // en perspective (LOD implicite, 2 echelles x 4 etats ; biais -1.5, 0.75, 2.25 x 2 etats ;
-// LOD 0.6 et 2.4) ; puis 3 refus. Shaders du projet compiles par LLVM
+// LOD 0.6 et 2.4) ; le carre aux seuils exacts du niveau le plus proche (biais 0.5 a 3.5) ;
+// puis 3 refus. Shaders du projet compiles par LLVM
 // (tests/rdna/gfx_vs_basic.ll, gfx_ps_sample.ll, gfx_ps_mip.ll, gfx_ps_mip_bias.ll,
 // gfx_ps_sample_uv.ll), pas des shaders PS5. Les images sont recalculees
 // independamment en Python (scripts/x86-test-outputs.py mipmaps).
@@ -211,6 +212,33 @@ void _start(void) {
         hashes[k] = render(&b, "image_sample_l / _lz : ", 4, N, t, c);
     }
     report_hash("image_sample_l et image_sample_lz (LOD 0.6 et 2.4) : ", fnv_step(FNV_START, hashes, sizeof(u64) * 2));
+
+    // Exact thresholds of the nearest level: the square again, u = (x + 1) / 2 (u = the pixel's x / 64 exactly, helper
+    // lanes included), v = 0; gfx_ps_mip_bias at s = 4u, t = 0.25 on texture B (16 x 8): level of detail 0 exactly
+    // on every quad, so d = the bias, 0.5, 1.5, 2.5 and 3.5: the finer level (docs/gpu-rdna.md section 15.3).
+    for (int k = 0; k < 6; ++k) {
+        volatile float* p = vb + 12 * k;
+        p[0] = corners[k][0];
+        p[1] = corners[k][1];
+        p[2] = 0.5f;
+        p[3] = 1.0f;
+        for (int c = 4; c < 8; ++c) p[c] = 1.0f;
+        p[8] = corners[k][0] > 0.0f ? 1.0f : 0.0f;
+        p[9] = 0.0f;
+        p[10] = 0.0f;
+        p[11] = 0.0f;
+    }
+    pvg_transfer(&b, PVG_UPLOAD, 1, 0, 0, 12, 6, vb, 48);
+    static const u32 kThresholds[4] = {0x3F000000u, 0x3FC00000u, 0x40200000u, 0x40600000u};  // 0.5, 1.5, 2.5, 3.5
+    const u32 kThresholdStates[2] = {state(0, 0, 0, 0, BLEVELS), state(1, 2, 2, 0, BLEVELS)};
+    for (int k = 0; k < 4; ++k) {
+        const u32 c[8] = {0x40800000u, 0, 0, 0x3E800000u, kThresholds[k], 0, 0, 0};  // 4, 0, 0, 0.25
+        for (int m = 0; m < 2; ++m) {
+            const u32 t[4] = {PVG_NO_TEXTURE, texture_word(4, kThresholdStates[m]), PVG_NO_TEXTURE, PVG_NO_TEXTURE};
+            hashes[2 * k + m] = render(&b, "seuils : ", 3, 6, t, c);
+        }
+    }
+    report_hash("seuils du niveau le plus proche (biais 0.5 a 3.5 x 2 etats) : ", fnv_step(FNV_START, hashes, sizeof(u64) * 8));
 
     // Refusals.
     const u32 c0[8] = {0, 0, 0, 0, 0, 0, 0, 0};

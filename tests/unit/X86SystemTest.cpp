@@ -614,7 +614,8 @@ const char* const kSamplingOutput =
 // Output of the x86-64 program mipmaps (v0.16), recomputed by scripts/x86-test-outputs.py mipmaps: textures of 6 and
 // 5 levels stacked in their surfaces, image_sample with the implicit level of detail of the quads 2 x 2 (helper lanes
 // included) at 4 constant levels of detail x 8 states and in perspective, image_sample_b (bias), image_sample_l and
-// image_sample_lz, then 3 refusals (docs/gpu-rdna.md section 15).
+// image_sample_lz, the square at the exact thresholds of the nearest level (image_sample_b at a level of detail 0
+// exactly, biases 0.5 to 3.5), then 3 refusals (docs/gpu-rdna.md section 15).
 const char* const kMipmapsOutput =
     "chargement : 0\n"
     "niveau le plus proche (4 niveaux de detail x 4 etats) : 8518146696036495869\n"
@@ -622,6 +623,7 @@ const char* const kMipmapsOutput =
     "image_sample, LOD implicite (perspective, 2 echelles x 4 etats) : 13173114043660930835\n"
     "image_sample_b (biais -1.5, 0.75, 2.25 x 2 etats) : 8186227002741384626\n"
     "image_sample_l et image_sample_lz (LOD 0.6 et 2.4) : 11826214852419010444\n"
+    "seuils du niveau le plus proche (biais 0.5 a 3.5 x 2 etats) : 10546388640039932062\n"
     "3 niveaux dans les 47 lignes de la surface : -22\n"
     "5 niveaux pour un niveau 0 de 4 x 4 : -22\n"
     "bits 31 a 18 : -22\n";
@@ -1079,8 +1081,8 @@ TEST(X86MipmapsTest, LevelsGiveTheExpectedImagesInEveryMode) {
             EXPECT_EQ(r.value().output, kMipmapsOutput) << kind << " " << m.name << " jit " << jit;
             const gpu::GpuReport g = processor->report();
             EXPECT_EQ(g.rdnaGraphicsLoaded, 5U);
-            EXPECT_EQ(g.rdnaDraws, 48U);  // 32 squares, 16 scenes of 20 triangles
-            EXPECT_EQ(g.rdnaTriangles, 384U);
+            EXPECT_EQ(g.rdnaDraws, 56U);  // 32 squares, 16 scenes of 20 triangles, 8 squares at the thresholds
+            EXPECT_EQ(g.rdnaTriangles, 400U);
             EXPECT_EQ(g.rejected, 3U);
             ASSERT_EQ(g.errors.size(), 3U);
             EXPECT_NE(g.errors[0].find("texture 0 : 3 niveaux empiles ne remplissent pas exactement la surface 3 (32 x 47)"), std::string::npos);
@@ -1105,7 +1107,7 @@ TEST(X86MipmapsTest, VulkanLevelsOfDetailAreMeasured) {
         EXPECT_EQ(r.value().output, kMipmapsOutput) << kind;  // the guest reads the reference images
         const gpu::GpuReport g = processor->report();
         EXPECT_EQ(g.differingPixelsExact, 0U) << kind;
-        ASSERT_EQ(g.history.size(), 1U + 48U + 3U);  // load, 48 draws, 3 refusals
+        ASSERT_EQ(g.history.size(), 1U + 56U + 3U);  // load, 56 draws, 3 refusals
         struct Group {
             const char* what;
             unsigned first, count;
@@ -1114,9 +1116,10 @@ TEST(X86MipmapsTest, VulkanLevelsOfDetailAreMeasured) {
                                 {"carre, lineaire entre niveaux (4 LOD x 4 etats)", 17, 16},
                                 {"image_sample, LOD implicite (perspective, 8 dessins)", 33, 8},
                                 {"image_sample_b (6 dessins)", 41, 6},
-                                {"image_sample_l / _lz (2 dessins)", 47, 2}};
+                                {"image_sample_l / _lz (2 dessins)", 47, 2},
+                                {"carre aux seuils du niveau le plus proche (8 dessins)", 49, 8}};
         if (std::getenv("PS5V_MIP_DETAIL")) {
-            for (unsigned k = 1; k < 49; ++k) std::cout << std::format("[ mipmaps ] dessin {} : {} pixel(s) different(s), ecart max {}\n", k, g.history[k].differing, g.history[k].maxDifference);
+            for (unsigned k = 1; k < 57; ++k) std::cout << std::format("[ mipmaps ] dessin {} : {} pixel(s) different(s), ecart max {}\n", k, g.history[k].differing, g.history[k].maxDifference);
         }
         for (const Group& gr : groups) {
             uint64_t differing = 0;
