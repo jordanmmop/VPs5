@@ -91,6 +91,10 @@ struct RdnaProgram {
     // implicit level of detail, an operation between lanes): its waves keep whole quads with their helper lanes.
     // Otherwise the reference packs only the shaded pixels into its waves (docs/gpu-rdna.md section 16).
     bool quadLanes = false;
+    // v0.17: a pixel shader that exchanges values between the lanes of its quads (DPP quad_perm, ds_swizzle_b32 in
+    // quad mode): the SPIR-V translation reads the other invocations of the quad (quad operations), the helper
+    // invocations start outside EXEC as in the reference, and s_wqm_b32 takes the whole quad.
+    bool quadExchange = false;
     bool barrier = false;         // s_barrier
     // graphics pipeline (v0.12)
     bool vertex = false;          // vertex shader: exports pos0 and param0..7

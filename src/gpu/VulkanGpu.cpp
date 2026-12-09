@@ -52,6 +52,7 @@ void VulkanGpu::loadProgram(unsigned, const ShaderProgram&) {}
 void VulkanGpu::loadRdnaProgram(unsigned, const RdnaProgram&) {}
 double VulkanGpu::translationSeconds() const { return 0; }
 bool VulkanGpu::exactFma() const { return false; }
+bool VulkanGpu::quadOperations() const { return false; }
 bool VulkanGpu::clippingStatistics(uint64_t&, uint64_t&) const { return false; }
 void VulkanGpu::drawProgram(const ProgramDraw&, std::span<const Vertex>) {}
 void VulkanGpu::dispatchRdna(const RdnaDispatch&) {}
@@ -199,6 +200,7 @@ struct VulkanGpu::Impl {
     // synchronized through the arena around the draws) and clipping statistics of the RDNA 2 draws.
     VkRenderPass depthPass = VK_NULL_HANDLE;
     bool depthFormat = false;  // D32_SFLOAT usable as a depth attachment
+    bool quadFragment = false;  // v0.17: subgroup quad operations in fragment shaders (Vulkan 1.1)
     VkQueryPool statsPool = VK_NULL_HANDLE;
     static constexpr uint32_t kQueries = 256;  // per batch
     uint32_t queriesUsed = 0;
@@ -401,7 +403,12 @@ struct VulkanGpu::Impl {
         if (!createInstance) return "vkCreateInstance introuvable";
         auto app = vk<VkApplicationInfo>(VK_STRUCTURE_TYPE_APPLICATION_INFO);
         app.pApplicationName = "PS5 Virtual - commandes graphiques";
-        app.apiVersion = VK_API_VERSION_1_0;
+        // v0.17: Vulkan 1.1 when the loader has it (SPIR-V 1.3 and the subgroup quad operations), else 1.0.
+        uint32_t loaderVersion = VK_API_VERSION_1_0;
+        if (auto ev = reinterpret_cast<PFN_vkEnumerateInstanceVersion>(getInstanceProcAddr(VK_NULL_HANDLE, "vkEnumerateInstanceVersion"))) {
+            if (ev(&loaderVersion) != VK_SUCCESS) loaderVersion = VK_API_VERSION_1_0;
+        }
+        app.apiVersion = loaderVersion >= VK_API_VERSION_1_1 ? VK_API_VERSION_1_1 : VK_API_VERSION_1_0;
         auto ici = vk<VkInstanceCreateInfo>(VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO);
         ici.pApplicationInfo = &app;
         if (createInstance(&ici, nullptr, &instance) != VK_SUCCESS) return "creation de l'instance Vulkan impossible";
@@ -473,6 +480,19 @@ struct VulkanGpu::Impl {
         if (best < 0) return "aucun peripherique Vulkan graphique avec les limites requises";
         physical = devices[static_cast<std::size_t>(best)];
         getMemoryProperties(physical, &memory);
+        // v0.17: quad operations of the subgroups in the fragment stage, on a Vulkan 1.1 instance and device.
+        VkPhysicalDeviceProperties chosen{};
+        properties(physical, &chosen);
+        auto properties2 = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(load("vkGetPhysicalDeviceProperties2"));
+        if (app.apiVersion >= VK_API_VERSION_1_1 && chosen.apiVersion >= VK_API_VERSION_1_1 && properties2 && !std::getenv("PS5V_GPU_NO_QUAD")) {
+            auto subgroup = vk<VkPhysicalDeviceSubgroupProperties>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES);
+            auto p2 = vk<VkPhysicalDeviceProperties2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
+            p2.pNext = &subgroup;
+            properties2(physical, &p2);
+            quadFragment = (subgroup.supportedStages & VK_SHADER_STAGE_FRAGMENT_BIT) &&
+                           (subgroup.supportedOperations & VK_SUBGROUP_FEATURE_BASIC_BIT) &&
+                           (subgroup.supportedOperations & VK_SUBGROUP_FEATURE_QUAD_BIT);
+        }
         const float priority = 1.0F;
         auto qci = vk<VkDeviceQueueCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO);
         qci.queueFamilyIndex = queueFamily;
@@ -1330,6 +1350,10 @@ void VulkanGpu::drawRdnaPipeline(const RdnaDraw& d) {
     const RdnaProgram& vs = v.graphicsPrograms[d.vertexProgram];
     const RdnaProgram& ps = v.graphicsPrograms[d.pixelProgram];
     if (!v.storageIndexing) throw std::runtime_error("Vulkan : indexation dynamique des images de stockage indisponible");
+    if (ps.quadExchange && !v.quadFragment) {
+        throw std::runtime_error("Vulkan : shader de pixels avec echanges entre les voies d'un quad, sans operations de quad des "
+                                 "sous-groupes en fragment (Vulkan 1.1)");
+    }
     Impl::DrawState state;
     state.depth = d.depth != kNoBuffer;
     state.depthTest = d.depthTest;
@@ -1492,6 +1516,7 @@ void VulkanGpu::drawRdnaPipeline(const RdnaDraw& d) {
 
 double VulkanGpu::translationSeconds() const { return impl_->translateSeconds; }
 bool VulkanGpu::exactFma() const { return impl_->float64; }
+bool VulkanGpu::quadOperations() const { return impl_->quadFragment; }
 bool VulkanGpu::clippingStatistics(uint64_t& invocations, uint64_t& primitives) const {
     impl_->flush();
     invocations = impl_->clipInvocations;

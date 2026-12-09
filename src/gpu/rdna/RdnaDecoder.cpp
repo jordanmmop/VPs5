@@ -453,9 +453,9 @@ std::string decode(std::span<const uint32_t> words, std::vector<Instruction>& ou
                 in.dst = Operand{static_cast<uint16_t>(((w1 >> 8) & 0xFF) + reg::Vgpr0),
                                  static_cast<uint8_t>(std::popcount(static_cast<unsigned>(in.dmask)))};
                 // Addresses, one VGPR each: x, y (image_load: integers), s, t (sampling: floats), then the LOD of
-                // image_sample_l; image_sample_b: the LOD bias first, then s, t (v0.16); contiguous from VADDR, or
-                // (NSA) VADDR then the bytes of the next words.
-                const unsigned addresses = in.op == Op::IMAGE_SAMPLE_L || in.op == Op::IMAGE_SAMPLE_B ? 3 : 2;
+                // image_sample_l; image_sample_b: the LOD bias first, then s, t (v0.16); image_sample_d: ds/dx, dt/dx,
+                // ds/dy, dt/dy, then s, t (v0.17); contiguous from VADDR, or (NSA) VADDR then the bytes of the next words.
+                const unsigned addresses = in.op == Op::IMAGE_SAMPLE_D ? 6 : in.op == Op::IMAGE_SAMPLE_L || in.op == Op::IMAGE_SAMPLE_B ? 3 : 2;
                 in.nsa = nsa != 0;
                 if (in.nsa && addresses - 1 > 4 * nsa) return fail(what + " : adresses NSA manquantes");
                 for (unsigned k = 0; k < addresses; ++k) {

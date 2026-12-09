@@ -21,16 +21,18 @@
 000094  v_interp_p1_f32_e64 v2, v0, attr1.x
 00009c  v_interp_p1ll_f16 v1, v0, attr0.x
 0000a4  image_sample_c v[0:3], v[4:6], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
-0000ac  image_sample_d v[0:3], v[4:9], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
-0000b4  image_sample_b_cl v[0:3], v[4:7], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
-0000bc  image_gather4 v[0:3], v[4:5], s[8:15], s[12:15] dmask:0x1 dim:SQ_RSRC_IMG_2D
-0000c4  image_sample v[0:3], v[4:5], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D unorm
-0000cc  image_sample v[0:3], v[4:6], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D_ARRAY
-0000d4  image_sample v[0:1], v[4:5], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D d16
-0000dc  image_load v[4:8], v[8:9], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm tfe
-0000e4  image_load v[4:7], v[8:10], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D_ARRAY unorm
-0000ec  v_add_f16_e32 v1, v2, v3
-0000f0  v_pk_add_f16 v1, v2, v3
-0000f8  v_cndmask_b32_e64 v8, v1, v2, exec_lo/*Invalid register, operand has 'SReg_1_XEXEC' register class*/
-000100  v_add_f32_sdwa v1, v2, v3 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_1 src1_sel:DWORD
-000108  v_mad_u32_u16 v1, v2, v3, v4 op_sel:[1,0,0,0]
+0000ac  image_sample_d_cl v[0:3], v[4:10], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
+0000b4  image_sample_c_d v[0:3], v[4:10], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
+0000bc  image_sample_cd v[0:3], v[4:9], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
+0000c4  image_sample_b_cl v[0:3], v[4:7], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D
+0000cc  image_gather4 v[0:3], v[4:5], s[8:15], s[12:15] dmask:0x1 dim:SQ_RSRC_IMG_2D
+0000d4  image_sample v[0:3], v[4:5], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D unorm
+0000dc  image_sample v[0:3], v[4:6], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D_ARRAY
+0000e4  image_sample v[0:1], v[4:5], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D d16
+0000ec  image_load v[4:8], v[8:9], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm tfe
+0000f4  image_load v[4:7], v[8:10], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D_ARRAY unorm
+0000fc  v_add_f16_e32 v1, v2, v3
+000100  v_pk_add_f16 v1, v2, v3
+000108  v_cndmask_b32_e64 v8, v1, v2, exec_lo/*Invalid register, operand has 'SReg_1_XEXEC' register class*/
+000110  v_add_f32_sdwa v1, v2, v3 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_1 src1_sel:DWORD
+000118  v_mad_u32_u16 v1, v2, v3, v4 op_sel:[1,0,0,0]

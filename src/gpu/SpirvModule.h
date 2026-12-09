@@ -46,7 +46,9 @@ inline constexpr uint32_t ExtInstImport = 11, ExtInst = 12, MemoryModel = 14, En
                    AtomicISub = 235, AtomicSMin = 236, AtomicUMin = 237, AtomicSMax = 238, AtomicUMax = 239, AtomicAnd = 240,
                    AtomicOr = 241, AtomicXor = 242,
                    // sampling (v0.15)
-                   TypeSampler = 26, TypeSampledImage = 27, SampledImage = 86, ImageSampleImplicitLod = 87, ImageSampleExplicitLod = 88;
+                   TypeSampler = 26, TypeSampledImage = 27, SampledImage = 86, ImageSampleImplicitLod = 87, ImageSampleExplicitLod = 88,
+                   // quad operations of the pixel shaders (v0.17, SPIR-V 1.3)
+                   GroupNonUniformQuadBroadcast = 365;
 }
 inline constexpr uint32_t kDecBlock = 2, kDecArrayStride = 6, kDecBuiltIn = 11, kDecFlat = 14, kDecLocation = 30,
                    kDecBinding = 33, kDecDescriptorSet = 34, kDecOffset = 35, kDecNoContraction = 42;
@@ -79,6 +81,7 @@ public:
     }
 
     std::vector<uint32_t> header, decorations, globals, code;
+    uint32_t version = 0x00010000U;  // SPIR-V 1.0; 1.3 for the quad operations (v0.17, Vulkan 1.1)
 
     uint32_t constant(uint32_t type, uint32_t bits) {
         const auto key = (uint64_t{type} << 32) | bits;
@@ -90,7 +93,7 @@ public:
     }
 
     std::vector<uint32_t> finish() const {
-        std::vector<uint32_t> out = {0x07230203U, 0x00010000U, 0 /* generator: unregistered */, next_, 0};
+        std::vector<uint32_t> out = {0x07230203U, version, 0 /* generator: unregistered */, next_, 0};
         out.insert(out.end(), header.begin(), header.end());
         out.insert(out.end(), decorations.begin(), decorations.end());
         out.insert(out.end(), globals.begin(), globals.end());

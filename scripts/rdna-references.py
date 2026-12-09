@@ -184,6 +184,10 @@ def subset_lines():
                       # v0.16: image_sample_b (bias, s, t)
                       "image_sample_b v[0:3], v[4:6], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D",
                       "image_sample_b v[2:3], [v7, v1, v0], s[0:7], s[4:7] dmask:0x6 dim:SQ_RSRC_IMG_2D glc",
+                      # v0.17: image_sample_d (ds/dx, dt/dx, ds/dy, dt/dy, s, t)
+                      "image_sample_d v[0:3], v[4:9], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D",
+                      "image_sample_d v[10:12], [v4, v9, v2, v7, v1, v3], s[24:31], s[4:7] dmask:0xb dim:SQ_RSRC_IMG_2D dlc",
+                      "image_sample_d v0, v[250:255], s[0:7], s[28:31] dmask:0x2 dim:SQ_RSRC_IMG_2D glc slc",
                       "image_load v[4:7], [v8, v2], s[12:19] dmask:0xf dim:SQ_RSRC_IMG_2D unorm",
                       "s_wqm_b32 exec_lo, exec_lo", "s_wqm_b32 s0, s1", "s_wqm_b32 s5, 0x12345678"]
         elif fmt == "SMEM":
@@ -294,7 +298,9 @@ REFUSED = [  # outside the subset: decoded far enough to be named, then refused
     "v_interp_p1_f32_e64 v2, v0, attr1.x",
     "v_interp_p1ll_f16 v1, v0, attr0.x",
     "image_sample_c v[0:3], v[4:6], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D",  # depth compare
-    "image_sample_d v[0:3], v[4:9], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D",  # given derivatives
+    "image_sample_d_cl v[0:3], v[4:10], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D",  # given derivatives, LOD clamp
+    "image_sample_c_d v[0:3], v[4:10], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D",  # depth compare, derivatives
+    "image_sample_cd v[0:3], v[4:9], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D",  # coarse derivatives
     "image_sample_b_cl v[0:3], v[4:7], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D",  # LOD bias and clamp
     "image_gather4 v[0:3], v[4:5], s[8:15], s[12:15] dmask:0x1 dim:SQ_RSRC_IMG_2D",
     "image_sample v[0:3], v[4:5], s[8:15], s[12:15] dmask:0xf dim:SQ_RSRC_IMG_2D unorm",  # texel coordinates

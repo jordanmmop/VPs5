@@ -78,7 +78,7 @@ struct Instruction {
     bool vop3 = false;    // VOP1 / VOP2 / VOPC instruction in the VOP3 (_e64) encoding
     Operand dst;          // VGPR (code >= 256) or SGPR-space destination
     Operand sdst;         // VOP3B carry / borrow mask (VOPC _e64: in dst)
-    std::array<Operand, 4> src{};  // 4: the sources of exp
+    std::array<Operand, 6> src{};  // 4: the sources of exp; 6: the addresses of image_sample_d (v0.17)
     uint8_t sources = 0;
     uint32_t literal = 0;
     uint16_t simm16 = 0;  // SOPK / SOPP

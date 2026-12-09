@@ -1,0 +1,22 @@
+000000  v_cvt_u32_f32_e32 v0, v5
+000004  v_cvt_u32_f32_e32 v1, v4
+000008  v_mov_b32_e32 v3, s32
+00000c  v_and_b32_e32 v0, 7, v0
+000010  v_lshlrev_b32_e32 v0, 4, v0
+000014  v_and_or_b32 v0, v1, 15, v0
+00001c  v_add_nc_u32_e32 v0, 1, v0
+000020  ds_swizzle_b32 v1, v0 offset:swizzle(QUAD_PERM,1,0,3,2)
+000028  ds_swizzle_b32 v2, v0 offset:swizzle(QUAD_PERM,3,3,0,0)
+000030  v_mov_b32_dpp v3, v0 quad_perm:[2,3,0,1] row_mask:0xf bank_mask:0xf
+000038  v_cvt_f32_u32_dpp v0, v0 quad_perm:[3,2,1,0] row_mask:0xf bank_mask:0xf bound_ctrl:1
+000040  v_cvt_f32_u32_e32 v3, v3
+000044  v_mul_f32_e32 v0, 0x3b808081, v0
+00004c  v_mul_f32_e32 v3, 0x3b808081, v3
+000054  s_waitcnt lgkmcnt(1)
+000058  v_cvt_f32_u32_e32 v1, v1
+00005c  s_waitcnt lgkmcnt(0)
+000060  v_cvt_f32_u32_e32 v2, v2
+000064  v_mul_f32_e32 v1, 0x3b808081, v1
+00006c  v_mul_f32_e32 v2, 0x3b808081, v2
+000074  exp mrt0 v1, v2, v3, v0 done vm
+00007c  s_endpgm

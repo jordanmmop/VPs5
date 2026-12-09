@@ -54,6 +54,7 @@ public:
         : p_(p), float64_(float64Fma) {
         vertex_ = p.vertex;
         pixelExport_ = p.pixelExport;
+        quad_ = p.pixelExport && p.quadExchange;
         if (vertex_) {
             pcBase_ = 16;
             pushWords = 28;  // + index buffer (v0.13): 24 = index size (0: none, 2, 4), 25 = offset, 26 = width
@@ -78,6 +79,10 @@ public:
         } else if (vertex_ || pixelExport_) {
             declareCommon();
             if (vertex_) m_.header.insert(m_.header.begin() + 2, {(2U << 16) | Op::Capability, 31U});
+            if (quad_) {  // v0.17: GroupNonUniform, GroupNonUniformQuad (SPIR-V 1.3)
+                m_.header.insert(m_.header.begin() + 2, {(2U << 16) | Op::Capability, 61U, (2U << 16) | Op::Capability, 68U});
+                m_.version = 0x00010300U;
+            }
             declareGraphics();
         } else {
             declare();
@@ -375,13 +380,14 @@ private:
     // texture's levels (an image of several levels when the slot has them), the LOD of image_sample computed by
     // Vulkan from the quad (ImplicitLod: its helper invocations), image_sample_b adds its first address as the Bias
     // operand (Vulkan keeps it in +-maxSamplerLodBias), image_sample_l gives its third one (Lod), image_sample_lz
-    // 0; the sampler keeps the LOD in [0, the slot's last level]. The descriptor and the sampler are those of fixed
+    // 0 (v0.17: image_sample_d its four derivatives, Grad); the sampler keeps the LOD in [0, the slot's last level].
+    // The descriptor and the sampler are those of fixed
     // slots (buildRdnaProgram); no texture (size 0): 0, as the reference.
     void imageSample(const rdna::Instruction& in) {
         const unsigned k = in.resource / 8, j = in.sampler / 8;
         const uint32_t vd = in.dst.code - Vgpr0;
-        const bool bias = in.op == RdnaOp::IMAGE_SAMPLE_B;
-        const unsigned first = bias ? 1 : 0;
+        const bool bias = in.op == RdnaOp::IMAGE_SAMPLE_B, grad = in.op == RdnaOp::IMAGE_SAMPLE_D;
+        const unsigned first = bias ? 1 : grad ? 4 : 0;
         const uint32_t coord = op(Op::CompositeConstruct, tV2Float_,
                                   {asFloat(ld(v_[in.src[first].code - Vgpr0])), asFloat(ld(v_[in.src[first + 1].code - Vgpr0]))});
         const uint32_t sampled = op(Op::SampledImage, tSampledImage_, {op(Op::Load, tImage, {vTex[k]}), op(Op::Load, tSampler_, {vSamplers_[j]})});
@@ -391,6 +397,11 @@ private:
         } else if (bias) {
             const uint32_t b = asFloat(ld(v_[in.src[0].code - Vgpr0]));
             Module::emit(m_.code, Op::ImageSampleImplicitLod, {tV4Float, texel, sampled, coord, 0x1 /* Bias */, b});
+        } else if (grad) {  // v0.17: image_sample_d, the derivatives given (Grad: dx = (ds/dx, dt/dx), dy = (ds/dy, dt/dy))
+            auto a = [&](unsigned n) { return asFloat(ld(v_[in.src[n].code - Vgpr0])); };
+            const uint32_t dx = op(Op::CompositeConstruct, tV2Float_, {a(0), a(1)});
+            const uint32_t dy = op(Op::CompositeConstruct, tV2Float_, {a(2), a(3)});
+            Module::emit(m_.code, Op::ImageSampleExplicitLod, {tV4Float, texel, sampled, coord, 0x4 /* Grad */, dx, dy});
         } else {
             const uint32_t lod = in.op == RdnaOp::IMAGE_SAMPLE_L ? asFloat(ld(v_[in.src[2].code - Vgpr0])) : f32(0.0F);
             Module::emit(m_.code, Op::ImageSampleExplicitLod, {tV4Float, texel, sampled, coord, 0x2 /* Lod */, lod});
@@ -657,6 +668,29 @@ private:
         return {op(Op::IAdd, tUint, {row, op(Op::BitwiseXor, tUint, {i, n})}), boolTrue()};
     }
 
+    // v0.17 (pixel shaders with quad exchanges): the value of quad lane k (OpGroupNonUniformQuadBroadcast; every
+    // invocation of the quad executes it, the program having no branch), then the value of the lane chosen by the
+    // 2-bit fields of `perm` (the field of this lane's place), and whether that lane is in EXEC.
+    uint32_t quadLane(uint32_t value, uint32_t k) {
+        return op(Op::GroupNonUniformQuadBroadcast, tUint, {u32(3) /* Subgroup */, value, u32(k)});
+    }
+    std::pair<uint32_t, uint32_t> quadPick(uint32_t value, uint32_t perm) {
+        const uint32_t sel = op(Op::BitwiseAnd, tUint, {op(Op::ShiftRightLogical, tUint, {u32(perm & 0xFFU), op(Op::IMul, tUint, {quadIndex_, u32(2)})}), u32(3)});
+        const uint32_t exec = op(Op::BitwiseAnd, tUint, {ld(s_[ExecLo]), u32(1)});
+        std::array<uint32_t, 4> v{}, e{};
+        for (uint32_t k = 0; k < 4; ++k) {
+            v[k] = quadLane(value, k);
+            e[k] = quadLane(exec, k);
+        }
+        uint32_t pv = v[3], pe = e[3];
+        for (uint32_t k = 3; k-- > 0;) {
+            const uint32_t is = op(Op::IEqual, tBool, {sel, u32(k)});
+            pv = op(Op::Select, tUint, {is, v[k], pv});
+            pe = op(Op::Select, tUint, {is, e[k], pe});
+        }
+        return {pv, isTrue(pe)};
+    }
+
     void declareCompute() {
         std::vector<uint32_t>& g = m_.globals;
         declareBuffers(0, false);
@@ -782,6 +816,10 @@ private:
     // Pixel shader: i, j = the interpolated coordinates of the 2nd and 3rd vertices; v_interp_* computes
     // P0 + P10 i + P20 j from the flat parameters, as the interpreter does.
     bool vertex_ = false, pixelExport_ = false;
+    // v0.17: a pixel shader with quad exchanges: the helper invocations start outside EXEC, the other lanes of the
+    // quad are read with OpGroupNonUniformQuadBroadcast (quadIndex_: this lane's place, 0 TL, 1 TR, 2 BL, 3 BR).
+    bool quad_ = false;
+    uint32_t vHelper_ = 0, quadIndex_ = 0;
     uint32_t pcBase_ = 0;  // first push constant of the buffers (16 in a vertex shader)
     uint32_t tV3Float_ = 0, vVertexIndex_ = 0, vPosition_ = 0, vBary_ = 0, vBaryLinear_ = 0;
     std::vector<std::array<uint32_t, 3>> vParams_;           // [parameter][vertex]: uvec4
@@ -839,6 +877,12 @@ private:
             Module::emit(g, Op::TypeVector, {tV4Uint_, tUint, 4});
             vFragCoord = variable(tPtrInV4, kInput);
             Module::emit(m_.decorations, Op::Decorate, {vFragCoord, kDecBuiltIn, kBuiltInFragCoord});
+            if (quad_) {
+                const uint32_t tPtrInBool = m_.id();
+                Module::emit(g, Op::TypePointer, {tPtrInBool, kInput, tBool});
+                vHelper_ = variable(tPtrInBool, kInput);
+                Module::emit(m_.decorations, Op::Decorate, {vHelper_, kDecBuiltIn, 23 /* HelperInvocation */});
+            }
             for (unsigned t = 0; t < kRdnaMaxTargets; ++t) {
                 if (!((p_.exportMask >> t) & 1)) continue;
                 vOuts_[t] = variable(tPtrOutV4, kOutput);
@@ -903,6 +947,7 @@ private:
             w.push_back(vPosition_);
         } else {
             w.push_back(vFragCoord);
+            if (vHelper_) w.push_back(vHelper_);
             for (uint32_t o : vOuts_) {
                 if (o) w.push_back(o);
             }
@@ -1023,6 +1068,14 @@ private:
         for (unsigned k = 0; k < 8; ++k) st(s_[32 + k], pushConstant(k));
         st(s_[ExecLo], u32(1));
         for (auto& v : v_) st(v, u32(0));
+        if (quad_) {  // v0.17: as the reference, the helper lanes start inactive; this lane's place in its quad
+            st(s_[ExecLo], op(Op::Select, tUint, {op(Op::Load, tBool, {vHelper_}), u32(0), u32(1)}));
+            const uint32_t fc = op(Op::Load, tV4Float, {vFragCoord});
+            const uint32_t x = op(Op::ConvertFToU, tUint, {op(Op::CompositeExtract, tFloat, {fc, 0})});
+            const uint32_t y = op(Op::ConvertFToU, tUint, {op(Op::CompositeExtract, tFloat, {fc, 1})});
+            quadIndex_ = op(Op::BitwiseOr, tUint, {op(Op::BitwiseAnd, tUint, {x, u32(1)}),
+                                                   op(Op::ShiftLeftLogical, tUint, {op(Op::BitwiseAnd, tUint, {y, u32(1)}), u32(1)})});
+        }
         const uint32_t bary = op(Op::Load, tV3Float_, {vBary_});
         const uint32_t linear = op(Op::Load, tV3Float_, {vBaryLinear_});
         const uint32_t frag = op(Op::Load, tV4Float, {vFragCoord});
@@ -1241,6 +1294,10 @@ private:
                     for (uint32_t k = 0; k < n; ++k) vwrite(data + k, values[k], on);
                 }
             }
+        } else if (quad_ && in.op == RdnaOp::DS_SWIZZLE_B32) {  // v0.17: quad mode (offset bit 15), 0 from an inactive lane
+            const uint32_t on = active();
+            const auto [value, srcOn] = quadPick(ld(v_[in.src[0].code - Vgpr0]), in.memOffset);
+            vwrite(in.dst.code - Vgpr0, op(Op::Select, tUint, {srcOn, value, u32(0)}), on);
         } else if (in.op == RdnaOp::DS_BPERMUTE_B32 || in.op == RdnaOp::DS_SWIZZLE_B32) {
             crossLaneDs(in);
         } else {  // LDS
@@ -1441,6 +1498,12 @@ private:
                 uint32_t x = bor(a, op(Op::ShiftRightLogical, tUint, {a, u32(1)}));
                 x = bor(x, op(Op::ShiftRightLogical, tUint, {x, u32(2)}));
                 d = op(Op::IMul, tUint, {band(x, u32(0x11111111U)), u32(0xF)});
+                if (quad_) {  // v0.17: the whole quad (bit 0 of each of its lanes)
+                    const uint32_t bit0 = band(a, u32(1));
+                    uint32_t any = quadLane(bit0, 0);
+                    for (uint32_t k = 1; k < 4; ++k) any = bor(any, quadLane(bit0, k));
+                    d = op(Op::Select, tUint, {isTrue(any), bor(d, u32(0xF)), d});
+                }
                 sccFromD = true;
                 break;
             }
@@ -1567,7 +1630,12 @@ private:
 
     void vector(const rdna::Instruction& in) {
         if (wave_ && crossLaneVector(in)) return;
-        if (in.dpp) {  // DPP16 (wave model): source 0 from the lane given by the control
+        if (in.dpp && quad_) {  // v0.17: quad_perm in a pixel shader (every row and bank: checked by the validation)
+            const auto [value, srcOn] = quadPick(ld(v_[in.src[0].code - Vgpr0]), in.dppCtrl);
+            const uint32_t valid = in.fetchInactive ? boolTrue() : srcOn;
+            dppSrc0_ = op(Op::Select, tUint, {valid, value, u32(0)});
+            dppOn_ = in.boundCtrl ? boolTrue() : valid;
+        } else if (in.dpp) {  // DPP16 (wave model): source 0 from the lane given by the control
             const uint32_t exec = ld(s_[ExecLo]);
             const auto [src, inRow] = dppLane(in.dppCtrl);
             const uint32_t base = publish(ld(v_[in.src[0].code - Vgpr0]));

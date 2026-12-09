@@ -356,7 +356,22 @@ std::string buildRdnaProgram(std::span<const uint32_t> words, uint32_t flags, Rd
         const bool crossDs = in.op == Op::DS_BPERMUTE_B32 || in.op == Op::DS_SWIZZLE_B32;
         const bool memory = f == Format::SMEM || f == Format::MUBUF || (f == Format::DS && !crossDs);
         const bool vertexLoad = out.vertex && (f == Format::SMEM || (f == Format::MUBUF && !isMemoryStore(in.op)));
-        if (!out.compute && !vertexLoad &&
+        // v0.17: a pixel shader exchanges values inside its 2 x 2 quads (the derivatives): DPP quad_perm on every row
+        // and bank (the position of a quad in its wave is not fixed: Vulkan does not know it), ds_swizzle_b32 in
+        // quad mode (offset bit 15). The other exchanges cross the quads: refused.
+        const bool quadDpp = in.dpp && in.dppCtrl <= 0xFF;
+        const bool quadSwizzle = in.op == Op::DS_SWIZZLE_B32 && (in.memOffset & 0x8000);
+        if (out.pixelExport && (quadDpp || quadSwizzle)) {
+            if (quadDpp && (in.rowMask != 0xF || in.bankMask != 0xF)) {
+                return where + " : DPP d'un shader de pixels avec row_mask ou bank_mask partiel (la place d'un quad dans "
+                               "sa vague n'est pas fixee)";
+            }
+            out.quadExchange = true;
+        } else if (out.pixelExport && isCrossLane(in) && in.op != Op::V_READFIRSTLANE_B32) {
+            return where + " : un shader de pixels n'echange des valeurs qu'entre les voies d'un quad (DPP quad_perm, "
+                           "ds_swizzle_b32 en mode quad)";
+        }
+        if (!out.compute && !vertexLoad && !(out.pixelExport && (quadDpp || quadSwizzle)) &&
             (memory || in.op == Op::S_BARRIER || (isCrossLane(in) && in.op != Op::V_READFIRSTLANE_B32))) {
             return where + (out.vertex ? " : un shader de sommets lit les tampons ; LDS, ecritures, barrieres et operations "
                                          "entre voies reservees aux shaders de calcul"
@@ -407,6 +422,17 @@ std::string buildRdnaProgram(std::span<const uint32_t> words, uint32_t flags, Rd
         for (unsigned k = 0; k < in.sources; ++k) {
             const uint16_t c = in.src[k].code;
             if (c >= reg::Vgpr0 + 4 && c < reg::Vgpr0 + 8) out.usesFloat = true;
+        }
+    }
+    // v0.17: the quad exchanges read the other invocations of the quad in the SPIR-V translation, one invocation per
+    // lane: the four lanes must go through the same instructions, so no branch in such a pixel shader.
+    if (out.quadExchange) {
+        for (const rdna::Instruction& in : out.code) {
+            if (isBranch(in.op)) {
+                return std::format("octet 0x{:X} ({}) : branchement dans un shader de pixels qui echange des valeurs entre les "
+                                   "voies d'un quad (les quatre voies doivent passer par les memes instructions)",
+                                   in.offset, disassemble(in));
+            }
         }
     }
     // v0.15: the descriptors and samplers of image_sample* are registers the program never writes (Vulkan's sampler
@@ -819,15 +845,25 @@ std::string runUntilBarrier(const RdnaProgram& p, WaveRun& run, const Env& env) 
     // bottom-left lanes whether active or not (helper lanes: s_wqm_b32), in double: dsdx = (s_TR - s_TL) W,
     // dtdx = (t_TR - t_TL) H, dsdy = (s_BL - s_TL) W, dtdy = (t_BL - t_TL) H (W x H: level 0),
     // lambda = 0.5 log2(max(dsdx^2 + dtdx^2, dsdy^2 + dtdy^2)).
+    auto lodOf = [](double dsdx, double dtdx, double dsdy, double dtdy) -> double {
+        const double x = dsdx * dsdx + dtdx * dtdx, y = dsdy * dsdy + dtdy * dtdy;
+        if (std::isnan(x) || std::isnan(y)) return std::numeric_limits<double>::quiet_NaN();
+        return 0.5 * std::log2(std::max(x, y));
+    };
     auto quadLod = [&](unsigned vs, unsigned vt, unsigned l, uint32_t wd, uint32_t ht) -> double {
         const unsigned q = l & ~3U;
         const double s0 = f(w.vr(vs, q)), t0 = f(w.vr(vt, q));
         const double W = wd, H = ht;
         const double dsdx = (static_cast<double>(f(w.vr(vs, q + 1))) - s0) * W, dtdx = (static_cast<double>(f(w.vr(vt, q + 1))) - t0) * H;
         const double dsdy = (static_cast<double>(f(w.vr(vs, q + 2))) - s0) * W, dtdy = (static_cast<double>(f(w.vr(vt, q + 2))) - t0) * H;
-        const double x = dsdx * dsdx + dtdx * dtdx, y = dsdy * dsdy + dtdy * dtdy;
-        if (std::isnan(x) || std::isnan(y)) return std::numeric_limits<double>::quiet_NaN();
-        return 0.5 * std::log2(std::max(x, y));
+        return lodOf(dsdx, dtdx, dsdy, dtdy);
+    };
+    // image_sample_d (v0.17): the same formula from the derivatives of the lane's own addresses (floats, in texture
+    // coordinates: ds/dx, dt/dx, ds/dy, dt/dy), each multiplied by W or H in double.
+    auto givenLod = [&](const rdna::Instruction& in, unsigned l, uint32_t wd, uint32_t ht) -> double {
+        auto at = [&](unsigned k) { return static_cast<double>(f(w.vr(in.src[k].code - reg::Vgpr0, l))); };
+        const double W = wd, H = ht;
+        return lodOf(at(0) * W, at(1) * H, at(2) * W, at(3) * H);
     };
     // The levels of a texture of `levels` levels sampled at lambda (section 15): NaN -> 0, d = lambda clamped to
     // [0, q] (q = last level, also kept under the sampler's maximum LOD); nearest level: 0 when d <= 0.5, otherwise
@@ -1089,7 +1125,7 @@ std::string runUntilBarrier(const RdnaProgram& p, WaveRun& run, const Env& env) 
                 const unsigned rs = in.resource;
                 const uint32_t slot = w.s[rs], wd = w.s[rs + 1], ht = w.s[rs + 2], levels = w.s[rs + 3];
                 const bool sampling = in.op != Op::IMAGE_LOAD, bias = in.op == Op::IMAGE_SAMPLE_B;
-                const unsigned first = bias ? 1 : 0;  // image_sample_b: bias, s, t
+                const unsigned first = bias ? 1 : in.op == Op::IMAGE_SAMPLE_D ? 4 : 0;  // _b: bias, s, t; _d: 4 derivatives, s, t
                 const unsigned vx = in.src[first].code - reg::Vgpr0, vy = in.src[first + 1].code - reg::Vgpr0, vd = in.dst.code - reg::Vgpr0;
                 const unsigned ss = in.sampler;
                 // Every lane's level of detail first: the instruction may write the addresses of its quad.
@@ -1098,6 +1134,8 @@ std::string runUntilBarrier(const RdnaProgram& p, WaveRun& run, const Env& env) 
                     if (!((exec >> l) & 1)) continue;
                     if (in.op == Op::IMAGE_SAMPLE_L) {
                         lambda[l] = static_cast<double>(f(w.vr(in.src[2].code - reg::Vgpr0, l)));
+                    } else if (in.op == Op::IMAGE_SAMPLE_D) {
+                        lambda[l] = givenLod(in, l, wd, ht);
                     } else if (in.op == Op::IMAGE_SAMPLE || bias) {
                         lambda[l] = quadLod(vx, vy, l, wd, ht);
                         // The bias (its first address), kept in [-16, 16] (maxSamplerLodBias of llvmpipe).

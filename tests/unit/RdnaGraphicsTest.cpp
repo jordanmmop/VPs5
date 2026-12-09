@@ -257,14 +257,15 @@ TEST(RdnaGraphicsSpirvTest, TranslatedShadersAreValidModules) {
     std::filesystem::create_directories(dir);
     for (const char* name : {"gfx_vs_basic", "gfx_vs_transform", "gfx_ps_colour", "gfx_ps_texture", "gfx_ps_bits", "gfx_ps_checker",
                              "gfx_ps_gbuffer", "gfx_ps_mrt8", "gfx_ps_sample", "gfx_ps_sample_uv", "gfx_ps_mip",
-                             "gfx_ps_mip_bias"}) {
+                             "gfx_ps_mip_bias", "gfx_ps_deriv", "gfx_ps_swizzle", "gfx_ps_grad"}) {
         const RdnaProgram p = loadGraphics(name);
         for (const bool float64 : {false, true}) {
             const std::vector<uint32_t> spirv = translateRdnaGraphicsToSpirv(p, float64);
             ASSERT_FALSE(spirv.empty()) << name;
             const auto file = dir / std::format("{}{}.spv", name, float64 ? "-f64" : "");
             std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(spirv.data()), static_cast<std::streamsize>(spirv.size() * 4));
-            const std::string cmd = std::format("\"{}\" --target-env vulkan1.0 \"{}\"", tool, file.string());
+            // v0.17: the quad operations need SPIR-V 1.3 (Vulkan 1.1).
+            const std::string cmd = std::format("\"{}\" --target-env vulkan1.{} \"{}\"", tool, p.quadExchange ? 1 : 0, file.string());
             EXPECT_EQ(std::system(cmd.c_str()), 0) << name << (float64 ? " (FMA en doubles)" : "");
             if (!float64) {
                 std::cout << std::format("[ rdna ] {} : {} instructions RDNA 2 -> {} mots SPIR-V\n", name, p.code.size(), spirv.size());
