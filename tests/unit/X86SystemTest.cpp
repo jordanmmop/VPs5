@@ -277,14 +277,14 @@ TEST(X86JitTest, TranslatedCodeGivesExactlyTheInterpreterResults) {
                           {"threadfault", 0}, {"spin", 1'234'567}, {"benchmark", 0}, {"parallel", 0},
                           {"vector", 0},   {"calls", 0},     {"gpu", 0},         {"shaders", 0},
                           {"rdna", 0},     {"compute", 0},   {"graphics", 0},    {"scene3d", 0},
-                          {"gbuffer", 0},  {"sampling", 0}, {"mipmaps", 0}};
+                          {"gbuffer", 0},  {"sampling", 0}, {"mipmaps", 0}, {"derivatives", 0}};
     // Programs whose blocks run often enough to be translated (simd: vector
     // code, left to the interpreter; the others run most blocks only once).
     const std::set<std::string> translatedAtThreshold2 = {"fibonacci", "heap", "tls",       "threads",
                                                           "syscalls",  "spin", "benchmark", "parallel",
                                                           "vector",    "calls",  "gpu",       "shaders", "rdna",
                                                           "compute", "graphics", "scene3d", "gbuffer",
-                                                          "sampling", "mipmaps"};
+                                                          "sampling", "mipmaps", "derivatives"};
     for (const Case& c : cases) {
         for (const char* kind : {"static", "pie"}) {
             const std::string name = std::string(c.program) + "-" + kind;
@@ -627,6 +627,20 @@ const char* const kMipmapsOutput =
     "3 niveaux dans les 47 lignes de la surface : -22\n"
     "5 niveaux pour un niveau 0 de 4 x 4 : -22\n"
     "bits 31 a 18 : -22\n";
+// Output of the x86-64 program derivatives (v0.17), recomputed by scripts/x86-test-outputs.py derivatives: exchanges
+// between the lanes of the quads 2 x 2 (DPP quad_perm in whole quad mode: fine and coarse derivatives on 4 targets,
+// clipped at the view volume; ds_swizzle_b32 and DPP in exact mode), image_sample_d (constant derivatives, then the
+// fine ones), then 3 refusals (docs/gpu-rdna.md section 16).
+const char* const kDerivativesOutput =
+    "chargement : 0\n"
+    "derivees fines et grossieres, carre (4 cibles) : 16097338062730862629\n"
+    "derivees fines et grossieres, perspective (4 cibles, decoupage) : 2475713575754500226\n"
+    "ds_swizzle et DPP en mode exact (perspective) : 5004776439359634776\n"
+    "image_sample_d, derivees constantes (3 niveaux de detail x 4 etats) : 195476999409301884\n"
+    "image_sample_d, derivees fines (4 etats) : 11233590209905782886\n"
+    "DPP row_shl dans un shader de pixels : -22\n"
+    "branchement et echange dans un quad : -22\n"
+    "DPP quad_perm sur une partie des rangees : -22\n";
 }  // namespace
 
 TEST(X86RdnaTest, ProgramsGiveTheExpectedImagesInEveryMode) {
@@ -1131,6 +1145,84 @@ TEST(X86MipmapsTest, VulkanLevelsOfDetailAreMeasured) {
             std::cout << std::format("[ mipmaps ] {} : {} : {} pixel(s) different(s), ecart max {}\n", kind, gr.what, differing, maxDifference);
             if (g.device.find("llvmpipe") != std::string::npos && gr.first == 47) {
                 EXPECT_LE(maxDifference, 1U) << kind;
+            }
+        }
+    }
+}
+
+TEST(X86DerivativesTest, QuadExchangesGiveTheExpectedImagesInEveryMode) {
+    for (const char* kind : {"static", "pie"}) {
+        for (const auto& [m, jit] : {std::pair<Mode, bool>{kModes[0], false}, {kModes[2], true}}) {
+            auto processor = gpu::CommandProcessor::create(gpu::Mode::Reference).value();
+            SystemConfig cfg;
+            cfg.cores = 4;
+            cfg.parallel = m.parallel;
+            cfg.lockstep = m.lockstep;
+            cfg.quantum = 997;
+            cfg.jit.enabled = jit;
+            cfg.gpu = processor.get();
+            auto r = runSystem(load(std::string("derivatives-") + kind), cfg);
+            ASSERT_TRUE(r);
+            EXPECT_EQ(r.value().stop.reason, StopReason::Exited) << r.value().stop.message;
+            EXPECT_EQ(r.value().output, kDerivativesOutput) << kind << " " << m.name << " jit " << jit;
+            const gpu::GpuReport g = processor->report();
+            EXPECT_EQ(g.rdnaGraphicsLoaded, 4U);
+            EXPECT_EQ(g.rdnaDraws, 19U);  // 2 with DRAW_RDNA_MRT, 1 ds_swizzle, 16 image_sample_d
+            EXPECT_EQ(g.rdnaDrawsMrt, 2U);
+            EXPECT_EQ(g.rdnaTriangles, 434U);
+            EXPECT_EQ(g.clipReference.clipped, 19U);  // the draws on 4 targets: no guard band
+            EXPECT_EQ(g.rejected, 3U);
+            ASSERT_EQ(g.errors.size(), 3U);
+            EXPECT_NE(g.errors[0].find("n'echange des valeurs qu'entre les voies d'un quad"), std::string::npos);
+            EXPECT_NE(g.errors[1].find("branchement dans un shader de pixels qui echange des valeurs"), std::string::npos);
+            EXPECT_NE(g.errors[2].find("row_mask ou bank_mask partiel"), std::string::npos);
+        }
+    }
+}
+
+// Compare mode: the quad operations of Vulkan (llvmpipe here) against the reference after each submission
+// (docs/gpu-rdna.md section 16): the square's derivatives and the exchanges in exact mode identical; the coarse
+// derivatives of u interpolated in perspective and image_sample_d (llvmpipe's level of detail) measured.
+TEST(X86DerivativesTest, VulkanQuadOperationsAreCompared) {
+    auto v = gpu::VulkanGpu::create();
+    if (!v) {
+        GTEST_SKIP() << v.error();
+    }
+    if (!v.value()->quadOperations()) {
+        GTEST_SKIP() << "Vulkan sans operations de quad en fragment";
+    }
+    for (const char* kind : {"static", "pie"}) {
+        auto processor = gpu::CommandProcessor::create(gpu::Mode::Compare).value();
+        SystemConfig cfg;
+        cfg.cores = 2;
+        cfg.gpu = processor.get();
+        auto r = runSystem(load(std::string("derivatives-") + kind), cfg);
+        ASSERT_TRUE(r);
+        EXPECT_EQ(r.value().output, kDerivativesOutput) << kind;  // the guest reads the reference images
+        const gpu::GpuReport g = processor->report();
+        EXPECT_EQ(g.differingPixelsExact, 0U) << kind;
+        // Load, 2 x (draw on 4 targets + 3 read backs), ds_swizzle, 12 + 4 image_sample_d, 3 refusals.
+        ASSERT_EQ(g.history.size(), 29U);
+        struct Group {
+            const char* what;
+            unsigned first, count;
+            bool identical;
+        };
+        const Group groups[] = {{"carre, derivees de f et de u (4 cibles)", 1, 1, true},
+                                {"perspective, derivees de f et de u (4 cibles)", 5, 1, false},
+                                {"ds_swizzle et DPP en mode exact", 9, 1, true},
+                                {"image_sample_d, derivees constantes (12 dessins)", 10, 12, false},
+                                {"image_sample_d, derivees fines (4 dessins)", 22, 4, false}};
+        for (const Group& gr : groups) {
+            uint64_t differing = 0;
+            unsigned maxDifference = 0;
+            for (unsigned k = 0; k < gr.count; ++k) {
+                differing += g.history[gr.first + k].differing;
+                maxDifference = std::max(maxDifference, g.history[gr.first + k].maxDifference);
+            }
+            std::cout << std::format("[ derivatives ] {} : {} : {} pixel(s) different(s), ecart max {}\n", kind, gr.what, differing, maxDifference);
+            if (gr.identical) {
+                EXPECT_EQ(differing, 0U) << kind << " : " << gr.what;
             }
         }
     }

@@ -15,8 +15,9 @@ rasterizer with 8 subpixel bits, barycentrics, v_interp_* with exact FMA). v0.13
 indices, depth test and blending; the clipping counts on stderr); v0.14 its clipping (rejection, guard band)
 and gbuffer (several targets, depth written by the shader, face culling).
 v0.15 adds sampling (the project's sampler), v0.16 mipmaps (quads 2 x 2 with helper lanes, levels, implicit level
-of detail, bias).
-Usage: scripts/x86-test-outputs.py [vector|calls|gpu|shaders|rdna|compute|graphics|scene3d|gbuffer|sampling|mipmaps]
+of detail, bias), v0.17 derivatives (exchanges between the lanes of the quads, image_sample_d).
+Usage: scripts/x86-test-outputs.py [vector|calls|gpu|shaders|rdna|compute|graphics|scene3d|gbuffer|sampling|mipmaps|
+                                    derivatives]
        (all by default)
 """
 import sys
@@ -1686,13 +1687,152 @@ def mipmaps():
     return out
 
 
+def derivatives():
+    """The x86-64 program derivatives (v0.17): exchanges between the lanes of the quads 2 x 2 in pixel shaders.
+    gfx_ps_deriv (DPP quad_perm in whole quad mode: the fine derivatives of f = (x x) c0 + y c1 from the pixel centre,
+    the coarse ones of u interpolated) on 4 targets, so clipped at the view volume (no guard band), on a square
+    covering the target then on triangles in perspective; gfx_ps_swizzle (exact mode: ds_swizzle_b32 and DPP with
+    bound_ctrl read 0 from a lane outside EXEC, DPP without it keeps the value of the lane); gfx_ps_grad
+    (image_sample_d: the level of detail from the derivatives given, per lane). From the LLVM IR sources and
+    docs/gpu-rdna.md sections 11 to 16."""
+    st = [0x3A7B0017DE21]
+    def nxt():
+        st[0] = (st[0] * 6364136223846793005 + 1442695040888963407) & M64
+        return st[0] >> 33
+    W, H, N = 64, 48, 72
+    texa = []
+    for l in range(6):  # surface 3, 32 x 47
+        lw, lh = max(1, 32 >> l), max(1, 24 >> l)
+        texa.append(([nxt() & M32 for _ in range(lw * lh)], lw, lh))
+    def state(bilinear, au, av, mip_linear, levels):
+        return bilinear | au << 1 | av << 3 | mip_linear << 5 | (levels - 1) << 6
+    def fl(x):  # float mode 0x00: f32 denormals flushed, overflow to infinity
+        return flush(f32s(x))
+    def vertex(x, y, w):
+        v = [f32(x * w), f32(y * w), f32(0.5 * w), w]
+        v += [f32_round(Fraction(nxt() % 256, 255)) for _ in range(4)]
+        v += [float(nxt() % 1024) / 1024.0, float(nxt() % 1024) / 1024.0, 0.0, 0.0]
+        return v
+    def bits(u):
+        return struct.unpack("<f", struct.pack("<I", u))[0]
+    def word(x):
+        return struct.unpack("<I", struct.pack("<f", x))[0]
+    def image_hash(px):
+        return fnv(b"".join(v.to_bytes(4, "little") for v in px))
+    def interp(params, attr, chan, i, j):
+        p0, p1, p2 = (params[k][attr][chan] for k in range(3))
+        return fma_ieee(fl(p2 - p0), j, fma_ieee(fl(p1 - p0), i, p0))
+    def build_quads(vertices, guard):  # (qx, qy, mask, [(x, y, u, v)] x 4): the 4 lanes of each quad
+        quads = []
+        for t0 in range(0, len(vertices), 3):
+            tri = [(v[0:4], [v[4:8], [v[8], v[9], 0.0, 1.0]]) for v in vertices[t0:t0 + 3]]  # gfx_vs_basic
+            poly, _ = clip_polygon([(tri[k][0], [1.0 if c == k else 0.0 for c in range(3)]) for k in range(3)], guard)
+            params = [p for _, p in tri]
+            for f in range(1, len(poly) - 1):
+                sub = [poly[0], poly[f], poly[f + 1]]
+                screen, ws = [], []
+                for pos, _ in sub:
+                    x, y, z, w = pos
+                    fx = f32(f32(32.0 * f32(x / w)) + 32.0)
+                    fy = f32(f32(24.0 * f32(y / w)) + 24.0)
+                    screen.append((round(fx * 256.0), round(fy * 256.0)))
+                    ws.append(w)
+                def compose(cf, corner):
+                    return cf[0] * sub[0][1][corner] + cf[1] * sub[1][1][corner] + cf[2] * sub[2][1][corner]
+                for qx, qy, mask, weights in raster_quads(screen[0], screen[1], screen[2], W, H, 256):
+                    lanes = []
+                    for k, (la, lb, lc) in enumerate(weights):
+                        qa, qb, qc = la / ws[0], lb / ws[1], lc / ws[2]
+                        total = qa + qb + qc
+                        beta = (ieee_div(qa, total), ieee_div(qb, total), ieee_div(qc, total))
+                        i, j = f32s(compose(beta, 1)), f32s(compose(beta, 2))
+                        lanes.append((qx + (k & 1) + 0.5, qy + (k >> 1) + 0.5, interp(params, 1, 0, i, j), interp(params, 1, 1, i, j)))
+                    quads.append((qx, qy, mask, lanes))
+        return quads
+    right, left, bottom, top = (1, 1, 3, 3), (0, 0, 2, 2), (2, 3, 2, 3), (0, 1, 0, 1)
+
+    def deriv(quads, c0, c1):  # gfx_ps_deriv: the 4 targets, each pixel holding the 32 bits of its float
+        imgs = [[0xFF302010] * (W * H) for _ in range(4)]
+        for qx, qy, mask, lanes in quads:
+            f = [fl(fl(fl(x * x) * c0) + fl(y * c1)) for x, y, _, _ in lanes]
+            u = [ln[2] for ln in lanes]
+            for k in range(4):
+                if mask >> k & 1:
+                    p = (qy + (k >> 1)) * W + qx + (k & 1)
+                    imgs[0][p] = word(fl(f[right[k]] - f[left[k]]))
+                    imgs[1][p] = word(fl(f[bottom[k]] - f[top[k]]))
+                    imgs[2][p] = word(fl(u[1] - u[0]))
+                    imgs[3][p] = word(fl(u[2] - u[0]))
+        return fnv(b"".join(v.to_bytes(4, "little") for img in imgs for v in img))
+
+    def swizzle(quads, c0):  # gfx_ps_swizzle in exact mode
+        px = [0xFF302010] * (W * H)
+        for qx, qy, mask, lanes in quads:
+            n = [1 + (int(x) % 16) + 16 * (int(y) % 8) for x, y, _, _ in lanes]
+            def read(lane, otherwise):
+                return n[lane] if mask >> lane & 1 else otherwise
+            for k in range(4):
+                if mask >> k & 1:
+                    r, g = read((1, 0, 3, 2)[k], 0), read((3, 3, 0, 0)[k], 0)
+                    b, a = read((2, 3, 0, 1)[k], c0), read((3, 2, 1, 0)[k], 0)
+                    px[(qy + (k >> 1)) * W + qx + (k & 1)] = r | g << 8 | b << 16 | a << 24
+        return image_hash(px)
+
+    def grad(quads, stt, c):  # gfx_ps_grad: image_sample_d of texture A at (s, t), the derivatives given
+        px = [0xFF302010] * (W * H)
+        for qx, qy, mask, lanes in quads:
+            s = [fl(fl(ln[2] * c[0]) + c[1]) for ln in lanes]
+            t = [fl(fl(ln[3] * c[2]) + c[3]) for ln in lanes]
+            for k in range(4):
+                if not mask >> k & 1:
+                    continue
+                sdx, tdx = fl(s[right[k]] - s[left[k]]), fl(t[right[k]] - t[left[k]])
+                sdy, tdy = fl(s[bottom[k]] - s[top[k]]), fl(t[bottom[k]] - t[top[k]])
+                dsdx, dtdx = fl(fl(sdx * c[4]) + c[6]), fl(tdx * c[4])
+                dsdy, dtdy = fl(sdy * c[5]), fl(fl(tdy * c[5]) + c[7])
+                a, b, cc, d = dsdx * 32.0, dtdx * 24.0, dsdy * 32.0, dtdy * 24.0
+                x2, y2 = a * a + b * b, cc * cc + d * d
+                m = y2 if x2 < y2 else x2
+                lam = math.nan if x2 != x2 or y2 != y2 else (-math.inf if m == 0 else 0.5 * math.log2(m))
+                px[(qy + (k >> 1)) * W + qx + (k & 1)] = outf(sample_mip(texa, stt, s[k], t[k], lam))
+        return image_hash(px)
+
+    out = "chargement : 0\n"
+    corners = ((-1, -1), (1, -1), (-1, 1), (1, -1), (1, 1), (-1, 1))
+    square = [vertex(float(x), float(y), 1.0) for x, y in corners]
+    out += f"derivees fines et grossieres, carre (4 cibles) : {deriv(build_quads(square, False), 1 / 64, 1 / 32)}\n"
+    vb = []
+    for _ in range(N):
+        xs = float(nxt() % (96 * 16) - 16 * 16) / 16.0
+        ys = float(nxt() % (72 * 16) - 12 * 16) / 16.0
+        w = 0.5 * 2.0 ** (nxt() % 4)
+        vb.append(vertex(f32(f32(xs / 32.0) - 1.0), f32(f32(ys / 24.0) - 1.0), w))
+    clipped, guarded = build_quads(vb, False), build_quads(vb, True)
+    out += f"derivees fines et grossieres, perspective (4 cibles, decoupage) : {deriv(clipped, bits(0x40466666), bits(0xBF333333))}\n"
+    out += f"ds_swizzle et DPP en mode exact (perspective) : {swizzle(guarded, 200)}\n"
+    states = (state(0, 0, 0, 0, 6), state(1, 0, 0, 1, 6), state(1, 2, 2, 0, 6), state(0, 1, 1, 1, 6))
+    hashes = b""
+    for c6, c7 in ((0x3D28E5A3, 0xBD9F3CD5), (0x3DCFEFC6, 0xBDC40B66), (0x3E93088C, 0xBF815755)):
+        c = (3.0, -1.0, 2.5, -0.75, 0.0, 0.0, bits(c6), bits(c7))
+        for stt in states:
+            hashes += grad(guarded, stt, c).to_bytes(8, "little")
+    out += f"image_sample_d, derivees constantes (3 niveaux de detail x 4 etats) : {fnv(hashes)}\n"
+    hashes = b""
+    for stt in states:
+        hashes += grad(guarded, stt, (3.0, -1.0, 2.5, -0.75, 1.0, 1.0, 0.0, 0.0)).to_bytes(8, "little")
+    out += f"image_sample_d, derivees fines (4 etats) : {fnv(hashes)}\n"
+    out += ("DPP row_shl dans un shader de pixels : -22\nbranchement et echange dans un quad : -22\n"
+            "DPP quad_perm sur une partie des rangees : -22\n")
+    return out
+
+
 if __name__ == "__main__":
     which = sys.argv[1:] or ["vector", "calls", "gpu", "shaders", "rdna", "compute", "graphics", "scene3d", "gbuffer", "sampling",
-                             "mipmaps"]
+                             "mipmaps", "derivatives"]
     for name in which:
         sys.stdout.write({"vector": vector, "calls": calls, "gpu": gpu, "shaders": shaders, "rdna": rdna,
                           "compute": compute, "graphics": graphics, "scene3d": scene3d, "gbuffer": gbuffer,
-                          "sampling": sampling, "mipmaps": mipmaps}[name]())
+                          "sampling": sampling, "mipmaps": mipmaps, "derivatives": derivatives}[name]())
         if name == "scene3d":  # clipping counts of the reference renderer, for the test of the program
             c = CLIP3D
             sys.stderr.write(f"decoupage : {c['triangles']} triangles, {c['inside']} entiers, {c['clipped']} decoupes "
