@@ -327,7 +327,7 @@ unsigned SoftwareGpu::defaultThreads() {
 // converted like OUTF (0 when the lane did not export it), blended on the bytes if asked; depth written for the
 // pixels kept.
 //
-// v0.15: everything up to the facing runs first, in order, on one thread (the counters); the sub-triangles are
+// v0.15: everything up to the facing runs first, in order (the counters); the sub-triangles are
 // then sorted into square screen tiles (the ones their bounding box touches), and each tile is drawn on its own
 // by one of rdnaThreads_ threads: its sub-triangles in the order of the draw, restricted to its pixels. A tile
 // gathers the fragments of consecutive sub-triangles into the same waves until a pixel would come back; then it
@@ -337,6 +337,15 @@ unsigned SoftwareGpu::defaultThreads() {
 // pixel shader can see except v_readfirstlane (as on a GPU, where it is not fixed either). A wave stopped by an
 // error stops its tile; the other tiles are drawn to the end, then the error of the first tile (in row order)
 // is reported.
+//
+// v0.17: the first pass runs on the threads too when the draw is long enough: vertex waves (each writing its own
+// vertices), runs of consecutive triangles (each with its own sub-triangles and counters, put back in the order
+// of the draw) and binning by bands of tile rows; the lists, counters and errors are those of one thread. The
+// quads of a row are bounded by the edge functions (integers) before they are visited; the pixel waves of a
+// program that cannot see the other lanes of its quads (RdnaProgram::quadLanes false) hold the shaded pixels
+// alone, without helper lanes (setRdnaCompactWaves); the barycentric weights are still computed pixel by pixel
+// (each a correctly rounded quotient: an increment from the neighbour would not give the same bits), four
+// lanes side by side, in the same order of operations (docs/gpu-rdna.md section 16).
 void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
     const RdnaProgram& vs = rdna_[d.vertexProgram];
     const RdnaProgram& ps = rdna_[d.pixelProgram];

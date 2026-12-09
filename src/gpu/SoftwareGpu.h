@@ -32,7 +32,9 @@ public:
     void loadProgram(unsigned id, const ShaderProgram& program) override;
     void loadRdnaProgram(unsigned id, const RdnaProgram& program) override;
     // Lanes per wave of the RDNA 2 programs (32 by default; 1..32, for the tests). v0.16: the pixel waves of
-    // drawRdnaPipeline hold whole 2 x 2 quads, so they take this number rounded down to a multiple of 4 (at least 4).
+    // drawRdnaPipeline hold whole 2 x 2 quads, so they take this number rounded down to a multiple of 4 (at least 4);
+    // v0.17: only for the programs that see their quads (RdnaProgram::quadLanes), the others' waves hold this number
+    // of shaded pixels (setRdnaCompactWaves).
     void setRdnaWaveLanes(unsigned lanes) { rdnaLanes_ = std::clamp(lanes, 1U, 32U); }
     [[nodiscard]] unsigned rdnaPixelLanes() const { return std::max(4U, rdnaLanes_ & ~3U); }
     // Tiled rendering of drawRdnaPipeline (v0.15): host threads (1..kMaxRdnaThreads; default: the host's hardware
@@ -66,7 +68,8 @@ public:
     [[nodiscard]] uint64_t rdnaFragments() const { return fragments_; }
     // Helper lanes of those waves since the creation (v0.16): the pixels of the 2 x 2 quads launched that are not
     // shaded for themselves (not covered, outside the target, or failing the early depth test); they run the
-    // program only once it enters the whole quad mode (s_wqm), for the derivatives of their quad.
+    // program only once it enters the whole quad mode (s_wqm), for the derivatives of their quad. v0.17: none for
+    // the programs that cannot see them (compact waves, the default).
     [[nodiscard]] uint64_t rdnaHelperLanes() const { return helpers_; }
 
     // A vertex of a clipped polygon: clip coordinates and weights of the triangle's three vertices.

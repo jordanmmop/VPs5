@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cfenv>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -652,6 +653,76 @@ TEST(Rdna3dTest, BlendingRoundsToTheNearestByteForEveryValue) {
     EXPECT_EQ(SoftwareGpu::blendPixel(0xFF112233U, 0x80445566U), 0xFF112233U);
     EXPECT_EQ(SoftwareGpu::blendPixel(0x00112233U, 0x80445566U), 0x80445566U);
     EXPECT_EQ(SoftwareGpu::blendPixel(0x80FF00FFU, 0x0000FF00U), 0x80807F80U);
+}
+
+// v0.17: the rounding without the C library (x + 2^23 in float) against std::nearbyint (rounding to nearest, ties
+// to even): every float of [0.25, 256) (the products v x 255 of the conversion), one in 4099 below, one in 65537
+// from 256 to 2^23, and the ties k + 0.5.
+TEST(Rdna3dTest, NearestEvenEqualsNearbyintOverTheConvertedRange) {
+    ASSERT_EQ(std::fegetround(), FE_TONEAREST);
+    uint64_t checked = 0;
+    auto check = [&](uint32_t bits) {
+        const float x = std::bit_cast<float>(bits);
+        const uint32_t want = static_cast<uint32_t>(std::nearbyint(x));
+        if (SoftwareGpu::nearestEven(x) != want) {
+            ADD_FAILURE() << std::format("{:a} (0x{:08X}) : {} au lieu de {}", x, bits, SoftwareGpu::nearestEven(x), want);
+            return false;
+        }
+        ++checked;
+        return true;
+    };
+    for (uint32_t b = std::bit_cast<uint32_t>(0.25F); b < std::bit_cast<uint32_t>(256.0F); ++b) {
+        if (!check(b)) return;
+    }
+    for (uint32_t b = 0; b < std::bit_cast<uint32_t>(0.25F); b += 4099) check(b);
+    for (uint32_t b = std::bit_cast<uint32_t>(256.0F); b <= std::bit_cast<uint32_t>(8388608.0F); b += 65537) check(b);
+    for (uint32_t k = 0; k < 4096; ++k) check(std::bit_cast<uint32_t>(static_cast<float>(k) + 0.5F));
+    check(std::bit_cast<uint32_t>(8388608.0F));
+    EXPECT_GT(checked, 83000000U);
+    EXPECT_EQ(SoftwareGpu::nearestEven(0.5F), 0U);
+    EXPECT_EQ(SoftwareGpu::nearestEven(1.5F), 2U);
+    EXPECT_EQ(SoftwareGpu::nearestEven(2.5F), 2U);
+    EXPECT_EQ(SoftwareGpu::nearestEven(254.5F), 254U);
+    EXPECT_EQ(SoftwareGpu::nearestEven(253.5F), 254U);
+}
+
+// The conversion of the exported colours (OUTF, v0.12) without branches: per channel, NaN (quiet, signalling, of
+// either sign), negatives, -0 and the denormals give 0, 1 and above (+infinity included) 255, the rest
+// nearbyint(v x 255); compared with that definition over one float in 61 of [0, 1] and the special values, each
+// channel in its byte.
+TEST(Rdna3dTest, ColourPackingFollowsTheDefinitionForEveryKindOfValue) {
+    auto model = [](uint32_t bits) -> uint32_t {
+        const float v = std::bit_cast<float>(bits);
+        if (std::isnan(v) || v <= 0.0F) return 0;
+        if (v >= 1.0F) return 255;
+        return static_cast<uint32_t>(std::nearbyint(v * 255.0F));
+    };
+    std::vector<uint32_t> values = {0x7FC00000U, 0xFFC00000U, 0x7F800001U, 0xFF800001U, 0x7FFFFFFFU, 0x80000000U, 0x00000000U,
+                                    0x00000001U, 0x007FFFFFU, 0x80000001U, 0xBF800000U, 0x3F800000U, 0x3F800001U, 0x7F800000U,
+                                    0xFF800000U, 0x7F7FFFFFU, 0xC0000000U, std::bit_cast<uint32_t>(0.5F / 255.0F),
+                                    std::bit_cast<uint32_t>(1.5F / 255.0F), std::bit_cast<uint32_t>(254.5F / 255.0F)};
+    for (uint32_t k = 0; k < 256; ++k) {  // k / 255 and its neighbours, the ties (k + 0.5) / 255 and theirs
+        for (const float x : {static_cast<float>(k) / 255.0F, (static_cast<float>(k) + 0.5F) / 255.0F}) {
+            const uint32_t b = std::bit_cast<uint32_t>(x);
+            values.insert(values.end(), {b - 1, b, b + 1});
+        }
+    }
+    for (uint32_t b = 0; b <= std::bit_cast<uint32_t>(1.0F); b += 61) values.push_back(b);
+    uint64_t checked = 0;
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        const std::array<uint32_t, 4> ch = {values[i], values[(i + 7) % values.size()], values[(i + 131) % values.size()],
+                                            values[(i + 4099) % values.size()]};
+        const uint32_t want = model(ch[0]) | model(ch[1]) << 8 | model(ch[2]) << 16 | model(ch[3]) << 24;
+        const uint32_t got = SoftwareGpu::packUnorm8(ch);
+        if (got != want) {
+            FAIL() << std::format("0x{:08X} 0x{:08X} 0x{:08X} 0x{:08X} : 0x{:08X} au lieu de 0x{:08X}", ch[0], ch[1], ch[2], ch[3], got, want);
+        }
+        ++checked;
+    }
+    EXPECT_GT(checked, 17000000U);
+    EXPECT_EQ(SoftwareGpu::packUnorm8({0x7FC00000U, 0x80000000U, 0x3F800000U, 0x7F800000U}), 0xFFFF0000U);
+    EXPECT_EQ(SoftwareGpu::packUnorm8({std::bit_cast<uint32_t>(0.5F), std::bit_cast<uint32_t>(-0.5F), std::bit_cast<uint32_t>(2.0F), 0}),
+              0x00FF0080U);  // 127.5 -> 128 (tie, even)
 }
 
 // The eight comparisons, numbered like VkCompareOp.
@@ -1501,6 +1572,9 @@ TEST(Rdna3dTest, TiledRenderingIsIdenticalForEveryThreadCountAndTileSize) {
     std::mt19937 rng(1515);
     const Scene3d scene = scene3d(rng, 24, 400, 200);
     const Scene3d cubes = cubeScene(rng, 60);
+    // v0.17: 13 200 opaque and 1 500 transparent triangles, mostly smaller than a pixel: the first pass runs on the
+    // threads (vertices, runs of triangles, binning by bands of tile rows).
+    const Scene3d many = scene3d(rng, 60, 6000, 1500);
     const Texture tex = randomTexture(rng);
     struct Case {
         std::string what;
@@ -1508,6 +1582,7 @@ TEST(Rdna3dTest, TiledRenderingIsIdenticalForEveryThreadCountAndTileSize) {
         DrawState opaque, transparent;
         bool cubes;
         bool sampled = false;  // gfx_ps_sample_uv: textures 1 and 2 with their samplers, constants
+        bool many = false;
     };
     DrawState back = kOpaque, front = kOpaque;
     back.cullBack = true;
@@ -1520,6 +1595,8 @@ TEST(Rdna3dTest, TiledRenderingIsIdenticalForEveryThreadCountAndTileSize) {
         {"sans profondeur (bande de garde)", "gfx_ps_colour", DrawState{}, DrawState{false, false, true, 1}, false},
         {"cubes, faces arriere eliminees", "gfx_ps_colour", back, DrawState{}, true},
         {"cubes, faces avant (sens horaire) eliminees", "gfx_ps_colour", front, DrawState{}, true},
+        {"petits triangles nombreux, profondeur, transparents", "gfx_ps_colour", kOpaque, kTransparent, false, false, true},
+        {"petits triangles nombreux, textures echantillonnees", "gfx_ps_sample_uv", kOpaque, kTransparent, false, true, true},
     };
     for (const MrtCase& c : kMrtCases) {
         const auto [opaque, transparent] = mrtStates(c);
@@ -1527,11 +1604,12 @@ TEST(Rdna3dTest, TiledRenderingIsIdenticalForEveryThreadCountAndTileSize) {
     }
     struct Config {
         unsigned lanes, threads, tile;
-        bool gather = true;  // the waves gather several sub-triangles of a tile
+        bool gather = true;   // the waves gather several sub-triangles of a tile
+        bool compact = true;  // v0.17: waves of shaded pixels alone (false: whole quads with their helper lanes)
     };
-    const Config configs[] = {{1, 1, 1024}, {32, 1, 1024}, {32, 1, 8},  {32, 2, 16},        {32, 3, 64},
-                              {32, 4, 8},   {32, 4, 37},   {32, 8, 64}, {7, 4, 16},         {32, 1, 64, false},
-                              {32, 4, 64, false}};
+    const Config configs[] = {{1, 1, 1024}, {32, 1, 1024}, {32, 1, 8},  {32, 2, 16},  {32, 3, 64},         {32, 4, 8},
+                              {32, 4, 37},  {32, 8, 64},   {7, 4, 16},  {32, 1, 64, false}, {32, 4, 64, false}, {32, 1, 64, true, false},
+                              {32, 4, 16, true, false},    {13, 3, 37, true, false}, {32, 8, 64, false, false}};
     const uint32_t w = 160, h = 120;
     struct Result {
         std::array<std::vector<uint8_t>, kRdnaMaxTargets> targets;
@@ -1547,7 +1625,8 @@ TEST(Rdna3dTest, TiledRenderingIsIdenticalForEveryThreadCountAndTileSize) {
         ex.reference.setRdnaThreads(cfg.threads);
         ex.reference.setRdnaTileSize(cfg.tile);
         ex.reference.setRdnaGatherWaves(cfg.gather);
-        const Scene3d& s = c.cubes ? cubes : scene;
+        ex.reference.setRdnaCompactWaves(cfg.compact);
+        const Scene3d& s = c.cubes ? cubes : c.many ? many : scene;
         ex.loadPrograms(c.ps);
         ex.setup(s, tex);
         ex.setupTargets();
@@ -1590,8 +1669,8 @@ TEST(Rdna3dTest, TiledRenderingIsIdenticalForEveryThreadCountAndTileSize) {
         for (std::size_t k = 1; k < std::size(configs); ++k) {
             const Config& cfg = configs[k];
             const Result r = render(c, cfg);
-            const std::string where = std::format("{} : {} voie(s), {} thread(s), tuiles de {}{}", c.what, cfg.lanes, cfg.threads,
-                                                  cfg.tile, cfg.gather ? "" : ", vagues par sous-triangle");
+            const std::string where = std::format("{} : {} voie(s), {} thread(s), tuiles de {}{}{}", c.what, cfg.lanes, cfg.threads,
+                                                  cfg.tile, cfg.gather ? "" : ", vagues par sous-triangle", cfg.compact ? "" : ", quads entiers");
             for (unsigned t = 0; t < kRdnaMaxTargets; ++t) EXPECT_TRUE(r.targets[t] == base.targets[t]) << where << ", cible " << t;
             EXPECT_TRUE(r.depth == base.depth) << where << ", profondeur";
             EXPECT_TRUE(sameStats(r.clip, base.clip)) << where << " : " << describe(r.clip) << " / " << describe(base.clip);
@@ -1607,10 +1686,11 @@ TEST(Rdna3dTest, TiledRenderingIsIdenticalForEveryThreadCountAndTileSize) {
     std::cout << std::format("[ rdna ] rendu par tuiles : {} images identiques a la reference d'un thread ({} cas x {} reglages)\n",
                              frames, cases.size(), std::size(configs) - 1);
     for (std::size_t k = 0; k < std::size(configs); ++k) {
-        std::cout << std::format("[ rdna ]   {:>2} voie(s), {} thread(s), tuiles de {:>4}{:<24} : {:>6} vagues pour {} fragments "
+        std::cout << std::format("[ rdna ]   {:>2} voie(s), {} thread(s), tuiles de {:>4}{:<24}{:<16} : {:>6} vagues pour {} fragments "
                                  "({:.1f} par vague)\n",
                                  configs[k].lanes, configs[k].threads, configs[k].tile, configs[k].gather ? "" : ", vagues par sous-triangle",
-                                 waves[k], fragments[k], static_cast<double>(fragments[k]) / static_cast<double>(waves[k]));
+                                 configs[k].compact ? "" : ", quads entiers", waves[k], fragments[k],
+                                 static_cast<double>(fragments[k]) / static_cast<double>(waves[k]));
     }
 }
 
