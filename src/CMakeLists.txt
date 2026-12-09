@@ -60,6 +60,11 @@ if(PS5V_HAS_VULKAN)
     target_link_libraries(ps5v_gpu PRIVATE Vulkan::Headers)
 endif()
 ps5v_set_warnings(ps5v_gpu)
+# v0.17: the reference renderer and the interpreter compute their floats in the order written, one rounding per
+# operation (docs/gpu-rdna.md); no multiply-add fused by the compiler, even when building for a CPU that has FMA.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(ps5v_gpu PRIVATE -ffp-contract=off)
+endif()
 
 # --- x86: x86-64 decoder (Zydis), analysis only ------------------------------------------
 add_library(ps5v_x86 STATIC x86/X86Disassembler.cpp x86/X86Interpreter.cpp x86/X86Jit.cpp x86/X86Program.cpp

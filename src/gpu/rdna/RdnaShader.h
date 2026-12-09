@@ -87,6 +87,10 @@ struct RdnaProgram {
     bool compute = false;         // compute shader (v0.11)
     uint32_t ldsBytes = 0;        // LDS of a group
     bool crossLane = false;       // DPP, v_readlane, v_readfirstlane, v_permlane, v_mbcnt, ds_bpermute, ds_swizzle
+    // v0.17: a pixel shader that can see the other lanes of its 2 x 2 quads (s_wqm_b32, image_sample / _b and their
+    // implicit level of detail, an operation between lanes): its waves keep whole quads with their helper lanes.
+    // Otherwise the reference packs only the shaded pixels into its waves (docs/gpu-rdna.md section 16).
+    bool quadLanes = false;
     bool barrier = false;         // s_barrier
     // graphics pipeline (v0.12)
     bool vertex = false;          // vertex shader: exports pos0 and param0..7
@@ -157,7 +161,9 @@ std::string runRdnaVertexWave(const RdnaProgram& p, std::span<const uint32_t> ve
                               std::span<RdnaExports> out);
 // A wave of 1..32 pixels of a pixel shader with export; out[k] = exports of fragment k. EXEC starts with the
 // live fragments; the lanes 4q..4q+3 form a quad (top-left, top-right, bottom-left, bottom-right) for s_wqm_b32
-// and the implicit level of detail of image_sample (v0.16).
+// and the implicit level of detail of image_sample (v0.16). v0.17: only colourMask and depthExported are reset
+// for each lane; colours[k] (its channels not exported: 0) is set where bit k of colourMask is, depth where
+// depthExported is.
 std::string runRdnaPixelWave(const RdnaProgram& p, std::span<const RdnaFragment> fragments, const ShaderTextures& textures,
                              const std::array<uint32_t, 8>& constants, std::span<RdnaExports> out);
 

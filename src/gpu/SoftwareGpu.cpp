@@ -308,19 +308,6 @@ uint32_t SoftwareGpu::blendPixel(uint32_t source, uint32_t destination) {
     return out | div255(a * 255 + da * (255 - a)) << 24;
 }
 
-bool SoftwareGpu::depthPasses(uint8_t compare, float fragment, float stored) {
-    switch (compare & 7) {
-        case 0: return false;
-        case 1: return fragment < stored;
-        case 2: return fragment == stored;
-        case 3: return fragment <= stored;
-        case 4: return fragment > stored;
-        case 5: return fragment != stored;
-        case 6: return fragment >= stored;
-        default: return true;
-    }
-}
-
 unsigned SoftwareGpu::defaultThreads() {
     const unsigned n = std::thread::hardware_concurrency();
     return std::clamp(n == 0 ? 1U : n, 1U, 8U);
@@ -379,11 +366,35 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
         ids[v] = d.index32 ? uint32_t{at[0]} | uint32_t{at[1]} << 8 | uint32_t{at[2]} << 16 | uint32_t{at[3]} << 24
                            : uint32_t{at[0]} | uint32_t{at[1]} << 8;
     }
+    // v0.17: n independent jobs on up to `threads` threads, each taking the next job of a counter; job(i, thread)
+    // does not throw. One thread: the jobs in order, on this thread.
+    auto parallel = [](std::size_t n, unsigned threads, auto&& job) {
+        threads = static_cast<unsigned>(std::min<std::size_t>(threads, std::max<std::size_t>(n, 1)));
+        std::atomic<std::size_t> next{0};
+        auto work = [&](unsigned thread) {
+            for (std::size_t i = next++; i < n; i = next++) job(i, thread);
+        };
+        std::vector<std::jthread> pool;
+        for (unsigned k = 1; k < threads; ++k) pool.emplace_back(work, k);
+        work(0);
+    };
+    // The first pass on several threads only when it is long enough to pay for starting them (about 20 us each).
+    auto firstPassThreads = [&](std::size_t items, std::size_t enough) { return items >= enough ? rdnaThreads_ : 1U; };
     std::vector<RdnaExports>& vertices = rdnaVertices_;
     vertices.assign(d.count, RdnaExports{});
-    for (uint32_t v = 0; v < d.count; v += rdnaLanes_) {
-        const std::size_t n = std::min<std::size_t>(rdnaLanes_, d.count - v);
-        const std::string why = runRdnaVertexWave(vs, std::span(ids).subspan(v, n), buffers, std::span(vertices).subspan(v, n));
+    // Vertex shader waves (v0.17: in parallel, each writing its own vertices; the first error in order reported).
+    const std::size_t vertexWaves = (std::size_t{d.count} + rdnaLanes_ - 1) / rdnaLanes_;
+    std::vector<std::string>& vertexErrors = rdnaVertexErrors_;
+    vertexErrors.assign(vertexWaves, std::string{});
+    parallel(vertexWaves, firstPassThreads(d.count, 2048), [&](std::size_t k, unsigned) {
+        const std::size_t v = k * rdnaLanes_, n = std::min<std::size_t>(rdnaLanes_, d.count - v);
+        try {
+            vertexErrors[k] = runRdnaVertexWave(vs, std::span(ids).subspan(v, n), buffers, std::span(vertices).subspan(v, n));
+        } catch (const std::exception& e) {
+            vertexErrors[k] = e.what();
+        }
+    });
+    for (const std::string& why : vertexErrors) {
         if (!why.empty()) throw std::runtime_error(std::format("shader de sommets RDNA 2 {} : {}", d.vertexProgram, why));
     }
     ShaderTextures textures;
@@ -410,106 +421,164 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
     const bool lateDepth = ps.exportsDepth;  // the depth test needs the shader's depth
     const bool guardBand = usesGuardBand(d);
 
-    // 1. In order: clipping, fan, facing, 1/256 pixel.
+    // 1. Clipping, fan, facing, 1/256 pixel. v0.17: in runs of consecutive triangles (chunks) on the threads, each
+    // with its own triangles, sub-triangles and counters, put back in the order of the draw: the same lists and
+    // counters as one triangle after the other.
     using SubTriangle = RdnaSubTriangle;
-    std::vector<std::array<RdnaExports, 3>>& tris = rdnaTris_;
-    std::vector<SubTriangle>& subs = rdnaSubs_;
-    tris.clear();
-    subs.clear();
-    for (uint32_t t = 0; t + 2 < d.count; t += 3) {
-        ++clip_.triangles;
-        const RdnaExports* const tri = &vertices[t];
-        std::array<ClipVertex, 3> corners{};
-        bool usable = true;
-        for (unsigned k = 0; k < 3; ++k) {
-            std::memcpy(corners[k].pos.data(), tri[k].pos.data(), 16);
-            corners[k].weights[k] = 1.0;
-            usable = usable && tri[k].position;
-            for (float c : corners[k].pos) usable = usable && std::isfinite(c);
-        }
-        if (!usable) {
-            ++clip_.dropped;
-            continue;
-        }
-        Clip outcome = Clip::Rejected;
-        const std::vector<ClipVertex> poly = clipTriangle(corners, outcome, guardBand);
-        if (outcome == Clip::Rejected) {
-            ++clip_.rejected;
-            continue;
-        }
-        if (outcome == Clip::Clipped) {
-            ++clip_.clipped;
-            clip_.produced += poly.size() - 2;
-        } else {
-            ++clip_.inside;
-        }
-        bool stored = false;
-        // Fan of the polygon (the triangle itself when nothing was clipped).
-        for (std::size_t f = 1; f + 1 < poly.size(); ++f) {
-            const std::array<const ClipVertex*, 3> sub = {&poly[0], &poly[f], &poly[f + 1]};
-            std::array<std::array<float, 2>, 3> xy{};
-            SubTriangle st;
-            bool visible = true;
-            for (unsigned k = 0; k < 3 && visible; ++k) {
-                const std::array<float, 4>& p = sub[k]->pos;
-                xy[k] = {halfW * (p[0] / p[3]) + halfW, halfH * (p[1] / p[3]) + halfH};
-                visible = p[3] > 0.0F && std::isfinite(xy[k][0]) && std::isfinite(xy[k][1]);
-                const float sx = std::nearbyint(xy[k][0] * 256.0F), sy = std::nearbyint(xy[k][1] * 256.0F);
-                const float limit = 8192.0F * 256.0F;  // +-8192 pixels (the guard band keeps them in [-1024, 3072])
-                visible = visible && std::fabs(sx) < limit && std::fabs(sy) < limit;
-                if (!visible) break;
-                st.screen[k] = {static_cast<int32_t>(sx), static_cast<int32_t>(sy), 0};
-                st.w[k] = p[3];
-                st.zn[k] = p[2] / p[3];  // depth of the vertex: z / w in float
-                st.weights[k] = sub[k]->weights;
-            }
-            if (!visible) {
-                ++clip_.dropped;
-                continue;
-            }
-            if (d.cullFront || d.cullBack) {
-                const bool front = frontFacing(xy, d.frontClockwise);
-                if (front ? d.cullFront : d.cullBack) {
-                    ++clip_.culled;
+    const std::size_t triangles = d.count / 3;
+    const unsigned passThreads = firstPassThreads(triangles, 1024);
+    const std::size_t chunkSize = std::max<std::size_t>(256, (triangles + 4 * passThreads - 1) / (4 * passThreads));
+    const std::size_t chunks = (triangles + chunkSize - 1) / chunkSize;
+    if (rdnaChunks_.size() < chunks) rdnaChunks_.resize(chunks);
+    parallel(chunks, passThreads, [&](std::size_t c, unsigned) {
+        RdnaChunk& chunk = rdnaChunks_[c];
+        chunk.tris.clear();
+        chunk.subs.clear();
+        chunk.clip = ClipStats{};
+        chunk.error.clear();
+        ClipStats& clip = chunk.clip;
+        try {
+            const std::size_t last = std::min(triangles, (c + 1) * chunkSize);
+            for (std::size_t t = 3 * c * chunkSize; t < 3 * last; t += 3) {
+                ++clip.triangles;
+                const RdnaExports* const tri = &vertices[t];
+                std::array<ClipVertex, 3> corners{};
+                bool usable = true;
+                for (unsigned k = 0; k < 3; ++k) {
+                    std::memcpy(corners[k].pos.data(), tri[k].pos.data(), 16);
+                    corners[k].weights[k] = 1.0;
+                    usable = usable && tri[k].position;
+                    for (float v : corners[k].pos) usable = usable && std::isfinite(v);
+                }
+                if (!usable) {
+                    ++clip.dropped;
                     continue;
                 }
+                Clip outcome = Clip::Rejected;
+                const std::vector<ClipVertex> poly = clipTriangle(corners, outcome, guardBand);
+                if (outcome == Clip::Rejected) {
+                    ++clip.rejected;
+                    continue;
+                }
+                if (outcome == Clip::Clipped) {
+                    ++clip.clipped;
+                    clip.produced += poly.size() - 2;
+                } else {
+                    ++clip.inside;
+                }
+                bool stored = false;
+                // Fan of the polygon (the triangle itself when nothing was clipped).
+                for (std::size_t f = 1; f + 1 < poly.size(); ++f) {
+                    const std::array<const ClipVertex*, 3> sub = {&poly[0], &poly[f], &poly[f + 1]};
+                    std::array<std::array<float, 2>, 3> xy{};
+                    SubTriangle st;
+                    bool visible = true;
+                    for (unsigned k = 0; k < 3 && visible; ++k) {
+                        const std::array<float, 4>& p = sub[k]->pos;
+                        xy[k] = {halfW * (p[0] / p[3]) + halfW, halfH * (p[1] / p[3]) + halfH};
+                        visible = p[3] > 0.0F && std::isfinite(xy[k][0]) && std::isfinite(xy[k][1]);
+                        const float sx = std::nearbyint(xy[k][0] * 256.0F), sy = std::nearbyint(xy[k][1] * 256.0F);
+                        const float limit = 8192.0F * 256.0F;  // +-8192 pixels (the guard band keeps them in [-1024, 3072])
+                        visible = visible && std::fabs(sx) < limit && std::fabs(sy) < limit;
+                        if (!visible) break;
+                        st.screen[k] = {static_cast<int32_t>(sx), static_cast<int32_t>(sy), 0};
+                        st.w[k] = p[3];
+                        st.zn[k] = p[2] / p[3];  // depth of the vertex: z / w in float
+                        st.weights[k] = sub[k]->weights;
+                    }
+                    if (!visible) {
+                        ++clip.dropped;
+                        continue;
+                    }
+                    if (d.cullFront || d.cullBack) {
+                        const bool front = frontFacing(xy, d.frontClockwise);
+                        if (front ? d.cullFront : d.cullBack) {
+                            ++clip.culled;
+                            continue;
+                        }
+                    }
+                    if (!stored) {
+                        chunk.tris.push_back({tri[0], tri[1], tri[2]});
+                        stored = true;
+                    }
+                    st.triangle = static_cast<uint32_t>(chunk.tris.size() - 1);  // in the chunk, until put back in order
+                    // The pixels of its bounding box in the target (conservative: pixel x is covered only if its
+                    // centre 256 x + 128 is in [min, max]), for the tiles.
+                    const std::array<Vertex, 3>& v = st.screen;
+                    const int64_t minX = (int64_t{std::min({v[0].x, v[1].x, v[2].x})} - 128) >> 8;
+                    const int64_t maxX = (int64_t{std::max({v[0].x, v[1].x, v[2].x})} - 128) >> 8;
+                    const int64_t minY = (int64_t{std::min({v[0].y, v[1].y, v[2].y})} - 128) >> 8;
+                    const int64_t maxY = (int64_t{std::max({v[0].y, v[1].y, v[2].y})} - 128) >> 8;
+                    st.x0 = static_cast<int32_t>(std::max<int64_t>(minX, 0));
+                    st.x1 = static_cast<int32_t>(std::min<int64_t>(maxX, int64_t{width} - 1));
+                    st.y0 = static_cast<int32_t>(std::max<int64_t>(minY, 0));
+                    st.y1 = static_cast<int32_t>(std::min<int64_t>(maxY, int64_t{height} - 1));
+                    chunk.subs.push_back(st);
+                }
             }
-            if (!stored) {
-                tris.push_back({tri[0], tri[1], tri[2]});
-                stored = true;
-            }
-            st.triangle = static_cast<uint32_t>(tris.size() - 1);
+        } catch (const std::exception& e) {
+            chunk.error = e.what();
+        }
+    });
+    std::vector<SubTriangle>& subs = rdnaSubs_;
+    subs.clear();
+    for (std::size_t c = 0; c < chunks; ++c) {
+        const RdnaChunk& chunk = rdnaChunks_[c];
+        if (!chunk.error.empty()) throw std::runtime_error(chunk.error);
+        clip_.triangles += chunk.clip.triangles;
+        clip_.inside += chunk.clip.inside;
+        clip_.clipped += chunk.clip.clipped;
+        clip_.produced += chunk.clip.produced;
+        clip_.rejected += chunk.clip.rejected;
+        clip_.dropped += chunk.clip.dropped;
+        clip_.culled += chunk.clip.culled;
+        for (SubTriangle st : chunk.subs) {
+            st.vertices = &chunk.tris[st.triangle];
             subs.push_back(st);
         }
     }
 
-    // 2. Tiles: the sub-triangles whose bounding box (in pixels, conservative) touches each one, in order.
+    // 2. Tiles: the sub-triangles whose bounding box touches each one, in order. v0.17: bands of tile rows on the
+    // threads, each band filling its own tiles from all the sub-triangles in order.
     const uint32_t tile = rdnaTile_;
     const uint32_t tilesX = (width + tile - 1) / tile, tilesY = (height + tile - 1) / tile;
     std::vector<std::vector<uint32_t>>& bins = rdnaBins_;
     bins.resize(std::size_t{tilesX} * tilesY);
-    for (std::vector<uint32_t>& b : bins) b.clear();
-    for (uint32_t s = 0; s < subs.size(); ++s) {
-        const std::array<Vertex, 3>& v = subs[s].screen;
-        // Pixel x is covered only if its centre 256 x + 128 is in [min, max].
-        const int64_t minX = (int64_t{std::min({v[0].x, v[1].x, v[2].x})} - 128) >> 8;
-        const int64_t maxX = (int64_t{std::max({v[0].x, v[1].x, v[2].x})} - 128) >> 8;
-        const int64_t minY = (int64_t{std::min({v[0].y, v[1].y, v[2].y})} - 128) >> 8;
-        const int64_t maxY = (int64_t{std::max({v[0].y, v[1].y, v[2].y})} - 128) >> 8;
-        const int64_t x0 = std::max<int64_t>(minX, 0), x1 = std::min<int64_t>(maxX, int64_t{width} - 1);
-        const int64_t y0 = std::max<int64_t>(minY, 0), y1 = std::min<int64_t>(maxY, int64_t{height} - 1);
-        if (x0 > x1 || y0 > y1) continue;
-        for (int64_t ty = y0 / tile; ty <= y1 / tile; ++ty) {
-            for (int64_t tx = x0 / tile; tx <= x1 / tile; ++tx) bins[static_cast<std::size_t>(ty * tilesX + tx)].push_back(s);
+    const unsigned bands = std::min(firstPassThreads(subs.size(), 2048), tilesY);
+    parallel(bands, bands, [&](std::size_t band, unsigned) {
+        const uint32_t rowFirst = static_cast<uint32_t>(band * tilesY / bands), rowEnd = static_cast<uint32_t>((band + 1) * tilesY / bands);
+        for (uint32_t ty = rowFirst; ty < rowEnd; ++ty) {
+            for (uint32_t tx = 0; tx < tilesX; ++tx) bins[std::size_t{ty} * tilesX + tx].clear();
         }
-    }
+        for (uint32_t si = 0; si < subs.size(); ++si) {
+            const SubTriangle& st = subs[si];
+            if (st.x0 > st.x1 || st.y0 > st.y1) continue;
+            const uint32_t ty0 = std::max(static_cast<uint32_t>(st.y0) / tile, rowFirst);
+            const uint32_t ty1 = std::min(static_cast<uint32_t>(st.y1) / tile + 1, rowEnd);
+            for (uint32_t ty = ty0; ty < ty1; ++ty) {
+                for (uint32_t tx = static_cast<uint32_t>(st.x0) / tile; tx <= static_cast<uint32_t>(st.x1) / tile; ++tx) {
+                    bins[std::size_t{ty} * tilesX + tx].push_back(si);
+                }
+            }
+        }
+    });
 
     // 3. The tiles, each on its own (in any order, on any thread).
     struct TileResult {
         uint64_t fragments = 0, helpers = 0, waves = 0;
         std::string error;
     };
-    const unsigned pixelLanes = rdnaPixelLanes();  // whole quads per wave
+    // v0.17: whole quads with their helper lanes for a program that can see them (RdnaProgram::quadLanes), the
+    // shaded pixels alone otherwise; the same images either way (docs/gpu-rdna.md section 16).
+    const bool quads = ps.quadLanes || !compact_;
+    const unsigned waveLanes = quads ? rdnaPixelLanes() : rdnaLanes_;
+    std::array<unsigned, kRdnaMaxTargets> bound{};  // the colour targets bound, in order
+    unsigned boundCount = 0;
+    for (unsigned k = 0; k < kRdnaMaxTargets; ++k) {
+        if (targets[k]) bound[boundCount++] = k;
+    }
+    const bool earlyTest = depth && d.depthTest && !lateDepth, lateTest = depth && d.depthTest && lateDepth;
+    const bool writeDepth = depth && d.depthTest && d.depthWrite;
     std::vector<TileResult> results(bins.size());
     using Scratch = RdnaTileScratch;
     auto drawTile = [&](std::size_t index, Scratch& s) {
@@ -523,10 +592,10 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
         // Shades and writes the fragments gathered, in order. False: stopped by an error.
         auto flush = [&]() {
             if (s.fragments.empty()) return true;
-            // Grown only: each wave clears the exports of its lanes (runRdnaPixelWave), nothing to clear here.
+            // Grown only: each wave resets the exports of its lanes (runRdnaPixelWave), nothing to clear here.
             if (s.out.size() < s.fragments.size()) s.out.resize(s.fragments.size());
-            for (std::size_t p = 0; p < s.fragments.size(); p += pixelLanes) {
-                const std::size_t n = std::min<std::size_t>(pixelLanes, s.fragments.size() - p);
+            for (std::size_t p = 0; p < s.fragments.size(); p += waveLanes) {
+                const std::size_t n = std::min<std::size_t>(waveLanes, s.fragments.size() - p);
                 ++r.waves;
                 const std::string why = runRdnaPixelWave(ps, std::span(s.fragments).subspan(p, n), textures, d.constants,
                                                          std::span(s.out).subspan(p, n));
@@ -547,21 +616,15 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
                     std::memcpy(&z, &o.depth, 4);
                     z = std::isnan(z) ? 0.0F : std::clamp(z, 0.0F, 1.0F);
                 }
-                if (depth && d.depthTest && lateDepth) {
+                if (lateTest) {
                     float stored = 0;
                     std::memcpy(&stored, depth->pixels.data() + at, 4);
                     if (!depthPasses(d.depthCompare, z, stored)) continue;
                 }
-                for (unsigned k = 0; k < kRdnaMaxTargets; ++k) {
-                    if (!targets[k]) continue;
-                    uint32_t c = 0;
-                    for (unsigned ch = 0; ch < 4; ++ch) {
-                        float v = 0;
-                        std::memcpy(&v, &o.colours[k][ch], 4);
-                        if (std::isnan(v) || v < 0.0F) v = 0.0F;
-                        if (v > 1.0F) v = 1.0F;
-                        c |= static_cast<uint32_t>(std::nearbyint(v * 255.0F)) << (8 * ch);
-                    }
+                for (unsigned t = 0; t < boundCount; ++t) {
+                    const unsigned k = bound[t];
+                    // A target the lane did not export gets 0 (the conversion of 4 zeros).
+                    uint32_t c = ((o.colourMask >> k) & 1) ? packUnorm8(o.colours[k]) : 0;
                     if (d.blend) {
                         uint32_t dst = 0;
                         std::memcpy(&dst, targets[k]->pixels.data() + at, 4);
@@ -569,7 +632,7 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
                     }
                     std::memcpy(targets[k]->pixels.data() + at, &c, 4);
                 }
-                if (depth && d.depthTest && d.depthWrite) std::memcpy(depth->pixels.data() + at, &z, 4);
+                if (writeDepth) std::memcpy(depth->pixels.data() + at, &z, 4);
             }
             s.fragments.clear();
             s.depths.clear();
@@ -593,22 +656,29 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
                             break;
                         }
                     }
-                    // Barycentrics, depth and early depth test of the 4 pixels first: a quad without a pixel to
-                    // shade is not launched (its weights are not computed).
+                    // Barycentrics, depth and early depth test of the covered pixels first: a quad without a pixel
+                    // to shade is not launched (its weights are not computed). v0.17: the 4 lanes in columns (l0,
+                    // l1, l2), each computed by the same operations in the same order as one pixel at a time (the
+                    // compiler may take two lanes per instruction: the same bits).
                     const double a = static_cast<double>(area);
-                    std::array<std::array<double, 3>, 4> lq{};
+                    std::array<double, 4> l0{}, l1{}, l2{};
+                    auto barycentrics = [&](unsigned k) {
+                        l0[k] = static_cast<double>(wq[k][0]) / a;
+                        l1[k] = static_cast<double>(wq[k][1]) / a;
+                        l2[k] = static_cast<double>(wq[k][2]) / a;
+                    };
                     std::array<float, 4> zq{};
                     unsigned live = 0;
                     for (unsigned k = 0; k < 4; ++k) {
-                        const uint32_t x = qx + (k & 1), y = qy + (k >> 1);
-                        const std::array<double, 3>& l = lq[k] = {static_cast<double>(wq[k][0]) / a, static_cast<double>(wq[k][1]) / a,
-                                                                   static_cast<double>(wq[k][2]) / a};
+                        if (!((mask >> k) & 1)) continue;
+                        barycentrics(k);
                         // Depth: z / w interpolated without perspective, clamped to [0, 1].
-                        float z = static_cast<float>(l[0] * st.zn[0] + l[1] * st.zn[1] + l[2] * st.zn[2]);
+                        float z = static_cast<float>(l0[k] * st.zn[0] + l1[k] * st.zn[1] + l2[k] * st.zn[2]);
                         z = std::clamp(z, 0.0F, 1.0F);
-                        bool shaded = (mask >> k) & 1;
-                        if (shaded && depth && d.depthTest && !lateDepth) {
+                        bool shaded = true;
+                        if (earlyTest) {
                             float stored = 0;
+                            const uint32_t x = qx + (k & 1), y = qy + (k >> 1);
                             std::memcpy(&stored, depth->pixels.data() + (std::size_t{y} * depth->width + x) * 4, 4);
                             shaded = depthPasses(d.depthCompare, z, stored);
                         }
@@ -616,26 +686,41 @@ void SoftwareGpu::drawRdnaPipeline(const RdnaDraw& d) {
                         live |= shaded ? 1U << k : 0U;
                     }
                     if (!live) return;  // no pixel to shade: the quad is not launched
+                    // The lanes launched: the whole quad (its other pixels as helper lanes, their barycentrics
+                    // extrapolated), or the shaded pixels alone.
+                    const unsigned lanes = quads ? 0xFU : live;
                     for (unsigned k = 0; k < 4; ++k) {
-                        // Perspective-correct weights of the sub-triangle, then of the drawn triangle (extrapolated
-                        // for a helper lane).
-                        const std::array<double, 3>& l = lq[k];
-                        const std::array<double, 3> q = {l[0] / st.w[0], l[1] / st.w[1], l[2] / st.w[2]};
-                        const double sum = q[0] + q[1] + q[2];
-                        const std::array<double, 3> beta = {q[0] / sum, q[1] / sum, q[2] / sum};
-                        auto compose = [&](const std::array<double, 3>& c, unsigned corner) {
-                            return c[0] * st.weights[0][corner] + c[1] * st.weights[1][corner] + c[2] * st.weights[2][corner];
-                        };
+                        if (((lanes & ~mask) >> k) & 1) barycentrics(k);
+                    }
+                    // Perspective-correct weights of the sub-triangle, then of the drawn triangle.
+                    std::array<double, 4> b0{}, b1{}, b2{};
+                    for (unsigned k = 0; k < 4; ++k) {
+                        const double q0 = l0[k] / st.w[0], q1 = l1[k] / st.w[1], q2 = l2[k] / st.w[2];
+                        const double sum = q0 + q1 + q2;
+                        b0[k] = q0 / sum;
+                        b1[k] = q1 / sum;
+                        b2[k] = q2 / sum;
+                    }
+                    std::array<float, 4> fi{}, fj{}, fli{}, flj{};
+                    for (unsigned k = 0; k < 4; ++k) {
+                        const auto& v = st.weights;
+                        fi[k] = static_cast<float>(b0[k] * v[0][1] + b1[k] * v[1][1] + b2[k] * v[2][1]);
+                        fj[k] = static_cast<float>(b0[k] * v[0][2] + b1[k] * v[1][2] + b2[k] * v[2][2]);
+                        fli[k] = static_cast<float>(l0[k] * v[0][1] + l1[k] * v[1][1] + l2[k] * v[2][1]);
+                        flj[k] = static_cast<float>(l0[k] * v[0][2] + l1[k] * v[1][2] + l2[k] * v[2][2]);
+                    }
+                    for (unsigned k = 0; k < 4; ++k) {
+                        if (!((lanes >> k) & 1)) continue;
                         RdnaFragment& frag = s.fragments.emplace_back();
-                        frag.i = static_cast<float>(compose(beta, 1));
-                        frag.j = static_cast<float>(compose(beta, 2));
-                        frag.li = static_cast<float>(compose(l, 1));
-                        frag.lj = static_cast<float>(compose(l, 2));
+                        frag.i = fi[k];
+                        frag.j = fj[k];
+                        frag.li = fli[k];
+                        frag.lj = flj[k];
                         frag.x = qx + (k & 1);
                         frag.y = qy + (k >> 1);
-                        frag.vertices = &tris[st.triangle];
+                        frag.vertices = st.vertices;
                         frag.live = (live >> k) & 1;
-                        s.depths.push_back(zq[k]);
+                        s.depths.push_back(zq[k]);  // a helper lane's depth is never read
                         if (frag.live) {
                             s.pending[std::size_t{frag.y - box.y0} * boxW + (frag.x - box.x0)] = 1;
                             ++r.fragments;

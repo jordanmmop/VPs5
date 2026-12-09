@@ -6,8 +6,11 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <cmath>
 #include <cstdint>
 #include <initializer_list>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -46,6 +49,10 @@ public:
     // apart, as before v0.15, for the measures).
     [[nodiscard]] uint64_t rdnaPixelWaves() const { return pixelWaves_; }
     void setRdnaGatherWaves(bool gather) { gather_ = gather; }
+    // v0.17: the waves of a pixel shader that cannot see the other lanes of its quads (RdnaProgram::quadLanes
+    // false) hold only the shaded pixels, rdnaWaveLanes at a time, without helper lanes (default); false: whole
+    // quads for every program, as in v0.16 (for the tests: the same images either way).
+    void setRdnaCompactWaves(bool compact) { compact_ = compact; }
     void drawProgram(const ProgramDraw& draw, std::span<const Vertex> vertices) override;
     void dispatchRdna(const RdnaDispatch& dispatch) override;
     void drawRdnaPipeline(const RdnaDraw& draw) override;
@@ -93,8 +100,37 @@ public:
     // Blending of DRAW_RDNA_3D on the bytes (source A = alpha): colour (S A + D (255 - A)) / 255, alpha
     // (A 255 + D (255 - A)) / 255, rounded to nearest (never a tie: 255 is odd).
     static uint32_t blendPixel(uint32_t source, uint32_t destination);
-    // Depth comparison (VkCompareOp numbering) of a fragment depth with the stored one.
-    static bool depthPasses(uint8_t compare, float fragment, float stored);
+    // Depth comparison (VkCompareOp numbering) of a fragment depth with the stored one (v0.17: in the header, so
+    // the per-pixel tests inline it).
+    static bool depthPasses(uint8_t compare, float fragment, float stored) {
+        switch (compare & 7) {
+            case 0: return false;
+            case 1: return fragment < stored;
+            case 2: return fragment == stored;
+            case 3: return fragment <= stored;
+            case 4: return fragment > stored;
+            case 5: return fragment != stored;
+            case 6: return fragment >= stored;
+            default: return true;
+        }
+    }
+    // x rounded to the nearest integer, ties to even, for 0 <= x <= 2^23 (v0.17): x + 2^23 in float has integer
+    // spacing, so the addition rounds x as std::nearbyint does in the rounding mode of the project (to nearest),
+    // without the call to the C library (several per pixel). Compared with std::nearbyint over [0.25, 256) (tests).
+    static uint32_t nearestEven(float x) { return static_cast<uint32_t>(x + 8388608.0F) - 8388608U; }
+    // An exported colour converted like OUTF (v0.12): per channel NaN and negative -> 0, above 1 -> 1, x 255 rounded
+    // to the nearest even integer; channel k in byte k. The 4 channels side by side (v0.17: without branches, the
+    // compiler takes them in one vector; -0 gives 0 as before).
+    static uint32_t packUnorm8(const std::array<uint32_t, 4>& channels) {
+        std::array<int32_t, 4> bytes{};
+        for (unsigned ch = 0; ch < 4; ++ch) {
+            float v = std::bit_cast<float>(channels[ch]);
+            v = v > 0.0F ? v : 0.0F;  // NaN and negative -> 0
+            v = v < 1.0F ? v : 1.0F;
+            bytes[ch] = static_cast<int32_t>(v * 255.0F + 8388608.0F) - 8388608;  // nearestEven
+        }
+        return static_cast<uint32_t>(bytes[0] | bytes[1] << 8 | bytes[2] << 16 | bytes[3] << 24);
+    }
 
     // Coverage of one triangle on a width x height grid: calls
     // covered(x, y, wa, wb, wc, area) for every pixel whose centre is inside
@@ -139,13 +175,22 @@ private:
     unsigned rdnaThreads_ = defaultThreads();
     unsigned rdnaTile_ = 64;
     bool gather_ = true;
+    bool compact_ = true;
     // Buffers of drawRdnaPipeline kept from one draw to the next (v0.15): reused instead of allocated, and their
     // pages touched for the first time, at every draw (which cost more than the drawing on a 64 x 48 target).
     struct RdnaSubTriangle {
         std::array<Vertex, 3> screen{};
         std::array<double, 3> w{}, zn{};
         std::array<std::array<double, 3>, 3> weights{};  // weights[k]: clipping weights of the sub-triangle's vertex k
-        uint32_t triangle = 0;                            // in rdnaTris_
+        uint32_t triangle = 0;                            // in the tris of its chunk (v0.17)
+        const std::array<RdnaExports, 3>* vertices = nullptr;  // the exports of its triangle's vertices
+        int32_t x0 = 0, x1 = -1, y0 = 0, y1 = -1;          // pixels of its bounding box in the target (x0 > x1: none)
+    };
+    struct RdnaChunk {  // v0.17: the first pass of a run of consecutive triangles
+        std::vector<std::array<RdnaExports, 3>> tris;   // its triangles with something to draw
+        std::vector<RdnaSubTriangle> subs;
+        ClipStats clip;
+        std::string error;
     };
     struct RdnaTileScratch {  // one per thread
         std::vector<RdnaFragment> fragments;
@@ -155,7 +200,8 @@ private:
     };
     std::vector<uint32_t> rdnaIds_;
     std::vector<RdnaExports> rdnaVertices_;
-    std::vector<std::array<RdnaExports, 3>> rdnaTris_;  // the triangles with something to draw
+    std::vector<std::string> rdnaVertexErrors_;  // per vertex wave
+    std::vector<RdnaChunk> rdnaChunks_;
     std::vector<RdnaSubTriangle> rdnaSubs_;
     std::vector<std::vector<uint32_t>> rdnaBins_;  // per tile: its sub-triangles, in order
     std::vector<RdnaTileScratch> rdnaScratch_;
@@ -267,12 +313,34 @@ void SoftwareGpu::rasterizeQuads(const Vertex& a, const Vertex& b0, const Vertex
     };
     const Stepped ea = stepped(*b, *c), eb = stepped(*c, a), ec = stepped(a, *b);  // opposite to a, b, c
     auto inside = [](int64_t v, uint32_t lo, uint32_t hi) { return v >= int64_t{lo} && v < int64_t{hi}; };
+    // v0.17: the quads of a row that can hold a covered pixel. An edge function is affine: over quad j of the row
+    // (qx = qx0 + 2 j) its largest value among the 4 centres is row + 2 j dx + max(0, dx) + max(0, dy); a quad
+    // whose largest value is below the bias of an edge has no pixel inside that edge, its mask is 0 and it was
+    // skipped anyway. Exact integer bounds on j (floor / ceiling of int64 quotients), the same quads drawn.
+    auto floorDiv = [](int64_t n, int64_t d) { return n >= 0 ? n / d : -((-n + d - 1) / d); };  // d > 0
+    const int64_t lastQuad = (x1 - qx0) / 2;
+    auto span = [&](int64_t row, const Stepped& e, int64_t edgeBias, int64_t& lo, int64_t& hi) {
+        const int64_t need = edgeBias - (row + std::max<int64_t>(0, e.dx) + std::max<int64_t>(0, e.dy));  // 2 j dx >= need
+        if (e.dx > 0) {
+            lo = std::max(lo, -floorDiv(-need, 2 * e.dx));  // j >= ceil(need / 2dx)
+        } else if (e.dx < 0) {
+            hi = std::min(hi, floorDiv(-need, -2 * e.dx));  // j <= floor(-need / -2dx)
+        } else if (need > 0) {
+            hi = -1;  // no quad of the row
+        }
+    };
     QuadWeights w{};
     int64_t rowA = ea.first, rowB = eb.first, rowC = ec.first;
     for (int64_t qy = qy0; qy <= y1; qy += 2, rowA += 2 * ea.dy, rowB += 2 * eb.dy, rowC += 2 * ec.dy) {
         const unsigned rows = (inside(qy, box.y0, box.y1) ? 3U : 0U) | (inside(qy + 1, box.y0, box.y1) ? 12U : 0U);
-        int64_t wa = rowA, wb = rowB, wc = rowC;
-        for (int64_t qx = qx0; qx <= x1; qx += 2, wa += 2 * ea.dx, wb += 2 * eb.dx, wc += 2 * ec.dx) {
+        int64_t jLo = 0, jHi = lastQuad;
+        span(rowA, ea, biasBC, jLo, jHi);
+        span(rowB, eb, biasCA, jLo, jHi);
+        span(rowC, ec, biasAB, jLo, jHi);
+        if (jLo > jHi) continue;
+        int64_t wa = rowA + 2 * jLo * ea.dx, wb = rowB + 2 * jLo * eb.dx, wc = rowC + 2 * jLo * ec.dx;
+        const int64_t qxEnd = qx0 + 2 * jHi;
+        for (int64_t qx = qx0 + 2 * jLo; qx <= qxEnd; qx += 2, wa += 2 * ea.dx, wb += 2 * eb.dx, wc += 2 * ec.dx) {
             const unsigned inBox = rows & ((inside(qx, box.x0, box.x1) ? 5U : 0U) | (inside(qx + 1, box.x0, box.x1) ? 10U : 0U));
             // Pixel k of the quad: (qx + (k & 1), qy + (k >> 1)).
             const std::array<int64_t, 4> qa = {wa, wa + ea.dx, wa + ea.dy, wa + ea.dx + ea.dy};

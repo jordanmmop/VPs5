@@ -395,6 +395,8 @@ std::string buildRdnaProgram(std::span<const uint32_t> words, uint32_t flags, Rd
         }
         if (f == Format::DS && !crossDs && out.ldsBytes == 0) return where + " : acces a la LDS sans LDS allouee";
         out.crossLane = out.crossLane || isCrossLane(in);
+        out.quadLanes = out.quadLanes || in.op == Op::S_WQM_B32 || in.op == Op::IMAGE_SAMPLE || in.op == Op::IMAGE_SAMPLE_B ||
+                        isCrossLane(in);
         out.barrier = out.barrier || in.op == Op::S_BARRIER;
         auto see = [&](const Operand& o) {
             if (o.isVgpr()) vmax = std::max(vmax, static_cast<unsigned>(o.code - reg::Vgpr0 + o.count));
@@ -1183,6 +1185,7 @@ std::string runUntilBarrier(const RdnaProgram& p, WaveRun& run, const Env& env) 
                         ex.paramMask |= 1U << (in.expTarget - 32U);
                     } else if (in.expTarget < kRdnaMaxTargets) {
                         target = &ex.colours[in.expTarget];
+                        if (!((ex.colourMask >> in.expTarget) & 1)) *target = {};  // v0.17: cleared at its first export
                         ex.colourMask |= 1U << in.expTarget;
                     } else if (in.expTarget == 8) {  // mrtz: x = depth (the decoder refuses the other channels)
                         ex.depth = w.vr(in.src[0].code - reg::Vgpr0, l);
@@ -1646,7 +1649,8 @@ std::string runRdnaPixelWave(const RdnaProgram& p, std::span<const RdnaFragment>
         }
         if (p.psInputs & (1U << 8)) w.vr(r++, l) = u(static_cast<float>(fr.x) + 0.5F);
         if (p.psInputs & (1U << 9)) w.vr(r++, l) = u(static_cast<float>(fr.y) + 0.5F);
-        out[l] = RdnaExports{};
+        out[l].colourMask = 0;  // v0.17: the colours are cleared at their first export, the depth set with depthExported
+        out[l].depthExported = false;
     }
     Env env;
     env.textures = &textures;
