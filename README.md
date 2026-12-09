@@ -2,7 +2,7 @@
 
 Projet expérimental dont l'objectif **à long terme** est l'émulation de la PlayStation 5 sous Windows 10/11.
 
-> **État réel (v0.16.0)** : aucun logiciel PS5 ne peut être exécuté. Cette version fournit l'infrastructure
+> **État réel (v0.17.0)** : aucun logiciel PS5 ne peut être exécuté. Cette version fournit l'infrastructure
 > d'émulation — mémoire virtuelle 64 bits, processeur pédagogique, interruptions, ordonnanceur, rendu
 > Vulkan, manettes, diagnostic, tests — validée sur une **machine expérimentale** inventée pour le projet
 > (processeur **PVX-1**), un **chargeur ELF64**, un **désassembleur x86-64** et un **interpréteur x86-64
@@ -19,9 +19,10 @@ Projet expérimental dont l'objectif **à long terme** est l'émulation de la Pl
 > plans proche et lointain, dessin indexé, tampon de profondeur et mélange ; en v0.14 découpage en x et y,
 > élimination des faces, 8 cibles de couleur et profondeur écrite par le shader ; en v0.15 rendu de référence
 > par tuiles sur plusieurs threads et échantillonnage des textures `image_sample` ; en v0.16 quads 2 × 2 avec
-> voies auxiliaires, mipmaps, niveau de détail implicite, `image_sample_b` et interprète pré-décodé) écrits pour
-> le projet et compilés par LLVM, des
-> textures et un affichage dans la fenêtre, images comparées pixel à pixel. PVX-1 n'est **pas** le
+> voies auxiliaires, mipmaps, niveau de détail implicite, `image_sample_b` et interprète pré-décodé ; en v0.17
+> rastérisation plus rapide aux images inchangées, échanges entre les voies d'un quad `DPP quad_perm` /
+> `ds_swizzle_b32` et `image_sample_d`) écrits pour le projet et compilés par LLVM, des textures et un
+> affichage dans la fenêtre, images comparées pixel à pixel. PVX-1 n'est **pas** le
 > processeur de la PS5, et aucun shader PS5 n'est utilisé.
 > L'inventaire honnête des fonctionnalités est dans l'application (page « Fonctionnalités »),
 > dans `ps5v-cli features` et dans [docs/limitations.md](docs/limitations.md).
@@ -56,6 +57,7 @@ Projet expérimental dont l'objectif **à long terme** est l'émulation de la Pl
 | **Faces, bande de garde, cibles multiples** (v0.14) : rejet et découpage en x et y (bande de garde ou plans de la vue, règle de llvmpipe), élimination des faces avant / arrière, paquet `DRAW_RDNA_MRT` (8 cibles), profondeur écrite par le shader (`mrtz`, test après le shader, NaN → 0, bornée) ; Vulkan : passes à plusieurs cibles, `cullMode`, `FragDepth` | Expérimental | référence identique au modèle C++ et au calcul Python du programme `gbuffer` ; primitives en sortie du découpage égales à celles de Vulkan (llvmpipe) **partout** : 466 dessins sur 466, 495 sur 495 avec élimination ; couleurs à ±2 ; débit du rendu de référence mesuré (3,6 à 7,4 M pixels/s à 1280 × 720, un thread) ; bande de garde du matériel non vérifiée |
 | **Tuiles et échantillonnage** (v0.15) : rendu de référence par tuiles d'écran sur plusieurs threads hôtes (vagues regroupant plusieurs sous-triangles), `image_sample` / `_l` / `_lz` et `s_wqm_b32` (au plus proche ou bilinéaire ; répétition, bord ou miroir ; un seul niveau), échantillonneur porté par le mot de texture ; Vulkan : un `VkSampler` par état | Expérimental | images identiques au bit près de 1 à 8 threads (100 images) ; de 1 à 4 threads : ×3,38 à ×3,98 en 1280 × 720 (4 threads matériels), rien en 64 × 48 (une seule tuile) ; ×3,72 à ×4,60 plus rapide que la v0.14 en 1280 × 720 ; échantillonnage identique à un modèle C++ et au calcul Python du programme `sampling` ; Vulkan (llvmpipe) : au plus proche identique sauf en miroir sur les bords exacts des texels, bilinéaire à ±1 |
 | **Quads, mipmaps et interprète pré-décodé** (v0.16) : instructions vectorielles fréquentes pré-décodées au chargement ; vagues de pixels formées de quads 2 × 2 avec voies auxiliaires (actives après `s_wqm_b32`) ; textures jusqu'à 16 niveaux empilés dans une surface, niveau de détail implicite calculé sur chaque quad, niveau le plus proche ou linéaire entre niveaux, `image_sample_b` ; Vulkan : `VkImage` à plusieurs niveaux | Expérimental | 36 dessins pré-décodés identiques au bit près au chemin générique ; gain ×1,19 à ×1,44 en 64 × 48 et ×1,23 à ×1,72 en 1280 × 720 (un thread) ; quads : ×1,14 à ×1,41 du temps en 64 × 48, ×0,83 à ×1,04 en 1280 × 720 ; mipmaps identiques à un modèle C++ et au calcul Python du programme `mipmaps` ; Vulkan (llvmpipe) : même niveau sauf aux seuils exacts k + 0,5, position entre niveaux à 0,047 de λ au plus |
+| **Rastérisation plus rapide, échanges dans les quads, dérivées données** (v0.17) : rangées de quads bornées en entiers, vagues compactes sans voies auxiliaires pour les shaders qui ne voient pas leurs quads, première passe sur plusieurs threads ; `DPP quad_perm` et `ds_swizzle_b32` en mode quad dans les shaders de pixels (mode exact et quad entier), traduits par `OpGroupNonUniformQuadBroadcast` (Vulkan 1.1) ; `image_sample_d` traduit par `Grad` ; échanges qui traversent les quads et branchements refusés | Expérimental | 144 images du banc identiques au bit près à la v0.16 ; gain ×1,23 à ×1,93 en 64 × 48 et ×1,27 à ×1,76 en 1280 × 720 sur un thread (×1,53 à ×2,20 et ×1,21 à ×1,63 sur 4) ; dérivées identiques à un modèle C++ et au calcul Python du programme `derivatives` ; llvmpipe : dérivées fines et mode exact identiques au bit près, `image_sample_d` à 2 près ; 14 contre-épreuves C++ sur 15 (la quinzième équivalente) et 7 Python détectées ; `image_sample_c` non fait |
 | **Recompilation dynamique des blocs x86-64** (code hôte ré-encodé, vectoriel AVX2/FMA, division, cibles indirectes, TLB logicielle, blocs chaînés, W^X) | Expérimental | identique à l'interpréteur (programmes complets, mémoire comprise) ; 385 formes comparées au processeur réel ; ×29 sur `benchmark`, ×21 sur `vector` |
 | Exécution native des programmes de test (référence et mesures, sans isolation) | Expérimental | Linux ; chemin Windows compilé, non exécuté |
 | Logiciel PS5 : environnement système, GPU RDNA 2, audio, SSD | **Absent** | — |
@@ -242,6 +244,17 @@ avec Vulkan est mesuré dessin par dessin :
 build\windows-vs2022\bin\Release\ps5v-cli.exe x86run tests\x86\bin\mipmaps-static.elf --gpu compare
 ```
 
+Dérivées (v0.17, [docs/gpu-rdna.md](docs/gpu-rdna.md) §16) : le programme `derivatives` dessine sur 4 cibles
+les dérivées fines et grossières écrites par LLVM (`DPP quad_perm` en mode quad entier), d'un carré puis de
+triangles en perspective ; il échange des valeurs en mode exact (`ds_swizzle_b32`, DPP avec et sans
+`bound_ctrl`), échantillonne avec des dérivées données (`image_sample_d`) et vérifie 3 refus. En mode
+`compare`, Vulkan (opérations de quad de Vulkan 1.1) donne les mêmes images que la référence pour le carré et
+les échanges en mode exact :
+
+```powershell
+build\windows-vs2022\bin\Release\ps5v-cli.exe x86run tests\x86\bin\derivatives-static.elf --gpu compare
+```
+
 Programmes multi-threads sur plusieurs cœurs (détails et mesures : [docs/x86-system.md](docs/x86-system.md)) :
 
 ```powershell
@@ -323,7 +336,7 @@ scripts/            analyse d'environnement, compilation Windows, shaders, progr
 - [docs/x86-performance.md](docs/x86-performance.md) — profils, synchronisation, recompilation dynamique : mesures et décision
 - [docs/gpu-commands.md](docs/gpu-commands.md) — processeur de commandes graphiques : format, règles, Vulkan, comparaisons, mesures
 - [docs/gpu-shaders.md](docs/gpu-shaders.md) — shaders de pixels : jeu d'instructions PVS, branches et boucles, traduction SPIR-V, textures, affichage, écarts mesurés
-- [docs/gpu-rdna.md](docs/gpu-rdna.md) — sous-ensemble de l'ISA RDNA 2 (gfx1030) : décodage, interprète par vagues, traduction SPIR-V, shaders de calcul (v0.11), pipeline graphique (v0.12), scènes 3D (v0.13), faces, bande de garde et cibles multiples (v0.14), rendu par tuiles et échantillonnage (v0.15), quads, mipmaps et interprète pré-décodé (v0.16), validation
+- [docs/gpu-rdna.md](docs/gpu-rdna.md) — sous-ensemble de l'ISA RDNA 2 (gfx1030) : décodage, interprète par vagues, traduction SPIR-V, shaders de calcul (v0.11), pipeline graphique (v0.12), scènes 3D (v0.13), faces, bande de garde et cibles multiples (v0.14), rendu par tuiles et échantillonnage (v0.15), quads, mipmaps et interprète pré-décodé (v0.16), rastérisation plus rapide, échanges dans les quads et `image_sample_d` (v0.17), validation
 - [docs/roadmap.md](docs/roadmap.md) — étapes, critères de validation, prochaine étape
 - [docs/limitations.md](docs/limitations.md) — limites actuelles et blocages
 - [docs/pvx1-isa.md](docs/pvx1-isa.md) — spécification du processeur pédagogique et de la machine

@@ -614,6 +614,9 @@ TEST(RdnaDerivTest, Throughput) {
         if (std::string(c.ps) == "gfx_ps_deriv") {
             for (unsigned k = 0; k < 4; ++k) d.targets[k] = kDerivTargets[k];
         }
+        // The backends take validated draws (the command processor checks the surfaces): run() creates the targets.
+        ex.run(d);
+        ASSERT_GT(ex.reference.rdnaFragments(), 0U) << c.ps;
         std::string line;
         for (const unsigned threads : {1U, 4U}) {
             ex.reference.setRdnaThreads(threads);

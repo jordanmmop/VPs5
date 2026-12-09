@@ -177,24 +177,41 @@ accélération seulement sur les grandes cibles ; rien n'est vérifié sur un vr
 Détails : [gpu-rdna.md](gpu-rdna.md) §14 et §15. Dérivées seulement pour le niveau de détail (`DPP quad_perm` dans
 les shaders de pixels reporté) ; convention de chaîne du projet ; rien n'est vérifié sur un vrai GPU RDNA 2.
 
-## Étape 0.17 — prochaine étape proposée : rastérisation plus rapide ; dérivées dans les shaders de pixels
+## Étape 0.17 — rastérisation plus rapide ; échanges dans les quads et dérivées données (faite)
+
+| Objectif | Statut | Vérification |
+|---|---|---|
+| Rastérisation plus rapide, images identiques au bit près, gain mesuré | fait, sauf le calcul des poids de proche en proche | rangées de quads bornées en entiers, **vagues compactes** sans voies auxiliaires pour les shaders qui ne voient pas leurs quads, écriture et conversion sans branchement ni bibliothèque C, **première passe sur plusieurs threads** ; poids et perspective toujours calculés pixel par pixel : chaque poids est un quotient arrondi, un pas incrémental changerait les bits ; **144 images du banc identiques** à celles de la v0.16, 168 rendus par tuiles identiques à un thread ; gain (meilleur de 3 passes alternées contre le binaire de la v0.16) : ×1,23 à ×1,93 par dessin sur un thread en 64 × 48, ×1,27 à ×1,76 en 1280 × 720 ; sur 4 threads ×1,53 à ×2,20 et ×1,21 à ×1,63 ; texture à 5 niveaux (voies auxiliaires gardées) ×1,13 à ×1,61 ; callgrind : reste du dessin −34 à −35 %, l'interprète passe à 56–64 % des instructions |
+| `DPP quad_perm` et `ds_swizzle_b32` en mode quad dans les shaders de pixels, traduits par les opérations de quad de SPIR-V | fait | référence identique à un modèle C++ (76 668 pixels de dérivées, 93 034 en mode exact) et au calcul Python du programme `derivatives` ; Vulkan 1.1 sur llvmpipe : dérivées fines de f et mode exact **identiques au bit près** (24 768 et 9 368 pixels), dérivées de u interpolé à 39 × 2⁻²⁴ près sur de grands triangles, jusqu'à 0,013 sur de petits (interpolation) ; 11 refus au chargement et le refus de Vulkan sans opérations de quad testés |
+| `image_sample_d` ; `image_sample_c` si le temps le permet | `image_sample_d` fait ; `image_sample_c` reporté | λ des dérivées données identique au modèle (672 120 pixels) et au calcul Python ; écart avec llvmpipe : 1 au plus au niveau le plus proche, 2 en linéaire entre niveaux ; `image_sample_c` reste refusé au décodage |
+| Contre-épreuves, débit des échanges | fait | C++ : 14 sur 15 détectées, la quinzième équivalente (dx et dy échangés : λ symétrique) ; Python : 7 sur 7 ; un défaut de `Grad` d'abord invisible a fait borner l'écart d'`image_sample_d` avec Vulkan ; débit : `gfx_ps_deriv` 44,0 ms, `gfx_ps_swizzle` 15,2 ms, `gfx_ps_grad` 39,0 ms (`gfx_ps_mip` 27,3 ms) pour environ 173 000 fragments en 64 × 48 ; llvmpipe ×4,5 à ×4,7 plus rapide |
+
+Détails : [gpu-rdna.md](gpu-rdna.md) §16. Échanges limités au quad, sans branchement dans le même shader ; rien
+n'est vérifié sur un vrai GPU RDNA 2.
+
+## Étape 0.18 — prochaine étape proposée : comparaison de profondeur et ombres ; interprète plus rapide
 
 Toujours sur des shaders écrits pour le projet et compilés par LLVM, sans donnée de la PS5 :
 
-1. **Rastérisation plus rapide** : après le pré-décodage, l'interprète ne fait plus que 47 % des instructions
-   d'un dessin couleur-profondeur 1280 × 720 ; le reste (rastérisation par quads, poids barycentriques en
-   double, correction de perspective, profondeur, regroupement en vagues, écriture des pixels) en fait 53 %
-   (callgrind, §14.4). Les fonctions d'arête avancent déjà par pas entiers depuis la v0.16 ; restent les poids
-   et la correction de perspective calculés de proche en proche (inverses une fois par triangle), l'écriture
-   et le regroupement moins coûteux, le coût des voies auxiliaires sur les petits triangles (×1,14 à ×1,41 en
-   64 × 48, §15.7) et la première passe (sommets, découpage) répartie sur plusieurs threads ; images
-   identiques au bit près, gain mesuré sur les dessins de §13.7 et §15.7.
-2. **Dérivées dans les shaders de pixels** : `DPP quad_perm` (et `ds_swizzle` en mode quad) dans les shaders
-   de pixels, sur les quads 2 × 2 de la référence, traduits par les opérations de quad de SPIR-V
-   (`OpGroupNonUniformQuadSwap` / `QuadBroadcast`) ; `image_sample_d` (dérivées données) et
-   `image_sample_c` (comparaison de profondeur) si le temps le permet. Écart mesuré contre llvmpipe.
-3. *Critères* : images identiques avant et après l'accélération ; dérivées comparées à Vulkan et recalculées
-   en Python ; refus testés ; débit mesuré.
+1. **Comparaison de profondeur et ombres** :
+   - `image_sample_c` et `image_sample_c_lz` (puis `_c_l` si le temps le permet) ;
+   - une texture de profondeur (D32 côté Vulkan, surface de floats côté référence) et un opérateur de
+     comparaison dans l'échantillonneur ;
+   - une comparaison filtrée définie par le projet : chacun des 4 texels comparé, puis le filtre bilinéaire.
+     Elle sera mesurée contre llvmpipe ;
+   - un programme x86-64 en deux passes (carte d'ombre rendue en profondeur, puis scène qui la compare),
+     recalculé en Python.
+2. **Interprète plus rapide** : il pèse maintenant 56 à 64 % des instructions d'un dessin en 1280 × 720
+   (callgrind, §16.3).
+   - Les FMA des shaders passent par la bibliothèque C, soit environ 10 % d'un dessin. Une FMA matérielle en
+     ligne, choisie à l'exécution quand le CPU l'offre, donne les mêmes bits : une FMA est arrondie une seule
+     fois dans les deux cas.
+   - Les autres pistes seront mesurées d'abord.
+3. *Critères* :
+   - comparaison de profondeur identique à un modèle et recalculée en Python ;
+   - écart avec llvmpipe mesuré et borné ;
+   - refus testés ;
+   - images identiques au bit près avant et après l'accélération, et gain mesuré.
 
 ## Étapes suivantes (ordre indicatif)
 - Code traduit : accès mémoire moins coûteux (registres de travail sans sauvegarde quand ils sont morts,
@@ -206,7 +223,8 @@ Toujours sur des shaders écrits pour le projet et compilés par LLVM, sans donn
   pour le projet) ; ~~calcul et mémoire~~ (0.11) ; ~~pipeline graphique~~ (0.12) ; ~~scènes 3D (découpage, indices,
   profondeur, mélange)~~ (0.13) ; ~~faces, bande de garde, cibles multiples~~ (0.14) ; ~~rendu de référence
   parallèle et échantillonnage des textures~~ (0.15) ; ~~quads, mipmaps et interprète pré-décodé~~ (0.16) ;
-  rastérisation plus rapide et dérivées dans les shaders de pixels (proposé en 0.17).
+  ~~rastérisation plus rapide, échanges dans les quads et dérivées données~~ (0.17) ; comparaison de profondeur
+  et interprète plus rapide (proposé en 0.18).
 - Audio, stockage, puis compatibilité avec des homebrew dont la distribution est autorisée.
 
 La compatibilité avec des logiciels PS5 réels ne sera annoncée qu'avec des tests démontrant leur exécution.

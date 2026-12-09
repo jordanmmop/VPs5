@@ -22,8 +22,9 @@
   interpolation) : écart **mesuré**, pas garanti. Images comparées sur llvmpipe seulement. Voir
   [gpu-shaders.md](gpu-shaders.md). Depuis la v0.10 : branches et boucles structurées, pire cas borné.
 - Le **sous-ensemble RDNA 2** (v0.10, calcul en v0.11, pipeline graphique en v0.12, scènes 3D en v0.13,
-  faces et cibles multiples en v0.14, tuiles et échantillonnage en v0.15, quads et mipmaps en v0.16) suit l'ISA publique d'AMD (gfx1030) pour des shaders de pixels, de
-  calcul et de sommets **écrits pour le projet** et compilés par LLVM — pas de shaders PS5 ; la **bande de
+  faces et cibles multiples en v0.14, tuiles et échantillonnage en v0.15, quads et mipmaps en v0.16, échanges
+  dans les quads et `image_sample_d` en v0.17) suit l'ISA publique d'AMD (gfx1030) pour des shaders de
+  pixels, de calcul et de sommets **écrits pour le projet** et compilés par LLVM — pas de shaders PS5 ; la **bande de
   garde** (découpage en x et y) suit la règle de llvmpipe (sans profondeur et avec une seule cible), pas
   celle du matériel, que choisit le pilote ; profondeur `float32` seulement, à garder dans [0, 1] (la copie
   vers l'image `D32_SFLOAT` de Vulkan la borne ; `mrtz` est bornée, NaN → 0 par choix du projet) ; une
@@ -36,8 +37,12 @@
   filtrage anisotrope ni comparaison, au plus proche en miroir différent de llvmpipe sur les bords exacts des
   texels, bilinéaire à ±1 de llvmpipe ; niveau de détail (v0.16) défini par le projet (dérivées grossières
   d'un quad, `log2` exact), différent de llvmpipe près des seuils entre niveaux ; voies auxiliaires des quads
-  actives seulement après `s_wqm_b32`, sans `DPP quad_perm` ni dérivées explicites dans les shaders de
-  pixels ; 8 paramètres au plus, export
+  actives seulement après `s_wqm_b32` ; échanges entre voies d'un shader de pixels limités au quad (v0.17 :
+  `DPP quad_perm` sur toutes les rangées, `ds_swizzle_b32` en mode quad, sans branchement dans le même
+  shader ; Vulkan 1.1 et ses opérations de quad en fragment exigés), dérivées données (`image_sample_d`) mais
+  pas de comparaison de profondeur (`image_sample_c` refusé), dérivées de valeurs interpolées à l'écart de
+  l'interpolation de chaque moteur (jusqu'à ~0,013 sur les petits triangles en perspective) ; 8 paramètres au
+  plus, export
   compressé refusé ; pas de mémoire par adresse (`global_*`, `flat_*`, `s_load_*`), de tampons indexés ou formatés, de
   DPP8 / SDWA ni de wave64 ; opérations entre voies seulement dans un groupe d'une vague (llvmpipe n'offre
   pas de sous-groupes de 32) ; LDS limitée à 32 Kio ; accès mémoire non alignés non pris en charge ;
@@ -56,7 +61,7 @@
 | Vérification | Résultat |
 |---|---|
 | Compilation Linux GCC 13.3 (Debug et Release, `-Wall -Wextra -Wconversion…`, 0 avertissement) | faite |
-| 303 tests CTest (unitaires, intégration, homebrew, CLI) sous Linux, Debug, Release et interface | **tous réussis** (299 exécutés ; les quatre mesures de débit, shaders PVS, RDNA 2, calcul RDNA 2 et rendu de référence 3D, sont sautées sauf `PS5V_SHADER_BENCH=1`) |
+| 316 tests CTest (unitaires, intégration, homebrew, CLI) sous Linux, Debug, Release et interface | **tous réussis** (311 exécutés ; les cinq mesures de débit, shaders PVS, RDNA 2, calcul RDNA 2, rendu de référence 3D et échanges dans les quads, sont sautées sauf `PS5V_SHADER_BENCH=1`) |
 | Sous-ensemble RDNA 2 : décodage contre `llvm-objdump` (4 586 + 462 instructions), 7 shaders contre le modèle de leur source et contre Vulkan, programmes aléatoires du sous-ensemble, programme `rdna` recalculé en Python | **identiques** (llvmpipe) ; écarts mesurés et expliqués pour rcp / rsq / sqrt et la couleur interpolée ; pas de vrai GPU RDNA 2 |
 | Shaders de calcul RDNA 2 (v0.11) : 6 shaders contre le modèle de leur source et contre Vulkan, programmes aléatoires en vagues de calcul, programme `compute` recalculé en Python | **identiques** (llvmpipe) ; pas de vrai GPU RDNA 2 |
 | Pipeline graphique RDNA 2 (v0.12) : 6 shaders contre le modèle de leur source, images de référence contre Vulkan, écart d'interpolation, programme `graphics` recalculé en Python | référence **identique** aux modèles et à Python ; Vulkan (llvmpipe) : couverture identique, couleurs identiques à w = 1 et ±1 en perspective, interpolation à 1,46 ulp en moyenne (w = 1) ; pas de vrai GPU RDNA 2 |
@@ -64,6 +69,7 @@
 | Faces, bande de garde, cibles multiples (v0.14) : découpage en x et y (20 000 triangles, deux modes), orientation (100 000 triangles), cubes dans les 4 modes d'élimination, 8 cibles et `mrtz` contre un modèle C++, comptes de primitives contre Vulkan partout (1 998 triangles), programme `gbuffer` recalculé en Python, 11 refus, débit mesuré, 8 contre-épreuves | référence **identique** au modèle et à Python ; Vulkan (llvmpipe) : primitives en sortie du découpage **égales** dans 466 dessins sur 466 et 495 sur 495 avec élimination, couleurs à ±2, profondeur de `mrtz` à 0,0051 au plus ; contre-épreuves détectées ; pas de vrai GPU RDNA 2 |
 | Tuiles et échantillonnage (v0.15) : 10 dessins × 10 réglages de tuiles (1 à 8 threads, tuiles de 8 à 1024) contre la référence d'un thread, erreur d'une vague, 18 états d'échantillonneur × 6 jeux de coordonnées contre un modèle C++, `image_sample_l` / `_lz`, `s_wqm_b32` seul, programme `sampling` recalculé en Python, 14 refus au chargement et 5 refus de paquets, débit de 1 à 4 threads et contre la v0.14, 21 contre-épreuves | **100 images identiques** au bit près ; référence **identique** au modèle et à Python ; Vulkan (llvmpipe) : au plus proche identique sauf en miroir sur les bords exacts des texels (7 722 pixels sur 15 360), bilinéaire à ±1 ; ×3,38 à ×3,98 de 1 à 4 threads en 1280 × 720 (4 threads matériels), rien en 64 × 48 ; contre-épreuves détectées ; pas de vrai GPU RDNA 2 |
 | Quads, mipmaps et pré-décodage (v0.16) : 36 dessins pré-décodés contre le chemin générique, programmes et interpolation aléatoires, quads contre la rastérisation par pixel (3 000 triangles), voies auxiliaires, chaîne de niveaux, 72 images à niveaux contre un modèle C++, seuils du niveau le plus proche, programme `mipmaps` recalculé en Python, 3 refus de paquets, écart avec llvmpipe, débit contre le chemin générique et contre le binaire d'avant les quads, 25 contre-épreuves | **identiques** au bit près (images, modèle, Python) ; gain ×1,19 à ×1,72 sur un thread ; quads ×1,14 à ×1,41 du temps en 64 × 48, ×0,83 à ×1,04 en 1280 × 720 ; llvmpipe : même niveau sauf aux seuils exacts k + 0,5, λ à 0,047 près entre niveaux ; contre-épreuves détectées ; pas de vrai GPU RDNA 2 |
+| Rastérisation et échanges dans les quads (v0.17) : hachage des 144 images du banc contre le binaire de la v0.16, 168 rendus par tuiles (1 à 8 threads, première passe parallèle), arrondi et conversion sans bibliothèque C, dérivées et mode exact contre un modèle C++ (3 scènes, 4 cibles), `image_sample_d` contre le modèle (672 120 pixels), rendu indépendant des vagues et des threads, 11 refus, Vulkan sans opérations de quad, programme `derivatives` recalculé en Python, écart avec llvmpipe, débit, 22 contre-épreuves | **identiques** au bit près (images v0.16, modèle, Python) ; gain ×1,21 à ×2,20 ; llvmpipe : dérivées fines de f et mode exact identiques, dérivées de u interpolé à 0,013 près sur de petits triangles, `image_sample_d` à 2 près ; 21 contre-épreuves détectées, une équivalente ; pas de vrai GPU RDNA 2 |
 | Commandes graphiques : Vulkan (llvmpipe) contre référence logicielle, 400 scènes aléatoires (52,8 M pixels) et programme `gpu` | **identiques** en aplat ; écart ≤ 1 en interpolé ; GPU réels non testés |
 | Shaders : chaque instruction seule (bit à bit), 1 000 programmes entiers et 1 000 flottants « exacts » aléatoires, programme `shaders` (sortie recalculée en Python), `spirv-val` sur 1 001 modules | **identiques** (llvmpipe) ; flottants avec division, racine ou interpolation : écart mesuré (0,04 % des pixels) ; GPU réels non testés |
 | Recompilation dynamique contre interpréteur seul : 23 programmes × statique/PIE × 2 configurations (sortie, instructions, registres, empreinte mémoire) ; 385 formes traduites comparées au processeur hôte (1,96 M exécutions en campagne longue) ; `--jit-verify` sur les 32 binaires de la v0.7, sur `graphics` (v0.12), sur `scene3d` (v0.13) et sur `gbuffer` (v0.14) ; contre-épreuves (défauts injectés détectés) | **identiques** (Linux) ; repli sans mappage double également testé |

@@ -1,4 +1,4 @@
-# Sous-ensemble de l'ISA RDNA 2 (gfx1030) (v0.10, calcul en v0.11, pipeline graphique en v0.12, scènes 3D en v0.13, cibles multiples en v0.14, échantillonnage en v0.15, quads et mipmaps en v0.16)
+# Sous-ensemble de l'ISA RDNA 2 (gfx1030) (v0.10, calcul en v0.11, pipeline graphique en v0.12, scènes 3D en v0.13, cibles multiples en v0.14, échantillonnage en v0.15, quads et mipmaps en v0.16, échanges dans les quads en v0.17)
 
 Première ISA de GPU **réelle et publique** du projet : un sous-ensemble du jeu d'instructions **RDNA 2**
 documenté par AMD (« RDNA 2 Instruction Set Architecture »), cible LLVM `gfx1030`. Le projet le décode,
@@ -854,7 +854,8 @@ de 3 dessins après un premier (qui crée le pipeline), attente de la fin compri
 ### 13.8 Limites
 
 - Un seul niveau de texture : ni mipmaps, ni filtrage anisotrope, ni comparaison de profondeur, ni biais, ni
-  dérivées données ; textures RGBA8 2D seulement. **v0.16** : mipmaps et biais (§15) ; le reste demeure.
+  dérivées données ; textures RGBA8 2D seulement. **v0.16** : mipmaps et biais (§15) ; **v0.17** : dérivées
+  données (`image_sample_d`, §16) ; le reste demeure.
 - Au plus proche en miroir sur les bords exacts des texels : la référence diffère de llvmpipe (§13.5) ;
   bilinéaire à ±1 (poids en virgule fixe de llvmpipe).
 - Échantillonneur fixé par le dessin (pas de descripteur calculé par le shader) ; descripteurs au format du
@@ -977,7 +978,7 @@ En v0.14, 71 % des instructions du test de débit entier étaient dans l'interpr
 sur ce dessin au shader court (interpolation de la couleur et export), c'est 61 % par le chemin générique et
 47 % une fois pré-décodé. Le reste du dessin, surtout la **rastérisation par pixel** (poids barycentriques en
 double, correction de perspective, profondeur, fragments), pèse désormais plus que l'interprète : c'est le
-prochain à réduire (feuille de route, 0.17).
+prochain à réduire (feuille de route, 0.17 ; fait, §16.3).
 
 ## 15. Quads 2 × 2, dérivées et mipmaps (v0.16)
 
@@ -1153,7 +1154,8 @@ texture à 5 niveaux n'existe pas avant les quads.
 
 - `DPP quad_perm` (et les autres échanges entre voies d'un quad) dans un shader de pixels : **reporté** ; les
   dérivées ne servent qu'au niveau de détail d'`image_sample` / `_b`. Pas de dérivées explicites
-  (`image_sample_d` refusé), ni de `v_interp` sur les voies auxiliaires hors `s_wqm_b32`.
+  (`image_sample_d` refusé), ni de `v_interp` sur les voies auxiliaires hors `s_wqm_b32`. **v0.17** : échanges
+  dans les quads et `image_sample_d` faits (§16).
 - Dérivées grossières (une par quad, sans la voie bas-droite) ; λ en double avec un vrai `log2`, alors que
   llvmpipe semble l'approcher (§15.5) : le niveau choisi diffère près des seuils.
 - Pas de filtrage anisotrope, ni de `minLod` / `maxLod` / biais propres à l'échantillonneur : le biais vient
@@ -1161,6 +1163,291 @@ texture à 5 niveaux n'existe pas avant les quads.
 - Niveaux empilés dans une surface RGBA8 : le programme invité les calcule lui-même (pas de génération de
   mipmaps) ; Vulkan les recopie à chaque dessin.
 - Voies auxiliaires : 30 à 47 % des voies lancées sur les petits triangles en 64 × 48, qui prennent ×1,14 à
-  ×1,41 du temps d'avant les quads (§15.7).
+  ×1,41 du temps d'avant les quads (§15.7). **v0.17** : plus de voies auxiliaires pour les shaders qui ne voient
+  pas leurs quads (§16.1).
 - Aux seuils exacts k + 0,5, la référence suit la règle de la spécification Vulkan (le niveau le plus fin) ;
   llvmpipe prend le niveau le plus grossier à 1,5, 3,5 et 5,5 (§15.5).
+
+## 16. Rastérisation plus rapide, échanges dans les quads et dérivées données (v0.17)
+
+Deux parties : le rendu de référence dessine les **mêmes images au bit près** plus vite (§16.1 à §16.3) ; les
+shaders de pixels peuvent **échanger des valeurs entre les voies d'un quad** (`DPP quad_perm`, `ds_swizzle_b32`
+en mode quad), ce qui donne les dérivées fines et grossières écrites par LLVM, et `image_sample_d` échantillonne
+avec des dérivées données (§16.4 à §16.9). Comme aux §11 à §15, ce sont des **conventions du projet**, comparées à
+Vulkan sur **llvmpipe** ; rien n'est vérifié sur un GPU RDNA 2 ni sur une PS5. Shaders ajoutés, écrits pour le
+projet et compilés par LLVM : `gfx_ps_deriv`, `gfx_ps_swizzle` et `gfx_ps_grad` (28 shaders en tout).
+
+### 16.1 Rastérisation plus rapide (`SoftwareGpu::drawRdnaPipeline`)
+
+1. **Rangées de quads bornées** : une fonction d'arête est affine ; sur le quad j d'une rangée, sa plus grande
+   valeur parmi les 4 centres est `rangée + 2·j·dx + max(0, dx) + max(0, dy)`. Un quad dont cette valeur est sous
+   le biais d'une arête n'a aucun pixel couvert. Les bornes de j se calculent en entiers (planchers et plafonds
+   de quotients int64), avant de parcourir la rangée : les mêmes quads sont dessinés, les autres ne sont plus
+   visités.
+2. **Vagues compactes** : un shader de pixels qui ne peut pas voir les autres voies de ses quads — ni
+   `s_wqm_b32`, ni `image_sample` / `_b` (niveau de détail implicite), ni échange entre voies
+   (`RdnaProgram::quadLanes` faux) — reçoit les **seuls pixels ombrés**, 32 par vague, **sans voies
+   auxiliaires**. Sa sortie ne dépend pas de la composition des vagues (sauf `v_readfirstlane_b32`, déjà non
+   fixée au §13.1). `setRdnaCompactWaves(false)` rétablit les quads entiers de la v0.16, pour les tests. Les
+   shaders qui voient leurs quads gardent les quads entiers et leurs voies auxiliaires.
+3. **Poids et perspective : pas de calcul de proche en proche.** Chaque poids est un quotient arrondi
+   correctement (`double(w_k) / double(aire)`), puis divisé par le w du sommet. Avancer d'un pixel en ajoutant un
+   pas ferait un arrondi de plus à chaque pas et donnerait d'autres bits, alors que le critère est l'identité au
+   bit près. Les poids sont donc toujours calculés pixel par pixel, mais les 4 voies d'un quad sont rangées en
+   colonnes : le compilateur prend deux voies par instruction, chacune par les mêmes opérations, dans le même
+   ordre.
+4. **Écriture** : seules les cibles liées sont parcourues ; la conversion OUTF (§12) se fait sans branchement
+   (`packUnorm8`) ; l'arrondi au pair le plus proche n'appelle plus la bibliothèque C (`x + 2²³` en float,
+   `nearestEven`), ce qui a été comparé à `std::nearbyint` sur tout l'intervalle converti ; la comparaison de
+   profondeur est en ligne ; une couleur exportée est remise à zéro à son premier export, au lieu de toute la
+   structure des exports à chaque voie.
+5. **Première passe sur plusieurs threads** quand le dessin est assez long pour payer le démarrage des threads :
+   - les vagues de sommets (dès 2 048 sommets), chacune écrivant ses propres sommets ;
+   - le découpage, l'élimination des faces et le 1/256 de pixel, par séries de triangles consécutifs (dès
+     1 024 triangles, séries d'au moins 256), chacune avec ses sous-triangles et ses compteurs, remis dans
+     l'ordre du dessin ;
+   - la répartition en tuiles par bandes de rangées de tuiles (dès 2 048 sous-triangles).
+
+   On obtient les mêmes listes, les mêmes compteurs et la même première erreur qu'avec un seul thread.
+6. `-ffp-contract=off` sur `ps5v_gpu` : le compilateur ne fusionne jamais une multiplication et une addition,
+   même pour un CPU qui a FMA. Les flottants restent calculés dans l'ordre écrit, un arrondi par opération.
+
+### 16.2 Images identiques
+
+| Vérification | Résultat |
+|---|---|
+| Hachage des images du banc (9 dessins de §15.7 × 64 × 48, 160 × 120 avec des tuiles de 64 et de 16, 1280 × 720 × 2 scènes × 1 et 4 threads) : toutes les cibles et la profondeur, avec les fragments et les compteurs de découpage | **144 images identiques** à celles du binaire de la v0.16 (code final de la v0.17) ; seuls les nombres de voies auxiliaires et de vagues changent |
+| Rendu par tuiles (`TiledRenderingIsIdenticalForEveryThreadCountAndTileSize`), étendu à une scène de 13 200 triangles opaques et 1 500 transparents, surtout plus petits qu'un pixel, pour que la première passe passe sur les threads ; vagues compactes ou quads entiers | **168 images identiques** à la référence d'un thread (12 cas × 14 réglages : 1 à 8 threads, tuiles de 8 à 1024, vagues de 1, 7, 13 ou 32 voies, vagues par sous-triangle, quads entiers) : cibles, profondeur, compteurs de découpage, fragments |
+| Arrondi sans bibliothèque C contre `std::nearbyint` : tous les floats de [0,25 ; 256), un sur 4 099 en dessous, un sur 65 537 de 256 à 2²³, les égalités k + 0,5 | identique |
+| Conversion des couleurs sans branchement : NaN (des deux sortes et des deux signes), négatifs, −0, dénormaux, 1 et au-delà, +∞, un float sur 61 de [0, 1] | identique à la définition (§12) |
+| Tous les tests d'images antérieurs (rendu de référence contre les modèles, Vulkan, programmes x86-64 et leurs calculs Python) | passent sans modification |
+
+### 16.3 Gain mesuré
+
+Même mesure qu'au §15.7 (meilleur de 3 passes alternées, binaire Release, 4 threads matériels), contre le binaire
+de la v0.16 (`bb9d2f6`), sur le code final de la v0.17 ; temps en ms par dessin. Scène 1 = scène de §13.7 (1 458
+triangles) ; scène 2 = 12 962 triangles, surtout plus petits qu'un pixel en 64 × 48.
+
+64 × 48, scène 1 :
+
+| Dessin | Voies auxiliaires (v0.16 → v0.17) | Fragments par vague | v0.16, 1 thread | v0.17, 1 thread | Gain | v0.16, 4 threads | v0.17, 4 threads | Gain |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| couleur, profondeur | 47,0 % → 0,0 % | 14,4 → 22,8 | 1,590 | 1,121 | ×1,42 | 1,550 | 0,957 | ×1,62 |
+| couleur sans profondeur | 43,6 % → 0,0 % | 15,7 → 23,9 | 1,968 | 1,261 | ×1,56 | 2,006 | 1,124 | ×1,78 |
+| texture × couleur, profondeur | 47,0 % → 0,0 % | 14,4 → 22,8 | 1,974 | 1,279 | ×1,54 | 1,927 | 1,173 | ×1,64 |
+| transparents (mélange) | 38,7 % → 0,0 % | 18,2 → 28,3 | 0,681 | 0,352 | ×1,93 | 0,667 | 0,346 | ×1,93 |
+| cubes, faces arrière éliminées | 29,6 % → 0,0 % | 22,0 → 31,0 | 1,213 | 0,693 | ×1,75 | 1,216 | 0,742 | ×1,64 |
+| G-buffer (3 cibles, `mrtz`) | 45,2 % → 0,0 % | 15,2 → 24,0 | 2,965 | 1,667 | ×1,78 | 2,997 | 1,699 | ×1,76 |
+| 8 cibles | 47,0 % → 0,0 % | 14,4 → 22,8 | 2,011 | 1,323 | ×1,52 | 1,976 | 1,294 | ×1,53 |
+| 2 textures échantillonnées | 47,0 % → 0,0 % | 14,4 → 22,8 | 2,223 | 1,544 | ×1,44 | 2,308 | 1,508 | ×1,53 |
+| texture à 5 niveaux, LOD implicite | 47,0 % → 47,0 % | 14,4 → 14,4 | 1,964 | 1,743 | ×1,13 | 2,058 | 1,751 | ×1,18 |
+
+64 × 48, scène 2 :
+
+| Dessin | Voies auxiliaires (v0.16 → v0.17) | Fragments par vague | v0.16, 1 thread | v0.17, 1 thread | Gain | v0.16, 4 threads | v0.17, 4 threads | Gain |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| couleur, profondeur | 48,2 % → 0,0 % | 13,9 → 21,7 | 11,6 | 8,841 | ×1,31 | 11,8 | 5,801 | ×2,03 |
+| couleur sans profondeur | 39,5 % → 0,0 % | 17,6 → 26,4 | 23,2 | 13,3 | ×1,75 | 22,9 | 10,4 | ×2,20 |
+| texture × couleur, profondeur | 48,2 % → 0,0 % | 13,9 → 21,7 | 13,1 | 9,448 | ×1,39 | 12,9 | 6,560 | ×1,96 |
+| transparents (mélange) | 40,4 % → 0,0 % | 17,8 → 28,5 | 5,209 | 2,954 | ×1,76 | 5,352 | 2,731 | ×1,96 |
+| cubes, faces arrière éliminées | 37,3 % → 0,0 % | 19,2 → 29,5 | 6,190 | 4,871 | ×1,27 | 6,353 | 3,408 | ×1,86 |
+| G-buffer (3 cibles, `mrtz`) | 41,1 % → 0,0 % | 17,1 → 26,4 | 33,0 | 18,6 | ×1,77 | 33,2 | 15,1 | ×2,20 |
+| 8 cibles | 48,2 % → 0,0 % | 13,9 → 21,7 | 12,6 | 10,2 | ×1,23 | 13,5 | 7,195 | ×1,88 |
+| 2 textures échantillonnées | 48,2 % → 0,0 % | 13,9 → 21,7 | 13,6 | 10,3 | ×1,32 | 14,2 | 7,549 | ×1,88 |
+| texture à 5 niveaux, LOD implicite | 48,2 % → 48,2 % | 13,9 → 13,9 | 12,7 | 10,9 | ×1,17 | 13,2 | 8,162 | ×1,61 |
+
+1280 × 720, scène 1 :
+
+| Dessin | Voies auxiliaires (v0.16 → v0.17) | Fragments par vague | v0.16, 1 thread | v0.17, 1 thread | Gain | v0.16, 4 threads | v0.17, 4 threads | Gain |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| couleur, profondeur | 6,5 % → 0,0 % | 29,5 → 31,5 | 127 | 73,6 | ×1,72 | 34,5 | 24,8 | ×1,39 |
+| couleur sans profondeur | 5,5 % → 0,0 % | 29,9 → 31,6 | 196 | 119 | ×1,66 | 52,3 | 38,5 | ×1,36 |
+| texture × couleur, profondeur | 6,5 % → 0,0 % | 29,5 → 31,5 | 165 | 109 | ×1,52 | 43,3 | 31,8 | ×1,36 |
+| transparents (mélange) | 4,5 % → 0,0 % | 30,3 → 31,7 | 96,2 | 66,1 | ×1,46 | 26,2 | 21,6 | ×1,21 |
+| cubes, faces arrière éliminées | 2,6 % → 0,0 % | 31,1 → 31,9 | 171 | 108 | ×1,58 | 46,1 | 35,0 | ×1,32 |
+| G-buffer (3 cibles, `mrtz`) | 5,9 % → 0,0 % | 29,8 → 31,6 | 315 | 219 | ×1,44 | 84,3 | 62,0 | ×1,36 |
+| 8 cibles | 6,5 % → 0,0 % | 29,5 → 31,5 | 236 | 159 | ×1,49 | 64,2 | 45,6 | ×1,41 |
+| 2 textures échantillonnées | 6,5 % → 0,0 % | 29,5 → 31,5 | 259 | 204 | ×1,27 | 69,2 | 54,2 | ×1,28 |
+| texture à 5 niveaux, LOD implicite | 6,5 % → 6,5 % | 29,5 → 29,5 | 214 | 173 | ×1,23 | 57,3 | 47,2 | ×1,21 |
+
+1280 × 720, scène 2 :
+
+| Dessin | Voies auxiliaires (v0.16 → v0.17) | Fragments par vague | v0.16, 1 thread | v0.17, 1 thread | Gain | v0.16, 4 threads | v0.17, 4 threads | Gain |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| couleur, profondeur | 7,2 % → 0,0 % | 29,3 → 31,4 | 634 | 361 | ×1,76 | 183 | 113 | ×1,63 |
+| couleur sans profondeur | 4,5 % → 0,0 % | 30,3 → 31,7 | 2 389 | 1 538 | ×1,55 | 664 | 479 | ×1,39 |
+| texture × couleur, profondeur | 7,2 % → 0,0 % | 29,3 → 31,4 | 750 | 453 | ×1,66 | 209 | 130 | ×1,61 |
+| transparents (mélange) | 4,5 % → 0,0 % | 30,3 → 31,7 | 717 | 488 | ×1,47 | 210 | 163 | ×1,29 |
+| cubes, faces arrière éliminées | 4,2 % → 0,0 % | 30,4 → 31,7 | 521 | 304 | ×1,71 | 149 | 97,5 | ×1,53 |
+| G-buffer (3 cibles, `mrtz`) | 4,9 % → 0,0 % | 30,2 → 31,7 | 3 372 | 2 420 | ×1,39 | 892 | 690 | ×1,29 |
+| 8 cibles | 7,2 % → 0,0 % | 29,3 → 31,4 | 941 | 586 | ×1,61 | 264 | 164 | ×1,61 |
+| 2 textures échantillonnées | 7,2 % → 0,0 % | 29,3 → 31,4 | 1 026 | 713 | ×1,44 | 272 | 195 | ×1,40 |
+| texture à 5 niveaux, LOD implicite | 7,2 % → 7,2 % | 29,3 → 29,3 | 882 | 625 | ×1,41 | 237 | 176 | ×1,35 |
+
+Total des 9 dessins :
+
+| Configuration | v0.16 | v0.17 | Gain |
+|---|--:|--:|--:|
+| 64 × 48, scène 1, 1 thread | 16,59 ms | 10,98 ms | ×1,51 |
+| 64 × 48, scène 1, 4 threads | 16,71 ms | 10,59 ms | ×1,58 |
+| 64 × 48, scène 2, 1 thread | 131,17 ms | 89,35 ms | ×1,47 |
+| 64 × 48, scène 2, 4 threads | 133,37 ms | 66,96 ms | ×1,99 |
+| 1280 × 720, scène 1, 1 thread | 1 780 ms | 1 230 ms | ×1,45 |
+| 1280 × 720, scène 1, 4 threads | 477 ms | 361 ms | ×1,32 |
+| 1280 × 720, scène 2, 1 thread | 11 233 ms | 7 488 ms | ×1,50 |
+| 1280 × 720, scène 2, 4 threads | 3 082 ms | 2 207 ms | ×1,40 |
+
+callgrind (même méthode qu'au §14.4 : binaires Release, un thread, collecte sur `drawRdnaPipeline` seul), scène 1
+en 1280 × 720 :
+
+| Dessin | Instructions, v0.16 → v0.17 | Interprète | Reste du dessin | Vagues de pixels |
+|---|--:|--:|--:|--:|
+| couleur, profondeur | 1 813 M → 1 401 M (−23 %) | 854 M (47 %) → 782 M (56 %) | 959 M → 619 M (−35 %) | 45 283 → 42 434 |
+| couleur sans profondeur | 2 812 M → 2 268 M (−19 %) | 1 577 M (56 %) → 1 450 M (64 %) | 1 234 M → 818 M (−34 %) | 82 984 → 78 508 |
+
+- Les voies auxiliaires disparaissent des 8 dessins dont le shader ne voit pas ses quads. Les vagues de
+  64 × 48 passent de 14–22 à 22–31 fragments vivants, et les petits triangles ne paient plus les ×1,14 à
+  ×1,41 du §15.7. La texture à 5 niveaux (LOD implicite) garde ses quads entiers ; elle gagne quand même
+  ×1,13 à ×1,61 par les autres changements.
+- Sur 4 threads, en 64 × 48, la scène 2 (12 962 triangles) gagne le plus (×1,61 à ×2,20). La cible tient dans
+  une seule tuile : en v0.16, tout le dessin restait sur un thread (couleur et profondeur : 11,6 ms sur 1 thread,
+  11,8 ms sur 4). En v0.17, la première passe se répartit sur les threads : 8,84 ms sur 1 thread, 5,80 ms sur 4.
+- Ce qui reste : l'interprète pèse maintenant **56 à 64 %** des instructions de ces dessins (47 à 56 % en
+  v0.16). Il ne baisse que de 8 %, parce qu'il exécute moins de vagues. Les FMA des shaders passent par la
+  bibliothèque C (`__fmaf_fma3` : 32,1 M et 59,6 M instructions) ; avec l'appel et son enveloppe, c'est
+  environ 10 % d'un dessin dans un profil intermédiaire. C'est une piste pour la 0.18.
+
+### 16.4 Échanges dans les quads (référence, définition du projet)
+
+1. **Autorisés dans un shader de pixels** :
+   - `DPP quad_perm` (contrôle 0x00 à 0xFF) sur toutes les rangées et tous les bancs (`row_mask` et `bank_mask` =
+     0xF) ;
+   - `ds_swizzle_b32` en mode quad (bit 15 du décalage : 4 sélecteurs de 2 bits).
+
+   La place d'un quad dans sa vague n'est fixée ni par la référence ni par Vulkan. Les autres échanges traversent
+   les quads et sont **refusés au chargement**, avec leur raison : DPP `row_*`, `row_mask` ou `bank_mask`
+   partiel, `ds_swizzle` en masque de bits, `ds_bpermute`, `v_readlane`, `v_permlane*`, `v_mbcnt`.
+   `v_readfirstlane_b32` reste permis (§12). Un shader de pixels qui échange **ne doit pas brancher**, sinon il
+   est refusé : dans la traduction, les quatre voies d'un quad doivent passer par les mêmes instructions.
+2. Les voies 4q à 4q + 3 d'une vague sont le quad q (haut-gauche, haut-droit, bas-gauche, bas-droit), comme au
+   §15.1. Un tel shader garde ses quads entiers (`quadLanes`), avec ses voies auxiliaires.
+3. **Mode exact** (sans `s_wqm_b32`) : les voies auxiliaires restent hors d'EXEC.
+   - `ds_swizzle_b32` qui lit une voie inactive donne **0**.
+   - DPP dont la voie lue est inactive : la voie qui lit **garde sa valeur** (elle n'est pas écrite) sans
+     `bound_ctrl`, et reçoit **0** avec `bound_ctrl`.
+
+   C'est la sémantique lue dans la documentation (§11), appliquée au quad.
+4. **Mode quad entier** (`s_wqm_b32` en tête, ce que LLVM écrit pour `llvm.amdgcn.wqm` et pour les dérivées) :
+   les voies auxiliaires calculent aussi, avec leurs coordonnées extrapolées (§15.1). Les dérivées fines sont
+   alors `quad_perm [1,1,3,3] − [0,0,2,2]` en x et `[2,3,2,3] − [0,1,0,1]` en y ; les dérivées grossières sont
+   `[1,1,1,1] − [0,0,0,0]` et `[2,2,2,2] − [0,0,0,0]`. Leurs exports restent ignorés.
+
+### 16.5 Traduction SPIR-V et Vulkan
+
+- Une invocation par voie, comme au §12.5. Un échange lit la valeur des 4 invocations du quad par
+  `OpGroupNonUniformQuadBroadcast` (portée sous-groupe, k = 0 à 3), puis choisit celle de la permutation par
+  `OpSelect`. Une diffusion dont l'indice dépend de la voie n'est pas permise en SPIR-V 1.3 ; quatre diffusions
+  à indice constant en tiennent lieu.
+- L'EXEC de chaque voie suit la référence : au départ, `!HelperInvocation`. La place dans le quad vient de
+  `FragCoord` (`(x & 1) | (y & 1) << 1`). `s_wqm_b32` active le quad entier (bit 0 des 4 invocations).
+  `ds_swizzle_b32` donne 0 quand la voie lue est hors d'EXEC ; le DPP suit `bound_ctrl`.
+- Capacités `GroupNonUniform` et `GroupNonUniformQuad` ; module **SPIR-V 1.3** ; instance et périphérique
+  **Vulkan 1.1** quand le chargeur l'offre (sinon 1.0 comme avant).
+- Le moteur Vulkan vérifie `VkPhysicalDeviceSubgroupProperties` : étape fragment et opérations de quad. Sans
+  elles, il refuse le dessin avec un message. `PS5V_GPU_NO_QUAD=1` simule leur absence pour le test.
+- **Profondeur précoce** : dans la référence, un pixel du quad qui échoue au test de profondeur précoce devient
+  une voie auxiliaire. Vulkan ne garantit pas ce comportement. Les tests n'échangent pas de valeurs avec un test
+  de profondeur actif.
+
+### 16.6 `image_sample_d` (dérivées données) ; `image_sample_c` non fait
+
+- Adresses, dans l'ordre où LLVM les range : `ds/dx, dt/dx, ds/dy, dt/dy, s, t`.
+- λ = `½·log2(max((ds/dx·L)² + (dt/dx·H)², (ds/dy·L)² + (dt/dy·H)²))`, en double, par voie (L × H : niveau 0).
+  Ensuite, les mêmes règles qu'au §15.3 : NaN → 0, borné au dernier niveau, niveau le plus proche ou linéaire
+  entre niveaux, filtres et adressages du §13.3.
+- Traduction : `OpImageSampleExplicitLod` avec l'opérande `Grad` (dx = (ds/dx, dt/dx), dy = (ds/dy, dt/dy)).
+- `image_sample_c` (comparaison de profondeur) **n'est pas fait** : il faut un format de texture de profondeur,
+  un opérateur de comparaison dans l'échantillonneur et une définition de la comparaison filtrée. C'est reporté
+  (feuille de route) ; l'instruction reste refusée au décodage.
+
+### 16.7 Écart avec llvmpipe (mesuré)
+
+Tests `RdnaDerivVulkanTest.*` et `X86DerivativesTest.VulkanQuadOperationsAreCompared` : mêmes dessins par la
+référence et par Vulkan sur llvmpipe (LLVM 20.1.2, 256 bits, Vulkan 1.1 et opérations de quad en fragment).
+
+| Mesure | Résultat |
+|---|---|
+| Dérivées fines de f = (x·x)·c0 + y·c1 (`gfx_ps_deriv`, mrt0 et mrt1), 3 scènes | **24 768 pixels identiques au bit près** |
+| Échanges en mode exact (`gfx_ps_swizzle` : `ds_swizzle_b32` qui lit une voie inactive, DPP avec et sans `bound_ctrl`) | **9 368 pixels identiques au bit près** |
+| Dérivées grossières de u interpolé (mrt2, mrt3), plein écran (w = 1) | 3 072 / 3 072 identiques au bit près |
+| Idem, 40 grands triangles en perspective | 872 et 928 sur 2 049 identiques au bit près ; 2 041 et 2 047 à 4 × 2⁻²⁴ près ; au plus 34 et 39 × 2⁻²⁴ |
+| Idem, 300 petits triangles en perspective | 206 et 272 sur 1 071 identiques au bit près ; 817 et 885 à 4 × 2⁻²⁴ près ; au plus **0,0128** et **0,0135** |
+| `image_sample_d`, dérivées constantes (8 λ × 8 états × 4 scènes, loin des seuils) | 115 503 pixels différents sur 786 432, dont **124** à plus de 1 ; écart max **2** |
+| dont niveau le plus proche | 32 583 sur 393 216, écart max **1** (les filtres seuls, comme un LOD donné au §15.5) |
+| `image_sample_d`, dérivées fines en perspective (8 états × 4 scènes) | 16 075 sur 98 304, dont **13** à plus de 1 ; écart max **2** |
+| Programme `derivatives` en mode `compare` (statique et PIE) | carré sur 4 cibles et échanges en mode exact : **0 pixel différent** ; perspective sur 4 cibles : 5 098 pixels (les dérivées de u, exportées comme les 4 octets de leur float : un écart d'un ulp change un octet entier, d'où un écart max de 254) ; `image_sample_d` : 10 457 pixels (dérivées constantes) et 2 632 (fines), écart max **2** |
+
+La place des voies dans le quad et le mode exact sont donc les mêmes que ceux de llvmpipe. L'écart des dérivées
+de u ne vient pas des échanges, mais de l'**interpolation** : les deux moteurs n'interpolent pas u au bit près
+(§12.6). Sur un petit triangle, les voies auxiliaires sont extrapolées loin du triangle, où 1/w s'approche de 0,
+et la différence de leurs u grandit d'autant.
+
+### 16.8 Validation
+
+| Vérification | Résultat |
+|---|---|
+| Dérivées de la référence contre un modèle C++ indépendant (`RdnaDerivTest`, rastérisation par quads du modèle, mêmes permutations) : `gfx_ps_deriv` sur 3 scènes (plein écran, 40 triangles en perspective, 300 petits triangles) × 3 jeux de constantes × 4 cibles | **76 668 pixels identiques** (67 452 dérivées non nulles) |
+| Mode exact : `gfx_ps_swizzle` contre le modèle | **93 034 pixels identiques** ; 25 498 lectures d'une voie inactive (0) et 8 162 valeurs gardées (DPP sans `bound_ctrl`) |
+| `image_sample_d` contre le modèle (λ, niveau, filtres) : 4 scènes × 9 jeux de dérivées × 8 états | **672 120 pixels identiques** |
+| Indépendance du rendu : largeur de vague, threads, tuiles, vagues compactes demandées ou non | 12 rendus identiques au premier ; un shader qui échange garde ses quads entiers |
+| Refus au chargement | **11 refus** avec leur raison : DPP `row_shl`, `row_xmask`, `row_mask` et `bank_mask` partiels, `ds_swizzle` en masque de bits, `ds_bpermute`, `v_readlane`, `v_permlane16`, `v_mbcnt`, branchement après ou avant un échange ; 5 formes acceptées (`quad_perm`, avec `fi`, avec `bound_ctrl`, `ds_swizzle` en mode quad, `v_readfirstlane`) |
+| Vulkan sans opérations de quad en fragment (`PS5V_GPU_NO_QUAD=1`) | dessin refusé avec son message |
+| Programme x86-64 **`derivatives`** : carré puis 24 triangles en perspective sur 4 cibles, échanges en mode exact, `image_sample_d` à dérivées constantes (3 niveaux de détail × 4 états) puis fines (4 états), 3 refus (`row_shl`, branchement, `row_mask` partiel) | sortie **identique** au calcul indépendant de `scripts/x86-test-outputs.py derivatives` (5 hachages), en interprétation et en recompilation dynamique, statique et PIE ; 19 dessins dont 2 sur 4 cibles, 434 triangles, 19 découpés aux plans de la vue |
+| Décodage | **28 shaders** (815 instructions) identiques à `llvm-objdump` ; liste du sous-ensemble : 5 043 instructions ; `spirv-val` valide les 3 nouveaux shaders traduits |
+| **Contre-épreuves** (défaut injecté, tests relancés, défaut retiré) | C++ : **14 sur 15 détectées** — interprète : `quad_perm` lu à l'envers (6 tests en échec), `ds_swizzle` d'une voie inactive = sa valeur (4), DPP sans `bound_ctrl` qui écrit 0 (4), `image_sample_d` avec dt/dx et ds/dy échangés (3), largeur de texture pour t (3) ; référence : vagues compactes pour un shader qui échange (5) ; validation : `row_mask` partiel accepté (3), branchement accepté (3) ; SPIR-V : x et y échangés dans la place du quad (2), voies auxiliaires actives dès le début (2), `ds_swizzle` d'une voie inactive = sa valeur (2), `s_wqm_b32` sans le quad entier (2), `Grad` avec dt/dx et ds/dy échangés (2) ; Vulkan : opérations de quad non vérifiées (1). Non détectée : `Grad` avec dx et dy échangés, **équivalente** (λ prend le maximum des deux longueurs : l'échange ne change rien sans filtrage anisotrope). Python : **7 sur 7** — `bound_ctrl` ignoré, ddy sur la mauvaise voie, largeur pour t, dérivées fines → grossières, bande de garde avec 4 cibles, voies non couvertes lues comme actives, dérivées données ignorées (LOD implicite) |
+
+Erreurs trouvées pendant la mise au point :
+- **`Grad` non vérifié** : un défaut de `Grad` dans la traduction (dt/dx et ds/dy échangés) n'était vu par aucun
+  test, car les écarts d'`image_sample_d` avec Vulkan étaient mesurés sans être bornés. Des bornes ont été
+  ajoutées : au plus 1 au niveau le plus proche, moins de 1 % des pixels à plus de 1, au plus 16 dans le
+  programme x86. Ce défaut fait monter l'écart à 243–253 et met 2 tests en échec.
+- **Contre-épreuve Python sans effet** : « x·x sans arrondi en float » ne change rien, car x² est exact pour
+  x ≤ 64. Elle a été remplacée par « dérivées données ignorées ».
+- **Modèle C++ en écart** : avec 4 cibles, il n'y a pas de bande de garde (§12) et la référence découpe aux plans
+  de la vue. Le modèle C++, qui ne découpe pas, s'écartait donc de la référence. Les scènes des tests de
+  dérivées restent dans le volume de vue ; le calcul Python du programme `derivatives` découpe comme la
+  référence.
+
+### 16.9 Débit des échanges et d'`image_sample_d`
+
+`RdnaDerivTest.Throughput` (`PS5V_SHADER_BENCH=1`, binaire Release), 400 triangles en perspective en 64 × 48 :
+pour la référence, le meilleur temps d'un dessin sur au moins 0,3 s ; pour Vulkan, le meilleur de 3 dessins
+après le premier.
+
+| Shader | Ce qu'il fait | Référence, 1 thread | Référence, 4 threads | Vulkan (llvmpipe) |
+|---|---|--:|--:|--:|
+| `gfx_ps_deriv` | dérivées fines et grossières, 4 cibles | 43,98 ms (3,94 M pixels/s) | 44,13 ms | 9,46 ms |
+| `gfx_ps_swizzle` | échanges en mode exact (`ds_swizzle`, DPP avec et sans `bound_ctrl`) | 15,15 ms (11,44 M pixels/s) | 15,16 ms | 3,31 ms |
+| `gfx_ps_grad` | dérivées fines par `quad_perm`, puis `image_sample_d` | 38,95 ms (4,45 M pixels/s) | 39,08 ms | 8,22 ms |
+| `gfx_ps_mip` (v0.16, pour comparer) | `image_sample`, LOD implicite | 27,30 ms (6,35 M pixels/s) | 27,50 ms | 6,00 ms |
+
+- Une seule mesure, sur la machine de la session. Environ 173 000 fragments par dessin (débit × temps), les
+  mêmes pour les 4 shaders. Le temps Vulkan compte la soumission et l'attente (`finish`).
+- **4 threads sans gain** : la cible de 64 × 48 tient dans une seule tuile de 64, et les 400 triangles
+  (1 200 sommets) restent sous les seuils de la première passe parallèle (§16.1). Tout le dessin tourne donc
+  sur un seul thread. Le test mesure le coût des échanges, pas le parallélisme.
+- `gfx_ps_grad` prend ×1,43 le temps de `gfx_ps_mip`, qui calcule des différences analogues dans
+  l'échantillonneur. Llvmpipe est ×4,5 à ×4,7 plus rapide que la référence sur un thread.
+
+### 16.10 Limites
+
+- Échanges entre voies d'un shader de pixels limités au quad (`DPP quad_perm` sur toutes les rangées, `ds_swizzle`
+  en mode quad), sans branchement dans le même shader ; `image_sample_c` refusé.
+- Profondeur précoce et échanges : un pixel caché devient une voie auxiliaire dans la référence, ce que Vulkan ne
+  garantit pas (§16.5).
+- Dérivées de valeurs interpolées : elles suivent l'interpolation de chaque moteur. Elles sont donc à quelques
+  ulps près en grand, et jusqu'à ~0,013 près sur les petits triangles (§16.7).
+- Les poids barycentriques restent calculés pixel par pixel (un quotient arrondi par poids) : c'est la condition
+  de l'identité au bit près.
+- Vagues compactes seulement pour les shaders qui ne voient pas leurs quads ; ceux qui échantillonnent avec un
+  LOD implicite paient toujours les voies auxiliaires.

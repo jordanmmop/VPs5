@@ -2,6 +2,84 @@
 
 Format inspiré de *Keep a Changelog*. Versions selon SemVer (0.x : API instable).
 
+## [0.17.0] — 2026-12-09 — rastérisation plus rapide, échanges dans les quads et dérivées données
+
+### Ajouté
+- **Échanges entre les voies d'un quad dans les shaders de pixels** : `DPP quad_perm` (toutes les rangées et tous
+  les bancs) et `ds_swizzle_b32` en mode quad, ce que LLVM écrit pour les dérivées fines et grossières. Mode
+  quad entier après `s_wqm_b32` (voies auxiliaires extrapolées) ; mode exact sinon (`ds_swizzle` d'une voie
+  inactive = 0, DPP : valeur gardée sans `bound_ctrl`, 0 avec). Un tel shader garde ses quads entiers
+  (`RdnaProgram::quadLanes`, `quadExchange`).
+- **Refus au chargement**, avec leur raison : échanges qui traversent les quads dans un shader de pixels (DPP
+  `row_*`, `row_mask` / `bank_mask` partiels, `ds_swizzle` en masque de bits, `ds_bpermute`, `v_readlane`,
+  `v_permlane*`, `v_mbcnt`) et branchement dans un shader qui échange ; `v_readfirstlane_b32` reste permis.
+- Traduction SPIR-V : `OpGroupNonUniformQuadBroadcast` (4 diffusions à indice constant, puis sélection par la
+  permutation), EXEC initial `!HelperInvocation`, place dans le quad tirée de `FragCoord` ; capacités
+  `GroupNonUniform` / `GroupNonUniformQuad`, module SPIR-V 1.3. Vulkan : instance et périphérique 1.1 quand le
+  chargeur l'offre, opérations de quad en fragment vérifiées (`VkPhysicalDeviceSubgroupProperties`), dessin
+  refusé sans elles ; `PS5V_GPU_NO_QUAD=1` simule leur absence.
+- **`image_sample_d`** (dérivées données) : λ = ½·log2(max(|dx|², |dy|²)) en double avec la taille du niveau 0,
+  puis les règles de la v0.16 ; traduit par `OpImageSampleExplicitLod` avec l'opérande `Grad`.
+- Shaders écrits pour le projet `gfx_ps_deriv` (dérivées fines et grossières sur 4 cibles), `gfx_ps_swizzle`
+  (échanges en mode exact) et `gfx_ps_grad` (`image_sample_d`), compilés par LLVM.
+- Programme de test x86-64 **`derivatives`** et son calcul indépendant `scripts/x86-test-outputs.py derivatives`
+  (rastérisation par quads, découpage aux plans de la vue, échanges, `image_sample_d`).
+- Tests : `RdnaDerivTest` (modèle C++ indépendant des dérivées, du mode exact et d'`image_sample_d`, rendu
+  indépendant des vagues, des threads et des tuiles, refus, débit), `RdnaDerivVulkanTest` (écart avec Vulkan,
+  dessin refusé sans opérations de quad), `X86DerivativesTest` ; `RdnaMipSupport.h` partagé avec `RdnaMipTest`.
+  Tests de rastérisation : arrondi sans bibliothèque C, conversion des couleurs sans branchement, rendu par
+  tuiles avec une scène de 14 700 triangles (première passe sur les threads).
+
+### Modifié
+- **Rastérisation plus rapide, images inchangées au bit près** (`SoftwareGpu::drawRdnaPipeline`) :
+  - quads d'une rangée bornés en entiers par les fonctions d'arête avant d'être visités ;
+  - **vagues compactes** (les seuls pixels ombrés, sans voies auxiliaires) pour les shaders qui ne voient pas
+    leurs quads (`setRdnaCompactWaves`) ;
+  - poids des 4 voies d'un quad calculés côte à côte, par les mêmes opérations : pas de calcul de proche en
+    proche, qui changerait les bits ;
+  - écriture des seules cibles liées, conversion des couleurs sans branchement, arrondi au pair sans
+    bibliothèque C, test de profondeur en ligne ;
+  - **première passe sur plusieurs threads** (vagues de sommets, séries de triangles remises dans l'ordre,
+    répartition en tuiles par bandes) ;
+  - `-ffp-contract=off` sur `ps5v_gpu`.
+- Décodage comparé à `llvm-objdump` et `spirv-val` : 28 shaders ; liste du sous-ensemble de 5 043 instructions.
+- 316 tests CTest (311 exécutés, les 5 mesures de débit sautées sauf `PS5V_SHADER_BENCH=1`), réussis en Debug,
+  Release et avec l'interface ; compilation MinGW sans avertissement.
+- `RdnaDerivTest.Throughput` crée ses cibles avant de dessiner : les moteurs reçoivent des dessins déjà
+  validés, et le test appelait Vulkan sans elles (plantage dans llvmpipe).
+
+### Mesuré
+- **Gain** (meilleur de 3 passes alternées contre le binaire de la v0.16, images identiques) : ×1,23 à
+  ×1,93 par dessin en 64 × 48 et ×1,27 à ×1,76 en 1280 × 720 sur un thread ; ×1,53 à ×2,20 et ×1,21 à ×1,63
+  sur 4 threads ; texture à 5 niveaux, qui garde ses voies auxiliaires : ×1,13 à ×1,61. Totaux des 9 dessins :
+  ×1,32 à ×1,99. callgrind en 1280 × 720 : −23 % et −19 % d'instructions, −34 à −35 % hors interprète ;
+  l'interprète pèse maintenant 56 à 64 % des instructions.
+- **Écart avec llvmpipe** :
+  - identiques au bit près : les dérivées fines de f (24 768 pixels), les échanges en mode exact (9 368 pixels),
+    le carré et les échanges du programme `derivatives` en mode `compare` ;
+  - dérivées de u interpolé : identiques en plein écran, à 39 × 2⁻²⁴ près sur de grands triangles en
+    perspective, jusqu'à 0,013 sur de petits triangles (voies auxiliaires extrapolées loin du triangle, où l'écart
+    d'interpolation grandit) ;
+  - `image_sample_d` : écart max 1 au niveau le plus proche, 2 en linéaire entre niveaux.
+- **Débit** (`RdnaDerivTest.Throughput`, 400 triangles en perspective en 64 × 48, environ 173 000
+  fragments) : `gfx_ps_deriv` 44,0 ms, `gfx_ps_swizzle` 15,2 ms, `gfx_ps_grad` 39,0 ms contre 27,3 ms pour
+  `gfx_ps_mip` (LOD implicite) ; llvmpipe ×4,5 à ×4,7 plus rapide ; 4 threads sans gain sur une cible d'une
+  seule tuile.
+- **Contre-épreuves** :
+  - C++ : 14 sur 15 détectées ; la quinzième (dx et dy échangés dans `Grad`) est équivalente, car λ prend le
+    maximum des deux longueurs ;
+  - Python : 7 sur 7 détectées ;
+  - un défaut de `Grad` dans la traduction n'était d'abord vu par aucun test ; des bornes sur l'écart
+    d'`image_sample_d` avec Vulkan ont été ajoutées, et il met maintenant 2 tests en échec.
+
+### Limites
+- Échanges limités au quad, sans branchement dans le même shader ; `image_sample_c` (comparaison de
+  profondeur) non fait, refusé au décodage.
+- Profondeur précoce et échanges : un pixel caché devient une voie auxiliaire dans la référence, ce que Vulkan
+  ne garantit pas (les tests n'échangent pas avec un test de profondeur).
+- Les shaders qui échantillonnent avec un LOD implicite paient toujours les voies auxiliaires.
+- Aucun logiciel PS5 n'est exécuté ; rien n'est vérifié sur un vrai GPU RDNA 2.
+
 ## [0.16.0] — 2026-12-07 — quads 2 × 2, mipmaps et interprète pré-décodé
 
 ### Ajouté

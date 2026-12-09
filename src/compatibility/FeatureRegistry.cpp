@@ -206,6 +206,18 @@ constexpr std::array kFeatures = {
             "mipmaps identiques à un modèle C++ (72 images) et au calcul Python du programme mipmaps ; Vulkan (llvmpipe) : "
             "même niveau sauf aux seuils exacts k + 0,5, position entre niveaux à 0,047 de lambda au plus, couleurs à 12 au "
             "plus hors des seuils et du miroir des petits niveaux ; 25 contre-épreuves détectées"},
+    Feature{"Rendu", "Rastérisation plus rapide, échanges dans les quads et image_sample_d RDNA 2 (v0.17)", S::Experimental,
+            "Rendu de référence : quads bornés par les fonctions d'arête, vagues des seuls pixels ombrés pour les shaders qui "
+            "ne voient pas leurs quads, première passe sur plusieurs threads, images inchangées au bit près. Shaders de "
+            "pixels : DPP quad_perm et ds_swizzle_b32 en mode quad (dérivées fines et grossières de LLVM), mode quad entier "
+            "après s_wqm_b32 ou mode exact ; échanges qui traversent les quads et branchements avec un échange refusés. "
+            "image_sample_d (dérivées données). Vulkan 1.1 : OpGroupNonUniformQuadBroadcast, Grad ; dessin refusé sans "
+            "opérations de quad en fragment. image_sample_c non pris en charge.",
+            "144 images du banc identiques à la v0.16 ; gain x1,23 à x1,93 en 64 x 48 et x1,27 à x1,76 en 1280 x 720 "
+            "sur un thread ; dérivées et mode exact identiques à un modèle C++ et "
+            "au calcul Python du programme derivatives ; Vulkan (llvmpipe) : dérivées fines et mode exact identiques au bit "
+            "près, dérivées de valeurs interpolées à l'écart de l'interpolation (jusqu'à 0,013 sur les petits triangles), "
+            "image_sample_d à 2 près ; 11 refus testés ; 21 contre-épreuves détectées, une équivalente"},
     Feature{"x86-64", "Exécution native comparée", S::Experimental,
             "Les programmes de test s'exécutent aussi directement sur le processeur hôte (syscall remplacé par un "
             "piège) pour servir de référence et mesurer l'écart de vitesse ; appels mémoire et horloge de l'ABI v2 "

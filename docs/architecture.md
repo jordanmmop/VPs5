@@ -138,7 +138,16 @@ images identiques au chemin générique) ; la rastérisation de la référence s
 d'arête avancées par pas entiers), les vagues de pixels prennent des quads entiers avec leurs voies
 auxiliaires (actives après `s_wqm_b32`, exports ignorés), et `image_sample` calcule son niveau de détail sur
 chaque quad ; les textures ont jusqu'à 16 niveaux empilés dans une surface, que `VulkanGpu` recopie dans
-une `VkImage` à plusieurs niveaux.
+une `VkImage` à plusieurs niveaux. v0.17 : la première passe de `drawRdnaPipeline` passe elle aussi sur les
+threads quand le dessin est long (vagues de sommets, séries de triangles consécutifs remises dans l'ordre,
+répartition en tuiles par bandes de rangées) ; les quads d'une rangée sont bornés par les fonctions d'arête
+avant d'être visités ; un shader de pixels qui ne voit pas ses quads (`RdnaProgram::quadLanes` faux) reçoit
+des vagues des seuls pixels ombrés, sans voies auxiliaires ; les images ne changent pas au bit près. Les
+shaders de pixels peuvent échanger des valeurs dans leurs quads (`DPP quad_perm`, `ds_swizzle_b32` en mode
+quad : `RdnaProgram::quadExchange`) ; `RdnaSpirv` les traduit par `OpGroupNonUniformQuadBroadcast` (SPIR-V 1.3)
+et `VulkanGpu` crée une instance Vulkan 1.1 quand le chargeur l'offre, vérifie les opérations de quad en
+fragment du périphérique et refuse sans elles un tel dessin ; `image_sample_d` passe ses dérivées à
+`OpImageSampleExplicitLod` (`Grad`).
 
 ### Temps et événements (`emulator/scheduler`, `system/Machine`)
 L'horloge de référence est le compteur de cycles invité. `Machine::run(n)` exécute le CPU jusqu'au
