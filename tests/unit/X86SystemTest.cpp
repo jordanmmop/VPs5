@@ -1223,6 +1223,10 @@ TEST(X86DerivativesTest, VulkanQuadOperationsAreCompared) {
             std::cout << std::format("[ derivatives ] {} : {} : {} pixel(s) different(s), ecart max {}\n", kind, gr.what, differing, maxDifference);
             if (gr.identical) {
                 EXPECT_EQ(differing, 0U) << kind << " : " << gr.what;
+            } else if (gr.first >= 10) {
+                // image_sample_d: at most 2 measured on llvmpipe (filters, position between levels); a wrong level of
+                // detail gives colours of another level (243 measured with the derivatives of another axis).
+                EXPECT_LE(maxDifference, 16U) << kind << " : " << gr.what;
             }
         }
     }

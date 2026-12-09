@@ -574,6 +574,13 @@ TEST(RdnaDerivVulkanTest, GivenDerivativesGapIsMeasured) {
     std::cout << std::format("[ rdna ] Vulkan gfx_ps_grad, dont niveau le plus proche                         : {}\n", nearestLevel.describe());
     std::cout << std::format("[ rdna ] Vulkan gfx_ps_grad, derivees fines en perspective (8 etats x 4 scenes) : {}\n", fine.describe());
     EXPECT_GT(constant.pixels, 0U);
+    // Bounds from the measures on llvmpipe (docs/gpu-rdna.md section 16.7): away from the thresholds, the nearest level
+    // is the same and only the filters differ (at most 1, as a given LOD in section 15.5); between levels, the position
+    // differs a little (at most 2 measured, on 124 of 786 432 pixels). A wrong level of detail (derivatives of another
+    // axis, for instance) puts colours of other levels on a large part of the image (up to 253 measured).
+    EXPECT_LE(nearestLevel.max, 1U);
+    EXPECT_LT(static_cast<double>(constant.aboveOne), 0.01 * static_cast<double>(constant.pixels));
+    EXPECT_LT(static_cast<double>(fine.aboveOne), 0.01 * static_cast<double>(fine.pixels));
 }
 
 // ---------------------------------------------------------------------------------------------
